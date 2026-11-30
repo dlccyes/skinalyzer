@@ -1,4 +1,14 @@
 export { AppRoot } from "./AppRoot";
 export { initPlatform, getPlatform } from "./platform";
-export type { Platform, StorageAdapter, TrackAdapter, PickedTrackFile } from "./platform";
+export type {
+  Platform,
+  StorageAdapter,
+  TrackAdapter,
+  DriveAdapter,
+  DriveProgress,
+  PickedTrackFile,
+} from "./platform";
+export { createBackupJson, importBackup } from "./data/backup";
+export { getSettings, saveSettings } from "./data/db";
+export { findBackupFile, uploadToDrive, downloadFromDrive, BACKUP_FILE_NAME } from "./data/drive-rest";
 export * from "./data/model";

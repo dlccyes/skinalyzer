@@ -10,6 +10,24 @@ export interface TrackAdapter {
   clearAll(): Promise<void>;
 }
 
+export type DriveProgress =
+  | { stage: "authorizing" }
+  | { stage: "preparing" }
+  | { stage: "uploading" }
+  | { stage: "downloading" }
+  | { stage: "importing"; done: number; total: number };
+
+export interface DriveAdapter {
+  connect(): Promise<void>;
+  disconnect(): Promise<void>;
+  backupNow(onProgress?: (p: DriveProgress) => void): Promise<void>;
+  restore(
+    mode: "merge" | "replace",
+    onProgress?: (p: DriveProgress) => void,
+  ): Promise<{ imported: number; skipped: number }>;
+  maybeAutoBackup(): Promise<void>;
+}
+
 export interface PickedTrackFile {
   name: string;
   text: string;
@@ -18,9 +36,12 @@ export interface PickedTrackFile {
 export interface Platform {
   storage: StorageAdapter;
   tracks: TrackAdapter;
+  drive: DriveAdapter;
   pickTrackFiles(): Promise<PickedTrackFile[]>;
   saveBackupFile(name: string, json: string): Promise<void>;
   pickBackupFile(): Promise<string | null>;
+  openExternal(url: string): Promise<void>;
+  apkUrl?: string;
   loadSampleTrack?(): Promise<PickedTrackFile>;
 }
 

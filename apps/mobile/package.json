@@ -1,0 +1,43 @@
+{
+  "name": "@skinalyzer/mobile",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "typecheck": "tsc --noEmit",
+    "cap:sync": "cap sync android",
+    "android:debug": "cd android && ./gradlew assembleDebug"
+  },
+  "dependencies": {
+    "@skinalyzer/app": "*",
+    "@skinalyzer/core": "*",
+    "@skinalyzer/ui": "*",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "leaflet": "^1.9.4",
+    "leaflet.heat": "^0.2.0",
+    "react-leaflet": "^4.2.1",
+    "@tanstack/react-table": "^8.20.5",
+    "react-router-dom": "^6.30.4",
+    "@capacitor/core": "^6",
+    "@capacitor/app": "^6",
+    "@capacitor/filesystem": "^6",
+    "@capacitor/preferences": "^6",
+    "@capacitor/browser": "^6",
+    "@capacitor/share": "^6",
+    "@capawesome/capacitor-file-picker": "^6",
+    "@codetrix-studio/capacitor-google-auth": "3.4.0-rc.4"
+  },
+  "devDependencies": {
+    "@capacitor/android": "^6",
+    "@capacitor/cli": "^6",
+    "@vitejs/plugin-react": "^4.3.4",
+    "@types/leaflet": "^1.9.12",
+    "@types/react": "^18.3.12",
+    "@types/react-dom": "^18.3.1",
+    "typescript": "^5.6.3",
+    "vite": "^5.4.11"
+  }
+}

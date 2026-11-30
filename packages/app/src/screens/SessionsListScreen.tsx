@@ -217,6 +217,17 @@ export function SessionsListScreen() {
           >
             + Manual
           </button>
+          {getPlatform().apkUrl && (
+            <a
+              className="btn btn-sm btn-ghost header-btn-wide"
+              href={getPlatform().apkUrl}
+              download
+              title="Download Android APK"
+              style={{ textDecoration: "none" }}
+            >
+              📲 App
+            </a>
+          )}
           <button
             type="button"
             className="btn btn-sm btn-ghost header-btn-wide"
@@ -341,6 +352,17 @@ export function SessionsListScreen() {
               <button type="button" className="overflow-menu-item" onClick={() => { navigate("/session/new"); setShowOverflowMenu(false); }}>
                 + Manual ski day
               </button>
+              {getPlatform().apkUrl && (
+                <a
+                  className="overflow-menu-item"
+                  href={getPlatform().apkUrl}
+                  download
+                  onClick={() => setShowOverflowMenu(false)}
+                  style={{ textDecoration: "none" }}
+                >
+                  📲 Download Android app
+                </a>
+              )}
               <button type="button" className="overflow-menu-item" onClick={() => { navigate("/settings"); setShowOverflowMenu(false); }}>
                 Settings
               </button>

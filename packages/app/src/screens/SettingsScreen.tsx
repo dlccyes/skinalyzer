@@ -10,8 +10,24 @@ import {
 } from "../data/db";
 import { recalcAll } from "../data/recalc";
 import { exportBackup, importBackup } from "../data/backup";
+import {
+  backupToDrive,
+  connectDrive,
+  disconnectDrive,
+  restoreFromDrive,
+  type DriveProgress,
+} from "../data/drive";
 import { getPlatform } from "../platform";
 import type { Settings } from "../data/model";
+
+function driveProgressLabel(p: DriveProgress): string {
+  if (p.stage === "authorizing") return "Authorizing…";
+  if (p.stage === "preparing") return "Preparing…";
+  if (p.stage === "uploading") return "Uploading…";
+  if (p.stage === "downloading") return "Downloading…";
+  if (p.stage === "importing") return `Importing… ${p.done}/${p.total}`;
+  return "Working…";
+}
 
 export function SettingsScreen() {
   const navigate = useNavigate();
@@ -19,6 +35,7 @@ export function SettingsScreen() {
   const [status, setStatus] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [recalcProgress, setRecalcProgress] = useState<string | null>(null);
+  const [driveProgress, setDriveProgress] = useState<DriveProgress | null>(null);
   const [newResortName, setNewResortName] = useState("");
   const [editingIdx, setEditingIdx] = useState<number | null>(null);
   const [editValue, setEditValue] = useState("");
@@ -127,7 +144,23 @@ export function SettingsScreen() {
     toast("All data removed");
   };
 
+  const run = async (fn: () => Promise<void>, success: string) => {
+    setBusy(true);
+    try {
+      await fn();
+      if (success) toast(success);
+    } catch (err) {
+      setDriveProgress(null);
+      toast(err instanceof Error ? err.message : "Error");
+    } finally {
+      setBusy(false);
+    }
+  };
+
   if (!settings) return <div className="screen"><div className="loading">Loading…</div></div>;
+
+  const driveConnected = settings.drive?.connected ?? false;
+  const apkUrl = getPlatform().apkUrl;
 
   return (
     <div className="screen">
@@ -327,6 +360,104 @@ export function SettingsScreen() {
             </button>
           </div>
         </section>
+
+        <section className="settings-section">
+          <h3>Google Drive</h3>
+          {!driveConnected ? (
+            <div>
+              <button
+                type="button"
+                className="btn"
+                disabled={busy}
+                onClick={() =>
+                  run(async () => {
+                    await connectDrive();
+                    const s = await getSettings();
+                    setSettings({ ...s });
+                  }, "Connected to Google Drive")
+                }
+              >
+                Connect Google Drive
+              </button>
+            </div>
+          ) : (
+            <div className="settings-row">
+              <button
+                type="button"
+                className="btn"
+                disabled={busy}
+                onClick={() =>
+                  run(async () => {
+                    await backupToDrive((p) => setDriveProgress(p));
+                    setDriveProgress(null);
+                    const s = await getSettings();
+                    setSettings({ ...s });
+                  }, "Backup uploaded to Drive")
+                }
+              >
+                {driveProgress && driveProgress.stage !== "importing"
+                  ? driveProgressLabel(driveProgress)
+                  : driveProgress?.stage === "importing"
+                    ? `Preparing… ${driveProgress.done}/${driveProgress.total}`
+                    : "Back up now"}
+              </button>
+              <button
+                type="button"
+                className="btn btn-ghost"
+                disabled={busy}
+                onClick={async () => {
+                  const mode = confirm("Replace all local data with Drive backup? (Cancel to merge)") ? "replace" : "merge";
+                  await run(async () => {
+                    const { imported, skipped } = await restoreFromDrive(mode, (p) => setDriveProgress(p));
+                    setDriveProgress(null);
+                    const s = await getSettings();
+                    setSettings({ ...s });
+                    toast(`Restored: ${imported} imported, ${skipped} skipped`);
+                  }, "");
+                }}
+              >
+                {driveProgress
+                  ? driveProgress.stage === "importing"
+                    ? `Importing… ${driveProgress.done}/${driveProgress.total}`
+                    : driveProgressLabel(driveProgress)
+                  : "Import backup from Drive"}
+              </button>
+              <button
+                type="button"
+                className="btn btn-ghost"
+                disabled={busy}
+                onClick={() =>
+                  run(async () => {
+                    await disconnectDrive();
+                    const s = await getSettings();
+                    setSettings({ ...s });
+                  }, "Disconnected")
+                }
+              >
+                Disconnect
+              </button>
+            </div>
+          )}
+          {settings.lastBackupAt && (
+            <p className="settings-note">
+              Last backup: {new Date(settings.lastBackupAt).toLocaleString()}
+            </p>
+          )}
+        </section>
+
+        {apkUrl && (
+          <section className="settings-section">
+            <h3>Android app</h3>
+            <div>
+              <a className="btn" href={apkUrl} download style={{ textDecoration: "none" }}>
+                📲 Download Android app
+              </a>
+            </div>
+            <p className="settings-note">
+              Enable &ldquo;Install unknown apps&rdquo; for your browser to sideload.
+            </p>
+          </section>
+        )}
 
         <section className="settings-section">
           <h3>Maintenance</h3>

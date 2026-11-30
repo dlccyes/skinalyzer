@@ -116,11 +116,13 @@ export async function removeResortOption(name: string): Promise<string[]> {
 }
 
 export async function clearAllData(): Promise<void> {
+  const doc = await loadDb();
   await getPlatform().tracks.clearAll();
+  const prev = doc.settings;
   cache = {
     schemaVersion: DB_SCHEMA_VERSION,
     sessions: [],
-    settings: { ...DEFAULT_SETTINGS },
+    settings: { ...DEFAULT_SETTINGS, drive: prev.drive },
   };
   await getPlatform().storage.writeRaw(JSON.stringify(cache));
 }

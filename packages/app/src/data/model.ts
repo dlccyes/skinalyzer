@@ -85,6 +85,8 @@ export interface Settings {
   minStopDurationSec: number;
   mapBase: "topo" | "street" | "satellite";
   showPistes: boolean;
+  lastBackupAt?: number;
+  drive?: { connected: boolean };
 }
 
 export interface DbDocument {
