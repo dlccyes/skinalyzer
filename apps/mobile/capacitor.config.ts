@@ -16,7 +16,7 @@ const config: CapacitorConfig = {
   plugins: {
     GoogleAuth: {
       scopes: ["profile", "email", "https://www.googleapis.com/auth/drive.appdata"],
-      androidClientId: "",
+      androidClientId: "9736763852-n3liui45t8b50jufg8oo42ofkk8621dm.apps.googleusercontent.com",
       forceCodeForRefreshToken: false,
     },
   },

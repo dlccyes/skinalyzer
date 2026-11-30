@@ -11,7 +11,8 @@ import {
 
 const DRIVE_SCOPE = "https://www.googleapis.com/auth/drive.appdata";
 const GOOGLE_CLIENT_ID =
-  (import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined) ?? "";
+  (import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined) ??
+  "9736763852-1v516roq6lmohpj8o2vgenn616i3c8gq.apps.googleusercontent.com";
 const GIS_SCRIPT_URL = "https://accounts.google.com/gsi/client";
 const TOKEN_KEY = "skinalyzer.googleDriveToken";
 
