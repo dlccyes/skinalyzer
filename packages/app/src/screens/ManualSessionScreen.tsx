@@ -16,6 +16,7 @@ import {
   updateSession,
 } from "../data/db";
 import { ResortSelect } from "../components/ResortSelect";
+import { generateId } from "../data/id";
 import type { SkiSessionRecord } from "../data/model";
 
 const M_TO_FT = 3.280839895;
@@ -78,7 +79,7 @@ export function ManualSessionScreen() {
     if (resort.trim()) await addResortOption(resort.trim());
 
     const base: SkiSessionRecord = {
-      id: id ?? crypto.randomUUID(),
+      id: id ?? generateId(),
       importedAt: Date.now(),
       source: "manual",
       trackRef: "",

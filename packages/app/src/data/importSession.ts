@@ -10,6 +10,7 @@ import {
 import { deleteTrack, saveTrack } from "./trackStore";
 import { getPlatform, type PickedTrackFile } from "../platform";
 import { analyzeWithSettings } from "./analyze";
+import { generateId } from "./id";
 import type { SkiSessionRecord } from "./model";
 
 export interface DuplicateInfo {
@@ -53,7 +54,7 @@ export async function importRawTrackFiles(
       const parsedTracks = parseGPXTracks(file.text, file.name);
       const isMultiTrack = parsedTracks.length > 1;
       for (const parsed of parsedTracks) {
-        const id = crypto.randomUUID();
+        const id = generateId();
         try {
           const session = await analyzeWithSettings(parsed, settings);
           const rec = buildSessionRecord(parsed, session, { id, trackRef: "" });
@@ -86,7 +87,7 @@ export async function importRawTrackFiles(
       }
     } catch (err) {
       results.push({
-        id: crypto.randomUUID(),
+        id: generateId(),
         error: `${file.name}: ${err instanceof Error ? err.message : "Import failed"}`,
       });
     }
