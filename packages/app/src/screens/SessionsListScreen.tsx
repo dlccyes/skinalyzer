@@ -1,0 +1,353 @@
+import { useEffect, useMemo, useState, type DragEvent } from "react";
+import { useNavigate } from "react-router-dom";
+import { deleteSession, getSettings, loadDb, saveSettings } from "../data/db";
+import { deleteTrack } from "../data/trackStore";
+import { ANALYSIS_VERSION, type FilterRule, type Settings, type SkiSessionRecord } from "../data/model";
+import { recalcAll } from "../data/recalc";
+import { applyFilters } from "../data/filter";
+import { resortBreakdown } from "../data/breakdown";
+import { importRawTrackFiles } from "../data/importSession";
+import { getPlatform } from "../platform";
+import { SessionsTable } from "../components/SessionsTable";
+import { ColumnConfigSheet } from "../components/ColumnConfigSheet";
+import { FilterBar } from "../components/FilterBar";
+import { ImportButton } from "../components/ImportButton";
+import { ResortBreakdownChart, TimeBreakdownChart, type ResortMetric } from "@skinalyzer/ui";
+
+export function SessionsListScreen() {
+  const navigate = useNavigate();
+  const [sessions, setSessions] = useState<SkiSessionRecord[]>([]);
+  const [settings, setSettings] = useState<Settings | null>(null);
+  const [showColumnSheet, setShowColumnSheet] = useState(false);
+  const [showFilters, setShowFilters] = useState(false);
+  const [showOverflowMenu, setShowOverflowMenu] = useState(false);
+  const [resortMetric, setResortMetric] = useState<ResortMetric>("vertical");
+  const [dragActive, setDragActive] = useState(false);
+  const [dropBusy, setDropBusy] = useState(false);
+  const [sampleLoading, setSampleLoading] = useState(false);
+
+  const reload = async () => {
+    const [doc, cfg] = await Promise.all([loadDb(), getSettings()]);
+    setSessions([...doc.sessions]);
+    setSettings({ ...cfg });
+  };
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const [doc, cfg] = await Promise.all([loadDb(), getSettings()]);
+      if (!cancelled) {
+        setSessions([...doc.sessions]);
+        setSettings(cfg);
+      }
+      const stale = doc.sessions.some((s) => !s.manual && s.analysisVersion < ANALYSIS_VERSION);
+      if (stale) {
+        await recalcAll();
+        const refreshed = await loadDb();
+        if (!cancelled) setSessions([...refreshed.sessions]);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, []);
+
+  const persistSettings = async (next: Settings) => {
+    setSettings(next);
+    await saveSettings(next);
+  };
+
+  const handleDeleteSession = async (id: string) => {
+    const rec = sessions.find((s) => s.id === id);
+    if (rec && !rec.manual && rec.trackRef) await deleteTrack(rec.trackRef);
+    await deleteSession(id);
+    setSessions((prev) => prev.filter((s) => s.id !== id));
+  };
+
+  const handleDrop = async (e: DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    setDragActive(false);
+    const dropped = Array.from(e.dataTransfer.files).filter((f) => /\.gpx$/i.test(f.name));
+    if (dropped.length === 0) return;
+    setDropBusy(true);
+    try {
+      const files = await Promise.all(dropped.map(async (f) => ({ name: f.name, text: await f.text() })));
+      const res = await importRawTrackFiles(files);
+      await reload();
+      const ok = res.filter((r) => !r.error && !r.duplicate);
+      if (ok.length === 1 && res.length === 1) {
+        navigate(`/session/${ok[0].id}`);
+      }
+    } finally {
+      setDropBusy(false);
+    }
+  };
+
+  const handleTrySample = async () => {
+    const loader = getPlatform().loadSampleTrack;
+    if (!loader) return;
+    setSampleLoading(true);
+    try {
+      const file = await loader();
+      const res = await importRawTrackFiles([file]);
+      await reload();
+      const ok = res.find((r) => !r.error && !r.duplicate);
+      if (ok) navigate(`/session/${ok.id}`);
+    } finally {
+      setSampleLoading(false);
+    }
+  };
+
+  const seasons = useMemo(
+    () => [...new Set(sessions.map((s) => s.season).filter((v): v is string => !!v))].sort().reverse(),
+    [sessions],
+  );
+  const gears = useMemo(
+    () => [...new Set(sessions.map((s) => s.gear).filter((v): v is string => !!v))].sort(),
+    [sessions],
+  );
+  const creators = useMemo(
+    () => [...new Set(sessions.map((s) => s.creator).filter((v): v is string => !!v))].sort(),
+    [sessions],
+  );
+  const resorts = useMemo(() => {
+    const set = new Set(settings?.resorts ?? []);
+    for (const s of sessions) if (s.resort) set.add(s.resort);
+    return [...set].sort();
+  }, [sessions, settings?.resorts]);
+
+  const filtered = useMemo(
+    () => applyFilters(sessions, settings?.filters ?? []),
+    [sessions, settings?.filters],
+  );
+
+  const timeBreakdown = useMemo(
+    () =>
+      filtered.reduce(
+        (acc, s) => ({
+          total: acc.total + s.totalDuration,
+          skiing: acc.skiing + s.timeSkiing,
+          lift: acc.lift + s.timeOnLift,
+          idle: acc.idle + s.timeIdle,
+        }),
+        { total: 0, skiing: 0, lift: 0, idle: 0 },
+      ),
+    [filtered],
+  );
+
+  const resortData = useMemo(
+    () => resortBreakdown(filtered, resortMetric),
+    [filtered, resortMetric],
+  );
+
+  const activeResortFilter = settings?.filters.find(
+    (f) => f.field === "resort" && f.op === "equals",
+  )?.value as string | undefined;
+
+  function toggleResortFilter(resort: string) {
+    if (!settings) return;
+    const others = settings.filters.filter((f) => f.field !== "resort");
+    const alreadyThis = activeResortFilter === resort;
+    const next: FilterRule[] = alreadyThis
+      ? others
+      : [...others, { field: "resort", op: "equals", value: resort }];
+    persistSettings({ ...settings, filters: next });
+  }
+
+  function selectTimeSegment(key: string) {
+    setResortMetric((m) => (m === key ? "vertical" : (key as ResortMetric)));
+  }
+
+  if (!settings) {
+    return (
+      <div className="screen">
+        <header className="app-header">
+          <span className="app-title app-brand">
+            <span className="app-brand-mark" aria-hidden="true">⛷️</span>
+            <span className="app-brand-text">Skinalyzer</span>
+          </span>
+        </header>
+        <div className="loading">Loading…</div>
+      </div>
+    );
+  }
+
+  const activeTimeKey =
+    resortMetric === "skiing" || resortMetric === "lift" || resortMetric === "idle"
+      ? resortMetric
+      : null;
+
+  return (
+    <div
+      className={`screen${dragActive ? " drag-over" : ""}`}
+      onDragOver={(e) => { e.preventDefault(); setDragActive(true); }}
+      onDragLeave={(e) => { if (e.currentTarget === e.target) setDragActive(false); }}
+      onDrop={handleDrop}
+    >
+      <header className="app-header">
+        <span className="app-title app-brand">
+          <span className="app-brand-mark" aria-hidden="true">⛷️</span>
+          <span className="app-brand-text">Skinalyzer</span>
+        </span>
+        <div className="header-actions">
+          <button
+            type="button"
+            className="btn btn-sm btn-ghost header-btn-wide"
+            onClick={() => navigate("/heatmap")}
+          >
+            🗺️ Heatmap
+          </button>
+          <button
+            type="button"
+            className={`btn btn-sm btn-ghost header-btn-wide${settings.filters.length > 0 ? " btn-active-filter" : ""}`}
+            onClick={() => setShowFilters((v) => !v)}
+          >
+            {showFilters ? "Hide filters" : settings.filters.length > 0 ? `Filter (${settings.filters.length})` : "Filter"}
+          </button>
+          <button
+            type="button"
+            className="btn btn-sm btn-ghost header-btn-wide"
+            onClick={() => setShowColumnSheet(true)}
+          >
+            Columns
+          </button>
+          <ImportButton onImported={reload} />
+          <button
+            type="button"
+            className="btn btn-sm btn-ghost header-btn-wide"
+            onClick={() => navigate("/session/new")}
+          >
+            + Manual
+          </button>
+          <button
+            type="button"
+            className="btn btn-sm btn-ghost header-btn-wide"
+            onClick={() => navigate("/settings")}
+            title="Settings"
+          >
+            ⚙️
+          </button>
+          <button
+            type="button"
+            className="btn btn-sm btn-ghost header-btn-narrow"
+            onClick={() => setShowOverflowMenu(true)}
+          >
+            ⋯
+          </button>
+        </div>
+      </header>
+
+      {dragActive && (
+        <div className="drop-banner">Drop GPX ski track files to import…</div>
+      )}
+      {dropBusy && (
+        <div className="drop-banner">Importing dropped GPX files…</div>
+      )}
+
+      {showFilters && (
+        <FilterBar
+          filters={settings.filters}
+          onChange={(filters) => persistSettings({ ...settings, filters })}
+          units={settings.units}
+          resorts={resorts}
+          seasons={seasons}
+          gears={gears}
+          creators={creators}
+        />
+      )}
+
+      <div className="list-body">
+        <details className="dashboard-panel list-dashboard card" open>
+          <summary>
+            <div className="panel-title">
+              <span>Dashboard</span>
+              <div
+                className="metric-pills"
+                onClick={(e) => e.preventDefault()}
+              >
+                {(
+                  [
+                    ["vertical", "Vertical"],
+                    ["days", "Days"],
+                    ["distance", "Distance"],
+                    ["time", "Time"],
+                  ] as const
+                ).map(([m, label]) => (
+                  <button
+                    key={m}
+                    type="button"
+                    className={`metric-pill${resortMetric === m ? " active" : ""}`}
+                    onClick={() => setResortMetric(m)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </summary>
+          <div className="dashboard-charts">
+            <TimeBreakdownChart
+              breakdown={timeBreakdown}
+              activeKey={activeTimeKey}
+              onSegmentClick={selectTimeSegment}
+            />
+            <ResortBreakdownChart
+              data={resortData}
+              metric={resortMetric}
+              units={settings.units}
+              activeKey={activeResortFilter ?? null}
+              onSegmentClick={toggleResortFilter}
+            />
+          </div>
+        </details>
+
+        <SessionsTable
+          sessions={filtered}
+          sortRule={settings.sort}
+          columns={settings.columns}
+          units={settings.units}
+          dateFormat={settings.dateFormat}
+          onSortChange={(sort) => persistSettings({ ...settings, sort })}
+          onDeleteSession={handleDeleteSession}
+          onTrySample={getPlatform().loadSampleTrack ? handleTrySample : undefined}
+          sampleLoading={sampleLoading}
+        />
+      </div>
+
+      {showColumnSheet && (
+        <ColumnConfigSheet
+          columns={settings.columns}
+          onChange={(columns) => persistSettings({ ...settings, columns })}
+          onClose={() => setShowColumnSheet(false)}
+        />
+      )}
+
+      {showOverflowMenu && (
+        <div className="sheet-backdrop" onClick={() => setShowOverflowMenu(false)}>
+          <div className="sheet overflow-sheet" onClick={(e) => e.stopPropagation()}>
+            <div className="sheet-header">
+              <span className="sheet-title">Menu</span>
+              <button type="button" className="btn btn-sm btn-ghost" onClick={() => setShowOverflowMenu(false)}>✕</button>
+            </div>
+            <div className="overflow-menu-items">
+              <button type="button" className="overflow-menu-item" onClick={() => { navigate("/heatmap"); setShowOverflowMenu(false); }}>
+                🗺️ Multi-day Heatmap
+              </button>
+              <button type="button" className="overflow-menu-item" onClick={() => { setShowFilters((v) => !v); setShowOverflowMenu(false); }}>
+                <span>Filter</span>
+                {settings.filters.length > 0 && <span className="overflow-menu-badge">{settings.filters.length}</span>}
+              </button>
+              <button type="button" className="overflow-menu-item" onClick={() => { setShowColumnSheet(true); setShowOverflowMenu(false); }}>
+                Columns
+              </button>
+              <button type="button" className="overflow-menu-item" onClick={() => { navigate("/session/new"); setShowOverflowMenu(false); }}>
+                + Manual ski day
+              </button>
+              <button type="button" className="overflow-menu-item" onClick={() => { navigate("/settings"); setShowOverflowMenu(false); }}>
+                Settings
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

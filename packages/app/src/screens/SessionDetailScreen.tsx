@@ -1,0 +1,328 @@
+import { useEffect, useState } from "react";
+import { useNavigate, useParams } from "react-router-dom";
+import type { ActivityType, SkiSession, UnitSystem } from "@skinalyzer/core";
+import {
+  formatClockHM,
+  formatDate,
+  formatDuration,
+  formatDurationHM,
+  makeFormatter,
+  parseGPX,
+} from "@skinalyzer/core";
+import { AnalysisView, TimeBreakdownChart, type MapBase } from "@skinalyzer/ui";
+import {
+  deleteSession,
+  getSession,
+  getSettings,
+  loadDb,
+  saveSettings,
+  updateSession,
+} from "../data/db";
+import { deleteTrack, readTrack } from "../data/trackStore";
+import { analyzeWithSettings } from "../data/analyze";
+import { ResortSelect } from "../components/ResortSelect";
+import type { Settings, SkiSessionRecord } from "../data/model";
+
+export function SessionDetailScreen() {
+  const { id } = useParams<{ id: string }>();
+  const navigate = useNavigate();
+  const [rec, setRec] = useState<SkiSessionRecord | null>(null);
+  const [session, setSession] = useState<SkiSession | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [notFound, setNotFound] = useState(false);
+  const [units, setUnits] = useState<UnitSystem>("imperial");
+  const [dateFormat, setDateFormat] = useState<"dmy" | "ymd">("ymd");
+  const [resorts, setResorts] = useState<string[]>([]);
+  const [gearDraft, setGearDraft] = useState("");
+  const [noteDraft, setNoteDraft] = useState("");
+  const [noteSaving, setNoteSaving] = useState(false);
+  const [mapBase, setMapBase] = useState<MapBase>("topo");
+  const [showPistes, setShowPistes] = useState(true);
+  const [fullSettings, setFullSettings] = useState<Settings | null>(null);
+
+  useEffect(() => {
+    if (!id) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        await loadDb();
+        const cfg = await getSettings();
+        if (cancelled) return;
+        setFullSettings(cfg);
+        setUnits(cfg.units);
+        setDateFormat(cfg.dateFormat ?? "ymd");
+        setResorts(cfg.resorts);
+        setMapBase(cfg.mapBase ?? "topo");
+        setShowPistes(cfg.showPistes ?? true);
+
+        const record = getSession(id);
+        if (!record) { setNotFound(true); return; }
+        setRec(record);
+        setGearDraft(record.gear ?? "");
+        setNoteDraft(record.note ?? "");
+
+        if (record.manual) return;
+        const text = await readTrack(record.trackRef);
+        if (cancelled) return;
+        const parsed = parseGPX(text, record.fileName ?? "session.gpx");
+        // Overlay persisted user metadata onto parsed meta for display
+        parsed.meta = {
+          ...parsed.meta,
+          resort: record.resort ?? parsed.meta.resort,
+          activity: record.activity ?? parsed.meta.activity,
+          gear: record.gear ?? parsed.meta.gear,
+          season: record.season ?? parsed.meta.season,
+        };
+        const analysed = await analyzeWithSettings(parsed, cfg);
+        if (!cancelled) setSession(analysed);
+      } catch (err) {
+        if (!cancelled) setError(err instanceof Error ? err.message : "Failed to load session");
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [id]);
+
+  const handleResortChange = async (resort: string, updatedResorts: string[]) => {
+    if (!rec) return;
+    await updateSession(rec.id, { resort });
+    setRec((r) => (r ? { ...r, resort } : r));
+    setSession((s) => (s ? { ...s, meta: { ...s.meta, resort } } : s));
+    setResorts(updatedResorts);
+  };
+
+  const handleActivityChange = async (activity: ActivityType) => {
+    if (!rec) return;
+    await updateSession(rec.id, { activity });
+    setRec((r) => (r ? { ...r, activity } : r));
+    setSession((s) => (s ? { ...s, meta: { ...s.meta, activity } } : s));
+  };
+
+  const handleGearBlur = async () => {
+    if (!rec) return;
+    const gear = gearDraft.trim() || undefined;
+    if (gear === rec.gear) return;
+    await updateSession(rec.id, { gear });
+    setRec((r) => (r ? { ...r, gear } : r));
+    setSession((s) => (s ? { ...s, meta: { ...s.meta, gear } } : s));
+  };
+
+  const handleUnitsChange = async (next: UnitSystem) => {
+    setUnits(next);
+    if (fullSettings) {
+      const updated = { ...fullSettings, units: next };
+      setFullSettings(updated);
+      await saveSettings(updated);
+    }
+  };
+
+  const handleMapBaseChange = async (base: MapBase) => {
+    setMapBase(base);
+    if (fullSettings) {
+      const updated = { ...fullSettings, mapBase: base };
+      setFullSettings(updated);
+      await saveSettings(updated);
+    }
+  };
+
+  const handleShowPistesChange = async (show: boolean) => {
+    setShowPistes(show);
+    if (fullSettings) {
+      const updated = { ...fullSettings, showPistes: show };
+      setFullSettings(updated);
+      await saveSettings(updated);
+    }
+  };
+
+  const handleDelete = async () => {
+    if (!rec) return;
+    if (!confirm("Delete this ski day permanently?")) return;
+    if (!rec.manual && rec.trackRef) await deleteTrack(rec.trackRef);
+    await deleteSession(rec.id);
+    navigate("/", { replace: true });
+  };
+
+  if (notFound) {
+    return (
+      <div className="screen">
+        <header className="app-header">
+          <button type="button" className="btn btn-sm btn-ghost" onClick={() => navigate("/")}>← Back</button>
+          <span className="app-title">Ski day not found</span>
+        </header>
+      </div>
+    );
+  }
+
+  const summarySlot = rec ? (
+    <>
+      <div className="detail-fields">
+        <div className="detail-field">
+          <label className="detail-field-label">Resort</label>
+          <ResortSelect value={rec.resort ?? ""} resorts={resorts} onResortChange={handleResortChange} />
+        </div>
+        <div className="detail-field-pair">
+          <div className="detail-field">
+            <label className="detail-field-label">Activity</label>
+            <select
+              className="site-select"
+              value={rec.activity}
+              onChange={(e) => handleActivityChange(e.target.value as ActivityType)}
+            >
+              <option value="ski">Ski</option>
+              <option value="snowboard">Snowboard</option>
+              <option value="backcountry">Backcountry</option>
+            </select>
+          </div>
+          <div className="detail-field">
+            <label className="detail-field-label">Gear</label>
+            <input
+              className="site-select"
+              type="text"
+              value={gearDraft}
+              onChange={(e) => setGearDraft(e.target.value)}
+              onBlur={handleGearBlur}
+              placeholder="e.g. Dynastar Pro 90"
+            />
+          </div>
+        </div>
+      </div>
+
+      {session && (
+        <details className="dashboard-panel summary-dashboard" open>
+          <summary>
+            <div className="panel-title">Time breakdown</div>
+          </summary>
+          <TimeBreakdownChart
+            breakdown={{
+              total: session.stats.totalDuration,
+              skiing: session.stats.timeSkiing,
+              lift: session.stats.timeOnLift,
+              idle: session.stats.timeIdle,
+            }}
+          />
+        </details>
+      )}
+
+      <div className="note-editor">
+        <div className="panel-title">Note</div>
+        <div className="note-body">
+          <textarea
+            className="note-textarea"
+            value={noteDraft}
+            onChange={(e) => setNoteDraft(e.target.value)}
+            placeholder="Snow conditions, favourite trails, buddies…"
+            rows={3}
+          />
+          {noteDraft !== (rec.note ?? "") && (
+            <button
+              type="button"
+              className="btn btn-sm"
+              disabled={noteSaving}
+              onClick={async () => {
+                setNoteSaving(true);
+                try {
+                  await updateSession(rec.id, { note: noteDraft });
+                  setRec((r) => (r ? { ...r, note: noteDraft } : r));
+                } finally {
+                  setNoteSaving(false);
+                }
+              }}
+            >
+              {noteSaving ? "Saving…" : "Save"}
+            </button>
+          )}
+        </div>
+      </div>
+    </>
+  ) : null;
+
+  const title = rec
+    ? `${formatDate(rec.startTime, rec.tzOffsetMinutes ?? 0, dateFormat)}${rec.resort ? ` · ${rec.resort}` : ""}`
+    : "Ski Day";
+
+  return (
+    <div className="screen">
+      <header className="app-header">
+        <button type="button" className="btn btn-sm btn-ghost" onClick={() => navigate("/")}>← Back</button>
+        <span className="app-title">{title}</span>
+        <div className="header-actions">
+          {rec?.manual && (
+            <button type="button" className="btn btn-sm btn-ghost" onClick={() => navigate(`/session/${rec.id}/edit`)}>
+              Edit
+            </button>
+          )}
+          <button type="button" className="btn btn-sm btn-danger" onClick={handleDelete}>Delete</button>
+        </div>
+      </header>
+
+      <div className="detail-body">
+        {error && <div className="error-banner">{error}</div>}
+        {rec?.manual ? (
+          <ManualDetailView
+            rec={rec}
+            units={units}
+            dateFormat={dateFormat}
+            summarySlot={summarySlot}
+          />
+        ) : (
+          <>
+            {!session && !error && <div className="loading">Analyzing GPX…</div>}
+            {session && rec && (
+              <AnalysisView
+                session={session}
+                units={units}
+                dateFormat={dateFormat}
+                onUnitsChange={handleUnitsChange}
+                summarySlot={summarySlot}
+                mapBase={mapBase}
+                onMapBaseChange={handleMapBaseChange}
+                showPistes={showPistes}
+                onShowPistesChange={handleShowPistesChange}
+              />
+            )}
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function ManualDetailView({
+  rec,
+  units,
+  dateFormat,
+  summarySlot,
+}: {
+  rec: SkiSessionRecord;
+  units: UnitSystem;
+  dateFormat: "dmy" | "ymd";
+  summarySlot: React.ReactNode;
+}) {
+  const fmt = makeFormatter(units);
+  const stat = (label: string, value: string) => (
+    <div className="manual-stat">
+      <span className="manual-stat-label">{label}</span>
+      <span className="manual-stat-value">{value || "—"}</span>
+    </div>
+  );
+
+  return (
+    <div className="dashboard">
+      <div className="card">
+        <div className="manual-stats-grid" style={{ padding: 16 }}>
+          {stat("Date", `${formatDate(rec.startTime, rec.tzOffsetMinutes ?? 0, dateFormat)} ${formatClockHM(rec.startTime, rec.tzOffsetMinutes ?? 0)}`)}
+          {stat("Resort", rec.resort ?? "")}
+          {stat("Season", rec.season ?? "")}
+          {stat("Activity", rec.activity)}
+          {stat("Gear", rec.gear ?? "")}
+          {stat("Runs", String(rec.runCount))}
+          {stat("Vertical drop", rec.totalVerticalDrop ? fmt.vertical(rec.totalVerticalDrop) : "")}
+          {stat("Ski distance", rec.skiDistance ? fmt.distance(rec.skiDistance) : "")}
+          {stat("Max speed", rec.maxSpeed ? fmt.speed(rec.maxSpeed) : "")}
+          {stat("Total time", rec.totalDuration ? formatDuration(rec.totalDuration, true) : "")}
+          {stat("Skiing time", rec.timeSkiing ? formatDurationHM(rec.timeSkiing) : "")}
+        </div>
+        {summarySlot}
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,366 @@
+import { useEffect, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import {
+  addResortOption,
+  clearAllData,
+  getSettings,
+  removeResortOption,
+  renameResortOption,
+  saveSettings,
+} from "../data/db";
+import { recalcAll } from "../data/recalc";
+import { exportBackup, importBackup } from "../data/backup";
+import { getPlatform } from "../platform";
+import type { Settings } from "../data/model";
+
+export function SettingsScreen() {
+  const navigate = useNavigate();
+  const [settings, setSettings] = useState<Settings | null>(null);
+  const [status, setStatus] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [recalcProgress, setRecalcProgress] = useState<string | null>(null);
+  const [newResortName, setNewResortName] = useState("");
+  const [editingIdx, setEditingIdx] = useState<number | null>(null);
+  const [editValue, setEditValue] = useState("");
+
+  useEffect(() => {
+    getSettings().then(setSettings);
+  }, []);
+
+  const persist = async (next: Settings) => {
+    setSettings(next);
+    await saveSettings(next);
+  };
+
+  const toast = (msg: string) => {
+    setStatus(msg);
+    setTimeout(() => setStatus(null), 3500);
+  };
+
+  const doRecalc = async () => {
+    setBusy(true);
+    setRecalcProgress("Starting…");
+    try {
+      const { updated, failed } = await recalcAll((done, total) => {
+        setRecalcProgress(`${done} / ${total}`);
+      });
+      setRecalcProgress(null);
+      toast(`Recalculated ${updated} ski day${updated === 1 ? "" : "s"}${failed ? ` (${failed} failed)` : ""}`);
+    } catch (err) {
+      setRecalcProgress(null);
+      toast(err instanceof Error ? err.message : "Error");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const recalcTimer = useRef<number | null>(null);
+  const persistAndRecalc = (next: Settings) => {
+    void persist(next);
+    if (recalcTimer.current != null) clearTimeout(recalcTimer.current);
+    recalcTimer.current = window.setTimeout(() => {
+      recalcTimer.current = null;
+      void doRecalc();
+    }, 800);
+  };
+
+  useEffect(() => () => {
+    if (recalcTimer.current != null) clearTimeout(recalcTimer.current);
+  }, []);
+
+  const handleExport = async () => {
+    setBusy(true);
+    try {
+      await exportBackup();
+      toast("Backup saved");
+    } catch (err) {
+      toast(err instanceof Error ? err.message : "Export failed");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleImport = async () => {
+    const json = await getPlatform().pickBackupFile();
+    if (!json) return;
+    setBusy(true);
+    try {
+      const { imported, skipped } = await importBackup(json, "merge");
+      const fresh = await getSettings();
+      setSettings(fresh);
+      toast(`Imported ${imported} ski days, skipped ${skipped}`);
+    } catch (err) {
+      toast(err instanceof Error ? err.message : "Import failed");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleAddResort = async () => {
+    const name = newResortName.trim();
+    if (!name || !settings) return;
+    const updated = await addResortOption(name);
+    setNewResortName("");
+    setSettings({ ...settings, resorts: updated });
+  };
+
+  const handleRenameResort = async (oldName: string) => {
+    const trimmed = editValue.trim();
+    setEditingIdx(null);
+    if (!trimmed || !settings) return;
+    const updated = await renameResortOption(oldName, trimmed);
+    setSettings({ ...settings, resorts: updated });
+  };
+
+  const handleRemoveResort = async (name: string) => {
+    if (!settings) return;
+    if (!confirm(`Remove resort "${name}"? It will be cleared from matching ski days.`)) return;
+    const updated = await removeResortOption(name);
+    setSettings({ ...settings, resorts: updated });
+  };
+
+  const handleClearAll = async () => {
+    if (!confirm("Remove ALL ski days and reset settings? This cannot be undone.")) return;
+    await clearAllData();
+    const fresh = await getSettings();
+    setSettings(fresh);
+    toast("All data removed");
+  };
+
+  if (!settings) return <div className="screen"><div className="loading">Loading…</div></div>;
+
+  return (
+    <div className="screen">
+      <header className="app-header">
+        <button type="button" className="btn btn-sm btn-ghost" onClick={() => navigate("/")}>← Back</button>
+        <span className="app-title">Settings</span>
+      </header>
+
+      <div className="settings-body" style={{ maxWidth: 680, width: "100%", margin: "0 auto" }}>
+        {status && <div className="status-toast">{status}</div>}
+
+        <section className="settings-section">
+          <h3>Units</h3>
+          <div className="unit-toggle">
+            {(["imperial", "metric"] as const).map((sys) => (
+              <button
+                key={sys}
+                type="button"
+                className={settings.units === sys ? "active" : ""}
+                onClick={() => persist({ ...settings, units: sys })}
+              >
+                {sys === "imperial" ? "Imperial (ft / mi / mph)" : "Metric (m / km / km/h)"}
+              </button>
+            ))}
+          </div>
+        </section>
+
+        <section className="settings-section">
+          <h3>Date format</h3>
+          <div className="unit-toggle">
+            <button
+              type="button"
+              className={settings.dateFormat === "ymd" ? "active" : ""}
+              onClick={() => persist({ ...settings, dateFormat: "ymd" })}
+            >
+              YYYY-MM-DD
+            </button>
+            <button
+              type="button"
+              className={settings.dateFormat === "dmy" ? "active" : ""}
+              onClick={() => persist({ ...settings, dateFormat: "dmy" })}
+            >
+              DD.MM.YYYY
+            </button>
+          </div>
+        </section>
+
+        <section className="settings-section">
+          <h3>Run &amp; lift detection</h3>
+          <div className="settings-field-row">
+            <label htmlFor="min-run-vert">Minimum run vertical drop</label>
+            <div className="settings-input-group">
+              <input
+                id="min-run-vert"
+                type="number"
+                min={10}
+                max={300}
+                step={5}
+                value={settings.minRunVertM}
+                onChange={(e) => {
+                  const n = Math.round(Number(e.target.value));
+                  if (Number.isFinite(n)) persistAndRecalc({ ...settings, minRunVertM: Math.max(10, Math.min(300, n)) });
+                }}
+              />
+              <span className="settings-input-unit">m</span>
+            </div>
+          </div>
+
+          <div className="settings-field-row">
+            <label htmlFor="run-bridge">Run pause bridge gap</label>
+            <div className="settings-input-group">
+              <input
+                id="run-bridge"
+                type="number"
+                min={0}
+                max={300}
+                step={10}
+                value={settings.runBridgeGapSec}
+                onChange={(e) => {
+                  const n = Math.round(Number(e.target.value));
+                  if (Number.isFinite(n)) persistAndRecalc({ ...settings, runBridgeGapSec: Math.max(0, Math.min(300, n)) });
+                }}
+              />
+              <span className="settings-input-unit">s</span>
+            </div>
+          </div>
+
+          <div className="settings-field-row">
+            <label htmlFor="min-lift-vert">Minimum lift vertical gain</label>
+            <div className="settings-input-group">
+              <input
+                id="min-lift-vert"
+                type="number"
+                min={10}
+                max={300}
+                step={5}
+                value={settings.minLiftVertM}
+                onChange={(e) => {
+                  const n = Math.round(Number(e.target.value));
+                  if (Number.isFinite(n)) persistAndRecalc({ ...settings, minLiftVertM: Math.max(10, Math.min(300, n)) });
+                }}
+              />
+              <span className="settings-input-unit">m</span>
+            </div>
+          </div>
+
+          <div className="settings-field-row">
+            <label htmlFor="lift-bridge">Lift stoppage bridge gap</label>
+            <div className="settings-input-group">
+              <input
+                id="lift-bridge"
+                type="number"
+                min={0}
+                max={300}
+                step={10}
+                value={settings.liftBridgeGapSec}
+                onChange={(e) => {
+                  const n = Math.round(Number(e.target.value));
+                  if (Number.isFinite(n)) persistAndRecalc({ ...settings, liftBridgeGapSec: Math.max(0, Math.min(300, n)) });
+                }}
+              />
+              <span className="settings-input-unit">s</span>
+            </div>
+          </div>
+
+          <p className="settings-note">
+            Downhill pauses shorter than the bridge gap (without riding a lift) stay grouped into one run,
+            while moving time still excludes the pause. Changing thresholds recalculates stored GPX sessions automatically.
+          </p>
+        </section>
+
+        <section className="settings-section">
+          <h3>Resorts</h3>
+          <div className="sites-list">
+            {settings.resorts.length === 0 && (
+              <p className="settings-note">No resorts yet — they are added automatically when you import GPX tracks.</p>
+            )}
+            {settings.resorts.map((r, i) => (
+              <div key={r} className="site-list-row">
+                {editingIdx === i ? (
+                  <input
+                    className="site-edit-input"
+                    autoFocus
+                    value={editValue}
+                    onChange={(e) => setEditValue(e.target.value)}
+                    onBlur={() => handleRenameResort(r)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") handleRenameResort(r);
+                      if (e.key === "Escape") setEditingIdx(null);
+                    }}
+                  />
+                ) : (
+                  <span className="site-list-name">{r}</span>
+                )}
+                <div className="site-list-actions">
+                  <button
+                    type="button"
+                    className="btn btn-xs btn-ghost"
+                    onClick={() => { setEditingIdx(i); setEditValue(r); }}
+                  >
+                    Rename
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-xs btn-ghost"
+                    style={{ color: "var(--clr-danger)" }}
+                    onClick={() => handleRemoveResort(r)}
+                  >
+                    Remove
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+          <div className="site-add-row">
+            <input
+              className="site-add-input"
+              placeholder="New resort name…"
+              value={newResortName}
+              onChange={(e) => setNewResortName(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Enter") handleAddResort(); }}
+            />
+            <button type="button" className="btn btn-sm" onClick={handleAddResort} disabled={!newResortName.trim()}>
+              Add
+            </button>
+          </div>
+        </section>
+
+        <section className="settings-section">
+          <h3>Local backup</h3>
+          <div className="settings-row">
+            <button type="button" className="btn" onClick={handleExport} disabled={busy}>
+              Export backup (JSON)
+            </button>
+            <button type="button" className="btn btn-ghost" onClick={handleImport} disabled={busy}>
+              Import backup
+            </button>
+          </div>
+        </section>
+
+        <section className="settings-section">
+          <h3>Maintenance</h3>
+          <div className="settings-row">
+            <button type="button" className="btn btn-ghost" disabled={busy} onClick={doRecalc}>
+              {recalcProgress ? `Recalculating… ${recalcProgress}` : "Recalculate all sessions"}
+            </button>
+          </div>
+          <p className="settings-note">
+            Re-runs ski analysis on every stored GPX track while keeping your resorts, gear, and notes.
+          </p>
+        </section>
+
+        <section className="settings-section">
+          <h3>Data</h3>
+          <button
+            type="button"
+            className="btn btn-ghost"
+            style={{ color: "var(--clr-danger)", borderColor: "var(--clr-danger)" }}
+            disabled={busy}
+            onClick={handleClearAll}
+          >
+            Remove all data
+          </button>
+          <p className="settings-note">Clears all stored ski days, GPX tracks, and settings in this browser.</p>
+        </section>
+
+        <section className="settings-section">
+          <h3>About</h3>
+          <p className="settings-note">
+            Skinalyzer · pure-frontend ski &amp; snowboard GPX analyzer, logbook, and multi-day heatmap.
+          </p>
+        </section>
+      </div>
+    </div>
+  );
+}

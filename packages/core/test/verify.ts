@@ -1,0 +1,89 @@
+import assert from "node:assert/strict";
+import { readFileSync, existsSync } from "node:fs";
+import { resolve } from "node:path";
+import { analyzeTrack, parseGPX, parseGPXTracks, serializeTrackGPX } from "../src/index";
+
+function makeSyntheticSkiDay(): string {
+  // 2 lifts up + 2 ski runs down at Palisades Tahoe (~1900m -> 2400m)
+  const pts: string[] = [];
+  let t = Date.parse("2026-11-29T09:30:00-08:00");
+  const baseLat = 39.196;
+  const baseLon = -120.236;
+  let lat = baseLat;
+  let lon = baseLon;
+  let alt = 1900;
+
+  const push = (dtSec: number, dLat: number, dLon: number, dAlt: number) => {
+    t += dtSec * 1000;
+    lat += dLat;
+    lon += dLon;
+    alt += dAlt;
+    const d = new Date(t - 8 * 3600_000);
+    const pad = (n: number) => String(n).padStart(2, "0");
+    const iso = `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}T${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}-08:00`;
+    pts.push(`<trkpt lat="${lat.toFixed(6)}" lon="${lon.toFixed(6)}"><ele>${alt.toFixed(1)}</ele><time>${iso}</time></trkpt>`);
+  };
+
+  for (let lap = 0; lap < 2; lap++) {
+    // Lift up: 300s, +500m, ~1.2km north
+    for (let i = 0; i < 150; i++) push(2, 0.000072, 0.00001, 500 / 150);
+    // Pause at summit: 20s
+    for (let i = 0; i < 10; i++) push(2, 0, 0, 0);
+    // Ski down: 140s, -500m, ~1.8km south with gentle S-turns
+    for (let i = 0; i < 70; i++) {
+      const sway = Math.sin(i * 0.6) * 0.00008;
+      push(2, -0.000155, -0.00002 + sway, -500 / 70);
+    }
+    // Pause at base: 180s (lift queue)
+    for (let i = 0; i < 90; i++) push(2, 0, 0, 0);
+  }
+
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="Slopes" xmlns="http://www.topografix.com/GPX/1/1">
+  <trk>
+    <name>Nov 29, 2026 - Palisades</name>
+    <trkseg>
+      ${pts.join("\n      ")}
+    </trkseg>
+  </trk>
+</gpx>`;
+}
+
+// 1. Synthetic test (runs in CI without local Drive files)
+{
+  const gpx = makeSyntheticSkiDay();
+  const parsed = parseGPX(gpx, "November 29 2026 - Palisades.gpx");
+  assert.equal(parsed.meta.resort, "Palisades Tahoe");
+  assert.equal(parsed.meta.creator, "Slopes");
+  assert.equal(parsed.meta.tzOffsetMinutes, -480);
+  assert.equal(parsed.meta.season, "2026-27");
+
+  const session = analyzeTrack(parsed);
+  assert.equal(session.runs.length, 2, `Expected 2 runs, got ${session.runs.length}`);
+  assert.equal(session.lifts.length, 2, `Expected 2 lifts, got ${session.lifts.length}`);
+  assert.ok(session.stats.totalVerticalDrop > 900 && session.stats.totalVerticalDrop < 1100);
+  assert.ok(session.stats.totalVerticalGain > 900 && session.stats.totalVerticalGain < 1100);
+  assert.ok(session.stats.maxSpeed > 8);
+  assert.ok(session.stops.length >= 1);
+
+  // Round-trip GPX serialization
+  const roundTripped = parseGPXTracks(serializeTrackGPX(parsed), "roundtrip.gpx");
+  assert.equal(roundTripped.length, 1);
+  assert.equal(roundTripped[0].fixes.length, parsed.fixes.length);
+  console.log("Synthetic ski day test: PASS");
+}
+
+// 2. Sample GPX test if bundled sample exists
+const samplePath = resolve(import.meta.dirname ?? ".", "../../../apps/web/public/sample-day.gpx");
+if (existsSync(samplePath)) {
+  const text = readFileSync(samplePath, "utf8");
+  const parsed = parseGPX(text, "sample-day.gpx");
+  const session = analyzeTrack(parsed);
+  console.log(
+    `Sample GPX (${parsed.meta.resort ?? "unknown"}): ${session.runs.length} runs, ${session.lifts.length} lifts, ` +
+    `${Math.round(session.stats.totalVerticalDrop)} m drop, ${(session.stats.skiDistance / 1000).toFixed(1)} km ski, ` +
+    `max ${(session.stats.maxSpeed * 3.6).toFixed(1)} km/h`,
+  );
+  assert.ok(session.runs.length >= 1);
+  assert.ok(session.lifts.length >= 1);
+}

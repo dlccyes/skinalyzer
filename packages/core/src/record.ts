@@ -1,0 +1,115 @@
+import type { ActivityType, ParsedTrack, SkiSession } from "./types";
+
+export const ANALYSIS_VERSION = 1;
+
+export interface SkiSessionRecord {
+  id: string;
+  importedAt: number;
+  source: "gpx" | "manual";
+  fileName?: string;
+  trackRef: string;
+  analysisVersion: number;
+  /** True for records logged manually without a GPX file. */
+  manual?: boolean;
+
+  startTime: number;
+  tzOffsetMinutes?: number;
+  trackName?: string;
+  resort?: string;
+  season?: string;
+  activity: ActivityType;
+  gear?: string;
+  creator?: string;
+
+  totalDuration: number;
+  timeSkiing: number;
+  timeOnLift: number;
+  timeIdle: number;
+
+  runCount: number;
+  liftCount: number;
+  stopCount: number;
+
+  totalVerticalDrop: number;
+  totalVerticalGain: number;
+
+  skiDistance: number;
+  liftDistance: number;
+  totalDistance: number;
+
+  maxAlt: number;
+  minAlt: number;
+  verticalSpan: number;
+
+  maxSpeed: number;
+  avgSkiSpeed: number;
+  maxPitchDeg: number;
+  longestRunVert: number;
+  longestRunDist: number;
+
+  note: string;
+}
+
+export function buildSessionRecord(
+  parsed: ParsedTrack,
+  session: SkiSession,
+  opts: {
+    id: string;
+    trackRef: string;
+    importedAt?: number;
+    resort?: string;
+    season?: string;
+    activity?: ActivityType;
+    gear?: string;
+    note?: string;
+  },
+): SkiSessionRecord {
+  const { meta } = parsed;
+  const { stats } = session;
+
+  return {
+    id: opts.id,
+    importedAt: opts.importedAt ?? Date.now(),
+    source: meta.source,
+    fileName: meta.fileName,
+    trackRef: opts.trackRef,
+    analysisVersion: ANALYSIS_VERSION,
+
+    startTime: stats.start,
+    tzOffsetMinutes: meta.tzOffsetMinutes,
+    trackName: meta.trackName,
+    resort: opts.resort ?? meta.resort,
+    season: opts.season ?? meta.season,
+    activity: opts.activity ?? meta.activity ?? "ski",
+    gear: opts.gear ?? meta.gear,
+    creator: meta.creator,
+
+    totalDuration: stats.totalDuration,
+    timeSkiing: stats.timeSkiing,
+    timeOnLift: stats.timeOnLift,
+    timeIdle: stats.timeIdle,
+
+    runCount: stats.runCount,
+    liftCount: stats.liftCount,
+    stopCount: stats.stopCount,
+
+    totalVerticalDrop: stats.totalVerticalDrop,
+    totalVerticalGain: stats.totalVerticalGain,
+
+    skiDistance: stats.skiDistance,
+    liftDistance: stats.liftDistance,
+    totalDistance: stats.totalDistance,
+
+    maxAlt: stats.maxAlt,
+    minAlt: stats.minAlt,
+    verticalSpan: stats.verticalSpan,
+
+    maxSpeed: stats.maxSpeed,
+    avgSkiSpeed: stats.avgSkiSpeed,
+    maxPitchDeg: stats.maxPitchDeg,
+    longestRunVert: stats.longestRunVert,
+    longestRunDist: stats.longestRunDist,
+
+    note: opts.note ?? "",
+  };
+}

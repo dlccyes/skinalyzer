@@ -1,0 +1,169 @@
+import type { AnalyzeOptions, SkiSessionRecord } from "@skinalyzer/core";
+export type { SkiSessionRecord };
+export { ANALYSIS_VERSION } from "@skinalyzer/core";
+
+export const DB_SCHEMA_VERSION = 1;
+
+export type FieldId =
+  | "startTime" | "resort" | "season" | "activity" | "gear" | "creator"
+  | "totalVerticalDrop" | "totalVerticalGain"
+  | "runCount" | "liftCount" | "stopCount"
+  | "skiDistance" | "liftDistance" | "totalDistance"
+  | "totalDuration" | "timeSkiing" | "timeOnLift" | "timeIdle"
+  | "maxSpeed" | "avgSkiSpeed" | "maxPitchDeg"
+  | "maxAlt" | "minAlt" | "verticalSpan"
+  | "longestRunVert" | "longestRunDist"
+  | "note";
+
+export type FilterFieldType =
+  | "text" | "date" | "duration" | "altitude" | "distance"
+  | "speed" | "pitch" | "count" | "enum";
+
+export const FIELD_TYPES: Record<FieldId, FilterFieldType> = {
+  startTime: "date",
+  resort: "enum",
+  season: "enum",
+  activity: "enum",
+  gear: "enum",
+  creator: "enum",
+  totalVerticalDrop: "altitude",
+  totalVerticalGain: "altitude",
+  runCount: "count",
+  liftCount: "count",
+  stopCount: "count",
+  skiDistance: "distance",
+  liftDistance: "distance",
+  totalDistance: "distance",
+  totalDuration: "duration",
+  timeSkiing: "duration",
+  timeOnLift: "duration",
+  timeIdle: "duration",
+  maxSpeed: "speed",
+  avgSkiSpeed: "speed",
+  maxPitchDeg: "pitch",
+  maxAlt: "altitude",
+  minAlt: "altitude",
+  verticalSpan: "altitude",
+  longestRunVert: "altitude",
+  longestRunDist: "distance",
+  note: "text",
+};
+
+export interface ColumnConfig {
+  id: FieldId;
+  visible: boolean;
+}
+
+export type FilterOp =
+  | "contains" | "equals"
+  | "gte" | "lte" | "between"
+  | "dateOnOrAfter" | "dateOnOrBefore";
+
+export interface FilterRule {
+  field: FieldId;
+  op: FilterOp;
+  value: string | number | [number, number];
+}
+
+export interface SortRule {
+  field: FieldId;
+  dir: "asc" | "desc";
+}
+
+export interface Settings {
+  columns: ColumnConfig[];
+  filters: FilterRule[];
+  sort: SortRule;
+  units: "metric" | "imperial";
+  dateFormat: "dmy" | "ymd";
+  resorts: string[];
+  minRunVertM: number;
+  minLiftVertM: number;
+  runBridgeGapSec: number;
+  liftBridgeGapSec: number;
+  stopSpeedMs: number;
+  minStopDurationSec: number;
+  mapBase: "topo" | "street" | "satellite";
+  showPistes: boolean;
+}
+
+export interface DbDocument {
+  schemaVersion: number;
+  sessions: SkiSessionRecord[];
+  settings: Settings;
+}
+
+export const ALL_FIELDS: FieldId[] = [
+  "startTime", "resort", "season", "activity", "gear",
+  "runCount", "liftCount", "totalVerticalDrop", "skiDistance",
+  "maxSpeed", "avgSkiSpeed", "maxPitchDeg",
+  "totalDuration", "timeSkiing", "timeOnLift", "timeIdle",
+  "maxAlt", "minAlt", "verticalSpan",
+  "longestRunVert", "longestRunDist",
+  "totalVerticalGain", "liftDistance", "totalDistance",
+  "stopCount", "creator", "note",
+];
+
+export const FIELD_LABELS: Record<FieldId, string> = {
+  startTime: "Date",
+  resort: "Resort",
+  season: "Season",
+  activity: "Activity",
+  gear: "Gear",
+  creator: "Recorder",
+  runCount: "Runs",
+  liftCount: "Lifts",
+  stopCount: "Stops",
+  totalVerticalDrop: "Vertical drop",
+  totalVerticalGain: "Lift vert",
+  skiDistance: "Ski dist",
+  liftDistance: "Lift dist",
+  totalDistance: "Total dist",
+  totalDuration: "Total time",
+  timeSkiing: "Skiing",
+  timeOnLift: "Lift time",
+  timeIdle: "Idle",
+  maxSpeed: "Max speed",
+  avgSkiSpeed: "Avg ski spd",
+  maxPitchDeg: "Max pitch",
+  maxAlt: "Peak alt",
+  minAlt: "Base alt",
+  verticalSpan: "Vert span",
+  longestRunVert: "Biggest run",
+  longestRunDist: "Longest run",
+  note: "Note",
+};
+
+export const DEFAULT_VISIBLE: FieldId[] = [
+  "startTime", "resort", "season", "runCount",
+  "totalVerticalDrop", "skiDistance", "maxSpeed",
+  "timeSkiing", "timeOnLift", "note",
+];
+
+export const DEFAULT_SETTINGS: Settings = {
+  columns: ALL_FIELDS.map((id) => ({ id, visible: DEFAULT_VISIBLE.includes(id) })),
+  filters: [],
+  sort: { field: "startTime", dir: "desc" },
+  units: "imperial",
+  dateFormat: "ymd",
+  resorts: [],
+  minRunVertM: 30,
+  minLiftVertM: 30,
+  runBridgeGapSec: 120,
+  liftBridgeGapSec: 90,
+  stopSpeedMs: 1.0,
+  minStopDurationSec: 120,
+  mapBase: "topo",
+  showPistes: true,
+};
+
+export function analyzeOptions(settings: Settings): AnalyzeOptions {
+  return {
+    minRunVertM: settings.minRunVertM,
+    minLiftVertM: settings.minLiftVertM,
+    runBridgeGapSec: settings.runBridgeGapSec,
+    liftBridgeGapSec: settings.liftBridgeGapSec,
+    stopSpeedMs: settings.stopSpeedMs,
+    minStopDurationSec: settings.minStopDurationSec,
+  };
+}

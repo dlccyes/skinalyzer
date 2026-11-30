@@ -1,0 +1,66 @@
+import type { Derived, Fix, LiftPhase, RunPhase, SkiStats, StopPhase } from "../types";
+
+export function computeStats(
+  fixes: Fix[],
+  d: Derived,
+  range: [number, number],
+  runs: RunPhase[],
+  lifts: LiftPhase[],
+  stops: StopPhase[],
+): SkiStats {
+  const [startIdx, endIdx] = range;
+  const start = fixes[startIdx].time;
+  const end = fixes[endIdx].time;
+  const totalDuration = Math.max(0, d.t[endIdx] - d.t[startIdx]);
+
+  const timeSkiing = runs.reduce((s, r) => s + r.movingDuration, 0);
+  const timeOnLift = lifts.reduce((s, l) => s + l.duration, 0);
+  const timeIdle = Math.max(0, totalDuration - timeSkiing - timeOnLift);
+
+  const totalVerticalDrop = runs.reduce((s, r) => s + r.verticalDrop, 0);
+  const totalVerticalGain = lifts.reduce((s, l) => s + l.verticalGain, 0);
+
+  const skiDistance = runs.reduce((s, r) => s + r.distance, 0);
+  const liftDistance = lifts.reduce((s, l) => s + l.distance, 0);
+  const totalDistance = skiDistance + liftDistance;
+
+  let maxAlt = -Infinity;
+  let minAlt = Infinity;
+  for (let i = startIdx; i <= endIdx; i++) {
+    const a = d.smoothAlt[i];
+    if (a > maxAlt) maxAlt = a;
+    if (a < minAlt) minAlt = a;
+  }
+  if (!Number.isFinite(maxAlt)) { maxAlt = 0; minAlt = 0; }
+
+  const maxSpeed = runs.reduce((m, r) => Math.max(m, r.maxSpeed), 0);
+  const avgSkiSpeed = timeSkiing > 0 ? skiDistance / timeSkiing : 0;
+  const maxPitchDeg = runs.reduce((m, r) => Math.max(m, r.maxPitchDeg), 0);
+  const longestRunVert = runs.reduce((m, r) => Math.max(m, r.verticalDrop), 0);
+  const longestRunDist = runs.reduce((m, r) => Math.max(m, r.distance), 0);
+
+  return {
+    start,
+    end,
+    totalDuration,
+    timeSkiing,
+    timeOnLift,
+    timeIdle,
+    runCount: runs.length,
+    liftCount: lifts.length,
+    stopCount: stops.length,
+    totalVerticalDrop,
+    totalVerticalGain,
+    skiDistance,
+    liftDistance,
+    totalDistance,
+    maxAlt,
+    minAlt,
+    verticalSpan: Math.max(0, maxAlt - minAlt),
+    maxSpeed,
+    avgSkiSpeed,
+    maxPitchDeg,
+    longestRunVert,
+    longestRunDist,
+  };
+}

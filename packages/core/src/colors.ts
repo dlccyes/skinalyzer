@@ -1,0 +1,95 @@
+import type { SkiSession } from "./types";
+
+export const PHASE_COLORS = {
+  run: "#38bdf8",
+  lift: "#f59e0b",
+  stop: "#94a3b8",
+  idle: "#64748b",
+} as const;
+
+/** Deterministic colour palette for resort donuts (assigned by sorted resort name index). */
+export const RESORT_PALETTE = [
+  "#38bdf8", "#818cf8", "#34d399", "#fb923c",
+  "#f472b6", "#facc15", "#22d3ee", "#a78bfa",
+  "#4ade80", "#f87171", "#e879f9", "#60a5fa",
+] as const;
+
+export const RESORT_OTHER_COLOR = "#6b7488";
+
+// Speed colour stops in m/s (0, 15, 30, 45, 60, 75+ km/h)
+const SPEED_STOPS: { max: number; color: string }[] = [
+  { max: 1.5, color: "#64748b" },  // stopped / walking (<5 km/h)
+  { max: 5.5, color: "#38bdf8" },  // slow / lift (5-20 km/h)
+  { max: 9.7, color: "#22c55e" },  // cruising (20-35 km/h)
+  { max: 13.9, color: "#facc15" }, // brisk (35-50 km/h)
+  { max: 18.1, color: "#f97316" }, // fast (50-65 km/h)
+  { max: Infinity, color: "#ef4444" }, // charging (>65 km/h)
+];
+
+export function speedColor(ms: number): string {
+  for (const stop of SPEED_STOPS) if (ms <= stop.max) return stop.color;
+  return SPEED_STOPS[SPEED_STOPS.length - 1].color;
+}
+
+export const SPEED_LEGEND_METRIC = [
+  { label: "<5", color: "#64748b" },
+  { label: "5–20", color: "#38bdf8" },
+  { label: "20–35", color: "#22c55e" },
+  { label: "35–50", color: "#facc15" },
+  { label: "50–65", color: "#f97316" },
+  { label: ">65", color: "#ef4444" },
+];
+
+export const SPEED_LEGEND_IMPERIAL = [
+  { label: "<3", color: "#64748b" },
+  { label: "3–12", color: "#38bdf8" },
+  { label: "12–22", color: "#22c55e" },
+  { label: "22–31", color: "#facc15" },
+  { label: "31–40", color: "#f97316" },
+  { label: ">40", color: "#ef4444" },
+];
+
+export interface ColoredSegment {
+  color: string;
+  phase: "run" | "lift" | "idle";
+  positions: [number, number][];
+}
+
+/** Build contiguous polyline segments coloured by speed or phase, breaking across recording gaps (>60s). */
+export function buildTrackSegments(
+  session: SkiSession,
+  mode: "speed" | "phase",
+): ColoredSegment[] {
+  const { fixes, derived, fixPhase } = session;
+  const segments: ColoredSegment[] = [];
+  let current: ColoredSegment | null = null;
+  let currentColor = "";
+  let currentPhase: "run" | "lift" | "idle" = "idle";
+
+  for (let i = 0; i < fixes.length; i++) {
+    const gap = i > 0 && derived.dt[i] > 60;
+    const phase = fixPhase[i];
+    const color = mode === "phase"
+      ? PHASE_COLORS[phase]
+      : phase === "lift"
+        ? "#a855f7" // distinct violet-amber for lifts in speed mode so runs pop
+        : speedColor(derived.speed[i]);
+    const pos: [number, number] = [fixes[i].lat, fixes[i].lon];
+
+    if (gap) {
+      current = { color, phase, positions: [pos] };
+      segments.push(current);
+      currentColor = color;
+      currentPhase = phase;
+    } else if (color !== currentColor || phase !== currentPhase || !current) {
+      if (current) current.positions.push(pos);
+      current = { color, phase, positions: [pos] };
+      segments.push(current);
+      currentColor = color;
+      currentPhase = phase;
+    } else {
+      current.positions.push(pos);
+    }
+  }
+  return segments;
+}

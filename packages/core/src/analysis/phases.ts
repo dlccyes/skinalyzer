@@ -1,0 +1,304 @@
+import type { AnalyzeOptions, Derived, Fix, LiftPhase, Phase, RunPhase, StopPhase } from "../types";
+import { bearing, haversine } from "./geo";
+
+export const DEFAULT_ANALYZE_OPTIONS: Required<AnalyzeOptions> = {
+  minRunVertM: 30,
+  minLiftVertM: 30,
+  runBridgeGapSec: 120,
+  liftBridgeGapSec: 90,
+  stopSpeedMs: 1.0,
+  minStopDurationSec: 120,
+};
+
+const GAP_BREAK_SEC = 30;
+const RUN_VARIO_THRESHOLD = -0.25;
+const LIFT_VARIO_THRESHOLD = 0.25;
+const MAX_LIFT_SPEED_MS = 12.0; // ~43 km/h (gondolas/express lifts are ~4-7 m/s)
+const MAX_RUN_AVG_SPEED_MS = 40.0; // ~144 km/h (filters out highway drives)
+const OPPOSITE_EXCURSION_M = 20;
+
+type RawLabel = "run" | "lift" | "idle" | "flat";
+
+function extractMergedSegments(
+  labels: RawLabel[],
+  d: Derived,
+  kind: "run" | "lift",
+  bridgeGapSec: number,
+): [number, number][] {
+  const n = labels.length;
+  const raw: [number, number][] = [];
+  let i = 0;
+  while (i < n) {
+    if (labels[i] !== kind) { i++; continue; }
+    let j = i;
+    while (j + 1 < n && labels[j + 1] === kind) j++;
+    raw.push([i, j]);
+    i = j + 1;
+  }
+
+  const merged: [number, number][] = [];
+  for (const [s, e] of raw) {
+    if (merged.length > 0) {
+      const prev = merged[merged.length - 1];
+      const pe = prev[1];
+      const gapT = d.t[s] - d.t[pe];
+      if (gapT <= bridgeGapSec) {
+        const netAltDelta = d.smoothAlt[s] - d.smoothAlt[pe];
+        let oppositeMove = kind === "run" ? netAltDelta > 15 : netAltDelta < -15;
+
+        if (!oppositeMove) {
+          if (kind === "run") {
+            let runMin = d.smoothAlt[pe];
+            let maxClimb = 0;
+            for (let k = pe; k <= s; k++) {
+              const a = d.smoothAlt[k];
+              if (a < runMin) runMin = a;
+              if (a - runMin > maxClimb) maxClimb = a - runMin;
+            }
+            if (maxClimb > OPPOSITE_EXCURSION_M) oppositeMove = true;
+          } else {
+            let runMax = d.smoothAlt[pe];
+            let maxDrop = 0;
+            for (let k = pe; k <= s; k++) {
+              const a = d.smoothAlt[k];
+              if (a > runMax) runMax = a;
+              if (runMax - a > maxDrop) maxDrop = runMax - a;
+            }
+            if (maxDrop > OPPOSITE_EXCURSION_M) oppositeMove = true;
+          }
+        }
+
+        if (!oppositeMove) {
+          prev[1] = e;
+          continue;
+        }
+      }
+    }
+    merged.push([s, e]);
+  }
+  return merged;
+}
+
+/** Sustained maximum value over a sliding window of `windowSec` inside [startIdx, endIdx]. */
+function sustainedMax(
+  d: Derived,
+  arr: number[],
+  startIdx: number,
+  endIdx: number,
+  windowSec: number,
+): number {
+  let best = 0;
+  let j = startIdx;
+  let sum = 0;
+  let count = 0;
+  for (let i = startIdx; i <= endIdx; i++) {
+    if (j < i) { j = i; sum = 0; count = 0; }
+    while (j <= endIdx && d.t[j] - d.t[i] < windowSec) {
+      if (j > i && d.dt[j] > GAP_BREAK_SEC) break;
+      sum += arr[j];
+      count++;
+      j++;
+    }
+    if (count > 0) {
+      const avg = sum / count;
+      if (avg > best) best = avg;
+    }
+    if (count > 0) {
+      sum -= arr[i];
+      count--;
+    }
+  }
+  return best;
+}
+
+export interface DetectedPhases {
+  runs: RunPhase[];
+  lifts: LiftPhase[];
+  stops: StopPhase[];
+  phases: Phase[];
+  fixPhase: ("run" | "lift" | "idle")[];
+  range: [number, number];
+}
+
+export function detectPhases(
+  fixes: Fix[],
+  d: Derived,
+  opts?: AnalyzeOptions,
+): DetectedPhases {
+  const cfg = { ...DEFAULT_ANALYZE_OPTIONS, ...opts };
+  const n = fixes.length;
+
+  const labels: RawLabel[] = new Array(n);
+  for (let i = 0; i < n; i++) {
+    if (d.dt[i] > GAP_BREAK_SEC || d.speed[i] < cfg.stopSpeedMs) {
+      labels[i] = "idle";
+    } else if (d.verticalSpeed[i] < RUN_VARIO_THRESHOLD && d.speed[i] >= 1.5) {
+      labels[i] = "run";
+    } else if (
+      d.verticalSpeed[i] > LIFT_VARIO_THRESHOLD &&
+      d.speed[i] >= 0.8 &&
+      d.speed[i] <= MAX_LIFT_SPEED_MS
+    ) {
+      labels[i] = "lift";
+    } else {
+      labels[i] = "flat";
+    }
+  }
+
+  const rawRuns = extractMergedSegments(labels, d, "run", cfg.runBridgeGapSec);
+  const rawLifts = extractMergedSegments(labels, d, "lift", cfg.liftBridgeGapSec);
+
+  const runs: RunPhase[] = [];
+  for (const [s, e] of rawRuns) {
+    const duration = d.t[e] - d.t[s];
+    const startAlt = d.smoothAlt[s];
+    const endAlt = d.smoothAlt[e];
+    const verticalDrop = startAlt - endAlt;
+    const distance = d.cumDist[e] - d.cumDist[s];
+    if (duration < 15 || verticalDrop < cfg.minRunVertM || distance < 40) continue;
+
+    let movingDuration = 0;
+    let maxAlt = -Infinity;
+    let minAlt = Infinity;
+    for (let k = s; k <= e; k++) {
+      const a = d.smoothAlt[k];
+      if (a > maxAlt) maxAlt = a;
+      if (a < minAlt) minAlt = a;
+      if (k > s && d.dt[k] <= GAP_BREAK_SEC && d.speed[k] >= cfg.stopSpeedMs) {
+        movingDuration += d.dt[k];
+      }
+    }
+    if (movingDuration < 10) movingDuration = duration;
+    const avgSpeed = distance / movingDuration;
+    if (avgSpeed > MAX_RUN_AVG_SPEED_MS) continue;
+
+    const maxSpeed = Math.max(avgSpeed, sustainedMax(d, d.speed, s, e, 3));
+    const avgPitchDeg = Math.atan2(verticalDrop, Math.max(distance, 1)) * (180 / Math.PI);
+    const maxPitchDeg = Math.max(avgPitchDeg, sustainedMax(d, d.slopeDeg, s, e, 5));
+
+    // Reject highway/vehicle driving recorded when the tracker wasn't stopped:
+    // road descents combine shallow pitch with high sustained speed.
+    if ((avgPitchDeg < 4.5 && avgSpeed > 13.5) || (maxPitchDeg < 6.5 && avgSpeed > 16.0)) {
+      continue;
+    }
+
+    const straightDistance = haversine(fixes[s].lat, fixes[s].lon, fixes[e].lat, fixes[e].lon);
+    const brg = bearing(fixes[s].lat, fixes[s].lon, fixes[e].lat, fixes[e].lon);
+
+    runs.push({
+      kind: "run",
+      index: runs.length + 1,
+      startIdx: s,
+      endIdx: e,
+      startTime: fixes[s].time,
+      endTime: fixes[e].time,
+      duration,
+      movingDuration,
+      startAlt,
+      endAlt,
+      verticalDrop,
+      maxAlt,
+      minAlt,
+      distance,
+      straightDistance,
+      avgSpeed,
+      maxSpeed,
+      avgPitchDeg,
+      maxPitchDeg,
+      bearing: brg,
+    });
+  }
+
+  const lifts: LiftPhase[] = [];
+  for (const [s, e] of rawLifts) {
+    const duration = d.t[e] - d.t[s];
+    const startAlt = d.smoothAlt[s];
+    const endAlt = d.smoothAlt[e];
+    const verticalGain = endAlt - startAlt;
+    const distance = d.cumDist[e] - d.cumDist[s];
+    const avgSpeed = duration > 0 ? distance / duration : 0;
+    if (duration < 30 || verticalGain < cfg.minLiftVertM || avgSpeed > MAX_LIFT_SPEED_MS) continue;
+
+    const straightDistance = haversine(fixes[s].lat, fixes[s].lon, fixes[e].lat, fixes[e].lon);
+    lifts.push({
+      kind: "lift",
+      index: lifts.length + 1,
+      startIdx: s,
+      endIdx: e,
+      startTime: fixes[s].time,
+      endTime: fixes[e].time,
+      duration,
+      startAlt,
+      endAlt,
+      verticalGain,
+      distance,
+      straightDistance,
+      avgSpeed,
+      climbRate: duration > 0 ? verticalGain / duration : 0,
+    });
+  }
+
+  // Build per-fix phase map (runs take precedence over lifts on boundary ties)
+  const fixPhase: ("run" | "lift" | "idle")[] = new Array(n).fill("idle");
+  for (const l of lifts) {
+    for (let k = l.startIdx; k <= l.endIdx; k++) fixPhase[k] = "lift";
+  }
+  for (const r of runs) {
+    for (let k = r.startIdx; k <= r.endIdx; k++) fixPhase[k] = "run";
+  }
+
+  // Determine active session range (first run/lift start to last run/lift end)
+  const activeBounds: [number, number][] = [
+    ...runs.map((r): [number, number] => [r.startIdx, r.endIdx]),
+    ...lifts.map((l): [number, number] => [l.startIdx, l.endIdx]),
+  ];
+  let rangeStart = 0;
+  let rangeEnd = n - 1;
+  if (activeBounds.length > 0) {
+    rangeStart = Math.min(...activeBounds.map((b) => b[0]));
+    rangeEnd = Math.max(...activeBounds.map((b) => b[1]));
+  }
+
+  // Detect notable stops/breaks strictly inside the active session range
+  const stops: StopPhase[] = [];
+  let k = rangeStart;
+  while (k <= rangeEnd) {
+    if (fixPhase[k] !== "idle") { k++; continue; }
+    let j = k;
+    while (j + 1 <= rangeEnd && fixPhase[j + 1] === "idle") j++;
+    const sIdx = Math.max(rangeStart, k - 1);
+    const eIdx = Math.min(rangeEnd, j + 1);
+    const duration = d.t[eIdx] - d.t[sIdx];
+    if (duration >= cfg.minStopDurationSec) {
+      let altSum = 0;
+      for (let m = k; m <= j; m++) altSum += d.smoothAlt[m];
+      const avgAlt = altSum / (j - k + 1);
+      stops.push({
+        kind: "stop",
+        index: stops.length + 1,
+        startIdx: sIdx,
+        endIdx: eIdx,
+        startTime: fixes[sIdx].time,
+        endTime: fixes[eIdx].time,
+        duration,
+        startAlt: d.smoothAlt[sIdx],
+        endAlt: d.smoothAlt[eIdx],
+        distance: d.cumDist[eIdx] - d.cumDist[sIdx],
+        straightDistance: haversine(fixes[sIdx].lat, fixes[sIdx].lon, fixes[eIdx].lat, fixes[eIdx].lon),
+        avgAlt,
+      });
+    }
+    k = j + 1;
+  }
+
+  const phases: Phase[] = [...runs, ...lifts, ...stops].sort((a, b) => a.startIdx - b.startIdx);
+
+  return {
+    runs,
+    lifts,
+    stops,
+    phases,
+    fixPhase,
+    range: [rangeStart, rangeEnd],
+  };
+}

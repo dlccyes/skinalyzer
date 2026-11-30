@@ -1,0 +1,146 @@
+import { haversine } from "./analysis/geo";
+
+interface KnownResort {
+  name: string;
+  lat: number;
+  lon: number;
+  radiusKm?: number;
+}
+
+/**
+ * Built-in catalog of popular ski resorts for auto-tagging GPX files that do
+ * not carry a resort name (such as Ski Tracks exports).
+ */
+const KNOWN_RESORTS: KnownResort[] = [
+  // Lake Tahoe / California
+  { name: "Palisades Tahoe", lat: 39.1968, lon: -120.2357, radiusKm: 10 },
+  { name: "Northstar California", lat: 39.2746, lon: -120.1211, radiusKm: 10 },
+  { name: "Heavenly", lat: 38.9353, lon: -119.9400, radiusKm: 12 },
+  { name: "Kirkwood", lat: 38.6848, lon: -120.0652, radiusKm: 10 },
+  { name: "Sierra-at-Tahoe", lat: 38.8003, lon: -120.0809, radiusKm: 8 },
+  { name: "Sugar Bowl", lat: 39.3042, lon: -120.3358, radiusKm: 8 },
+  { name: "Mammoth Mountain", lat: 37.6308, lon: -119.0326, radiusKm: 14 },
+  { name: "Mt. Rose", lat: 39.3282, lon: -119.8856, radiusKm: 8 },
+
+  // Utah / Rockies / PNW
+  { name: "Park City", lat: 40.6514, lon: -111.5080, radiusKm: 8 },
+  { name: "Park City", lat: 40.6854, lon: -111.5562, radiusKm: 6 }, // Canyons Village
+  { name: "Deer Valley", lat: 40.6374, lon: -111.4783, radiusKm: 4 },
+  { name: "Snowbird", lat: 40.5830, lon: -111.6508, radiusKm: 4.5 },
+  { name: "Alta", lat: 40.5884, lon: -111.6386, radiusKm: 4.5 },
+  { name: "Solitude", lat: 40.6199, lon: -111.5919, radiusKm: 3.5 },
+  { name: "Brighton", lat: 40.5980, lon: -111.5832, radiusKm: 3.5 },
+  { name: "Vail", lat: 39.6403, lon: -106.3742, radiusKm: 12 },
+  { name: "Beaver Creek", lat: 39.6042, lon: -106.5165, radiusKm: 9 },
+  { name: "Breckenridge", lat: 39.4817, lon: -106.0384, radiusKm: 10 },
+  { name: "Keystone", lat: 39.6042, lon: -105.9542, radiusKm: 10 },
+  { name: "Arapahoe Basin", lat: 39.6426, lon: -105.8719, radiusKm: 6 },
+  { name: "Copper Mountain", lat: 39.5022, lon: -106.1497, radiusKm: 9 },
+  { name: "Winter Park", lat: 39.8868, lon: -105.7625, radiusKm: 10 },
+  { name: "Steamboat", lat: 40.4572, lon: -106.8045, radiusKm: 12 },
+  { name: "Aspen Snowmass", lat: 39.2084, lon: -106.9490, radiusKm: 15 },
+  { name: "Jackson Hole", lat: 43.5828, lon: -110.8220, radiusKm: 12 },
+  { name: "Big Sky", lat: 45.2847, lon: -111.4010, radiusKm: 14 },
+  { name: "Crystal Mountain", lat: 46.9355, lon: -121.4748, radiusKm: 10 },
+  { name: "Stevens Pass", lat: 47.7448, lon: -121.0890, radiusKm: 8 },
+  { name: "Mt. Bachelor", lat: 43.9792, lon: -121.6886, radiusKm: 10 },
+
+  // Canada
+  { name: "Whistler Blackcomb", lat: 50.1163, lon: -122.9574, radiusKm: 16 },
+  { name: "Kicking Horse", lat: 51.2975, lon: -117.0480, radiusKm: 12 },
+  { name: "Fernie", lat: 49.4628, lon: -115.0872, radiusKm: 12 },
+  { name: "Revelstoke", lat: 50.9584, lon: -118.1631, radiusKm: 12 },
+  { name: "Lake Louise", lat: 51.4419, lon: -116.1622, radiusKm: 12 },
+  { name: "Banff Sunshine", lat: 51.0790, lon: -115.7820, radiusKm: 10 },
+  { name: "Sun Peaks", lat: 50.8842, lon: -119.8861, radiusKm: 10 },
+  { name: "Big White", lat: 49.7258, lon: -118.9289, radiusKm: 10 },
+
+  // Europe (Alps)
+  { name: "Les Trois Vallées", lat: 45.3600, lon: 6.5700, radiusKm: 22 },
+  { name: "Chamonix", lat: 45.9237, lon: 6.8694, radiusKm: 15 },
+  { name: "Val d'Isère - Tignes", lat: 45.4480, lon: 6.9790, radiusKm: 15 },
+  { name: "Zermatt", lat: 46.0207, lon: 7.7491, radiusKm: 14 },
+  { name: "Verbier", lat: 46.0961, lon: 7.2286, radiusKm: 12 },
+  { name: "St. Anton", lat: 47.1296, lon: 10.2682, radiusKm: 14 },
+  { name: "Dolomiti Superski", lat: 46.5405, lon: 11.8550, radiusKm: 25 },
+
+  // Japan
+  { name: "Niseko United", lat: 42.8626, lon: 140.6995, radiusKm: 14 },
+  { name: "Hakuba Valley", lat: 36.6982, lon: 137.8323, radiusKm: 18 },
+  { name: "Rusutsu", lat: 42.7524, lon: 140.9038, radiusKm: 10 },
+  { name: "Furano", lat: 43.3324, lon: 142.3578, radiusKm: 12 },
+
+  // New Zealand / Australia
+  { name: "Coronet Peak", lat: -44.9269, lon: 168.7362, radiusKm: 8 },
+  { name: "The Remarkables", lat: -45.0537, lon: 168.8134, radiusKm: 8 },
+  { name: "Cardrona", lat: -44.8736, lon: 168.9488, radiusKm: 10 },
+  { name: "Treble Cone", lat: -44.6345, lon: 168.8965, radiusKm: 10 },
+  { name: "Mt Hutt", lat: -43.4718, lon: 171.5364, radiusKm: 10 },
+  { name: "Perisher", lat: -36.4050, lon: 148.4114, radiusKm: 12 },
+  { name: "Thredbo", lat: -36.5045, lon: 148.3037, radiusKm: 10 },
+];
+
+/** Canonicalize Slopes/filename resort variants into cleaner short names. */
+function normalizeResortName(raw: string): string {
+  const s = raw.trim();
+  const lower = s.toLowerCase();
+  if (lower === "palisades" || lower === "palisades tahoe" || lower === "squaw valley") return "Palisades Tahoe";
+  if (lower === "northstar california resort" || lower === "northstar") return "Northstar California";
+  if (lower === "heavenly mountain resort" || lower === "heavenly") return "Heavenly";
+  if (lower === "kirkwood mountain resort") return "Kirkwood";
+  if (lower === "park city mountain" || lower === "park city mountain resort") return "Park City";
+  return s;
+}
+
+/**
+ * Extract resort name from Slopes-style titles like:
+ * - "Nov 29, 2026 - Palisades"
+ * - "January 24 2026 - Northstar California Resort"
+ */
+export function extractResortFromName(name?: string): string | undefined {
+  if (!name) return undefined;
+  const cleaned = name.replace(/\.gpx$/i, "").trim();
+  const m = cleaned.match(
+    /^(?:[A-Z][a-z]{2,8}\s+\d{1,2},?\s+\d{4}|\d{4}-\d{2}-\d{2})\s*[-–—]\s*(.+)$/,
+  );
+  if (m && m[1].trim()) {
+    return normalizeResortName(m[1]);
+  }
+  return undefined;
+}
+
+/** Match resort from name first, then fall back to nearest known resort coordinate. */
+export function detectResort(
+  lat: number,
+  lon: number,
+  trackName?: string,
+  fileName?: string,
+): string | undefined {
+  const fromTitle = extractResortFromName(trackName) ?? extractResortFromName(fileName);
+  if (fromTitle) return fromTitle;
+
+  let best: KnownResort | null = null;
+  let bestDistM = Infinity;
+  for (const r of KNOWN_RESORTS) {
+    const d = haversine(lat, lon, r.lat, r.lon);
+    const maxM = (r.radiusKm ?? 12) * 1000;
+    if (d <= maxM && d < bestDistM) {
+      bestDistM = d;
+      best = r;
+    }
+  }
+  return best?.name;
+}
+
+/**
+ * Derive a northern-hemisphere ski season label (Sep–Aug), e.g.
+ * Dec 2025 or Aug 2026 -> "2025-26"; Nov 2026 -> "2026-27".
+ */
+export function deriveSeason(epochMs: number, tzOffsetMinutes = 0): string {
+  const d = new Date(epochMs + tzOffsetMinutes * 60_000);
+  const year = d.getUTCFullYear();
+  const month = d.getUTCMonth() + 1; // 1..12
+  const startYear = month >= 9 ? year : year - 1;
+  const endShort = String((startYear + 1) % 100).padStart(2, "0");
+  return `${startYear}-${endShort}`;
+}

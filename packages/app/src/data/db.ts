@@ -1,0 +1,126 @@
+import type { ColumnConfig, DbDocument, Settings, SkiSessionRecord } from "./model";
+import { ALL_FIELDS, DB_SCHEMA_VERSION, DEFAULT_SETTINGS, DEFAULT_VISIBLE } from "./model";
+import { getPlatform } from "../platform";
+
+let cache: DbDocument | null = null;
+
+function reconcileColumns(cols: ColumnConfig[] | undefined): ColumnConfig[] {
+  const valid = (cols ?? []).filter((c) => ALL_FIELDS.includes(c.id));
+  const present = new Set(valid.map((c) => c.id));
+  const missing = ALL_FIELDS
+    .filter((id) => !present.has(id))
+    .map((id) => ({ id, visible: DEFAULT_VISIBLE.includes(id) }));
+  return [...valid, ...missing];
+}
+
+export async function loadDb(): Promise<DbDocument> {
+  if (cache) return cache;
+  const raw = await getPlatform().storage.readRaw();
+  if (raw) {
+    try {
+      const doc = JSON.parse(raw) as DbDocument;
+      const settings: Settings = { ...DEFAULT_SETTINGS, ...doc.settings };
+      settings.columns = reconcileColumns(settings.columns);
+      cache = {
+        schemaVersion: doc.schemaVersion ?? DB_SCHEMA_VERSION,
+        sessions: Array.isArray(doc.sessions) ? doc.sessions : [],
+        settings,
+      };
+      return cache;
+    } catch {
+      // fall through to fresh db
+    }
+  }
+  cache = { schemaVersion: DB_SCHEMA_VERSION, sessions: [], settings: { ...DEFAULT_SETTINGS } };
+  await saveDb(cache);
+  return cache;
+}
+
+export async function saveDb(doc: DbDocument): Promise<void> {
+  cache = doc;
+  await getPlatform().storage.writeRaw(JSON.stringify(doc));
+}
+
+export function listSessions(): SkiSessionRecord[] {
+  return cache?.sessions ?? [];
+}
+
+export function getSession(id: string): SkiSessionRecord | undefined {
+  return cache?.sessions.find((s) => s.id === id);
+}
+
+export function findSessionByStartTime(startTime: number): SkiSessionRecord | undefined {
+  return cache?.sessions.find((s) => Math.abs(s.startTime - startTime) < 5000);
+}
+
+export async function addSession(rec: SkiSessionRecord): Promise<void> {
+  const doc = await loadDb();
+  doc.sessions.push(rec);
+  await saveDb(doc);
+}
+
+export async function updateSession(id: string, patch: Partial<SkiSessionRecord>): Promise<void> {
+  const doc = await loadDb();
+  const rec = doc.sessions.find((s) => s.id === id);
+  if (rec) Object.assign(rec, patch);
+  await saveDb(doc);
+}
+
+export async function deleteSession(id: string): Promise<void> {
+  const doc = await loadDb();
+  doc.sessions = doc.sessions.filter((s) => s.id !== id);
+  await saveDb(doc);
+}
+
+export async function getSettings(): Promise<Settings> {
+  const doc = await loadDb();
+  return doc.settings;
+}
+
+export async function saveSettings(settings: Settings): Promise<void> {
+  const doc = await loadDb();
+  doc.settings = settings;
+  await saveDb(doc);
+}
+
+export async function addResortOption(name: string): Promise<string[]> {
+  const doc = await loadDb();
+  const trimmed = name.trim();
+  if (trimmed && !doc.settings.resorts.includes(trimmed)) {
+    doc.settings.resorts = [...doc.settings.resorts, trimmed].sort();
+  }
+  await saveDb(doc);
+  return doc.settings.resorts;
+}
+
+export async function renameResortOption(oldName: string, newName: string): Promise<string[]> {
+  const doc = await loadDb();
+  const trimmed = newName.trim();
+  if (!trimmed || trimmed === oldName) return doc.settings.resorts;
+  doc.settings.resorts = [...new Set(doc.settings.resorts.map((r) => (r === oldName ? trimmed : r)))].sort();
+  for (const s of doc.sessions) {
+    if (s.resort === oldName) s.resort = trimmed;
+  }
+  await saveDb(doc);
+  return doc.settings.resorts;
+}
+
+export async function removeResortOption(name: string): Promise<string[]> {
+  const doc = await loadDb();
+  doc.settings.resorts = doc.settings.resorts.filter((r) => r !== name);
+  for (const s of doc.sessions) {
+    if (s.resort === name) s.resort = "";
+  }
+  await saveDb(doc);
+  return doc.settings.resorts;
+}
+
+export async function clearAllData(): Promise<void> {
+  await getPlatform().tracks.clearAll();
+  cache = {
+    schemaVersion: DB_SCHEMA_VERSION,
+    sessions: [],
+    settings: { ...DEFAULT_SETTINGS },
+  };
+  await getPlatform().storage.writeRaw(JSON.stringify(cache));
+}

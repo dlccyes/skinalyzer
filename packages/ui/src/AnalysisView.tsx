@@ -1,0 +1,133 @@
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import type { Phase, SkiSession, UnitSystem } from "@skinalyzer/core";
+import { makeFormatter } from "@skinalyzer/core";
+import { SummaryPanel } from "./components/SummaryPanel";
+import { SkiMap, type MapBase } from "./components/SkiMap";
+import { ElevationProfile } from "./components/ElevationProfile";
+import { RunsTable } from "./components/RunsTable";
+import { LiftsTable } from "./components/LiftsTable";
+import { StopsTable } from "./components/StopsTable";
+import { UnitToggle } from "./components/UnitToggle";
+
+export interface AnalysisViewProps {
+  session: SkiSession;
+  units?: UnitSystem;
+  onUnitsChange?: (u: UnitSystem) => void;
+  dateFormat?: "dmy" | "ymd";
+  summarySlot?: ReactNode;
+  mapBase?: MapBase;
+  onMapBaseChange?: (base: MapBase) => void;
+  showPistes?: boolean;
+  onShowPistesChange?: (show: boolean) => void;
+}
+
+export function AnalysisView({
+  session,
+  units: unitsProp,
+  onUnitsChange,
+  dateFormat = "ymd",
+  summarySlot,
+  mapBase,
+  onMapBaseChange,
+  showPistes = true,
+  onShowPistesChange,
+}: AnalysisViewProps) {
+  const [unitsLocal, setUnitsLocal] = useState<UnitSystem>(
+    () => (localStorage.getItem("skinalyzer.units") as UnitSystem) || "imperial",
+  );
+  const units = unitsProp ?? unitsLocal;
+
+  const changeUnits = useCallback(
+    (next: UnitSystem) => {
+      setUnitsLocal(next);
+      localStorage.setItem("skinalyzer.units", next);
+      onUnitsChange?.(next);
+    },
+    [onUnitsChange],
+  );
+
+  const [selected, setSelected] = useState<Phase | null>(null);
+  const [hovered, setHovered] = useState<Phase | null>(null);
+  const [hoverIdx, setHoverIdx] = useState<number | null>(null);
+  const mapRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (selected) {
+      mapRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+  }, [selected]);
+
+  const fmt = useMemo(() => makeFormatter(units), [units]);
+  const activePhase = hovered ?? selected;
+  const tz = session.meta.tzOffsetMinutes ?? 0;
+
+  return (
+    <div className="dashboard">
+      <div className="dashboard-header">
+        <UnitToggle value={units} onChange={changeUnits} />
+      </div>
+
+      <SummaryPanel session={session} fmt={fmt} dateFormat={dateFormat}>
+        {summarySlot}
+      </SummaryPanel>
+
+      <div ref={mapRef}>
+        <SkiMap
+          session={session}
+          units={units}
+          highlight={activePhase}
+          zoomTo={selected}
+          hoverIdx={hoverIdx}
+          mapBase={mapBase}
+          onMapBaseChange={onMapBaseChange}
+          showPistes={showPistes}
+          onShowPistesChange={onShowPistesChange}
+        />
+      </div>
+
+      <ElevationProfile
+        session={session}
+        fmt={fmt}
+        active={activePhase}
+        selected={selected}
+        hoverIdx={hoverIdx}
+        onHoverIdx={setHoverIdx}
+        onSelect={setSelected}
+      />
+
+      <div className="tables">
+        <RunsTable
+          runs={session.runs}
+          fmt={fmt}
+          tz={tz}
+          selected={selected}
+          onSelect={setSelected}
+          onHover={setHovered}
+        />
+        <LiftsTable
+          lifts={session.lifts}
+          fmt={fmt}
+          tz={tz}
+          selected={selected}
+          onSelect={setSelected}
+          onHover={setHovered}
+        />
+        <StopsTable
+          stops={session.stops}
+          fmt={fmt}
+          tz={tz}
+          selected={selected}
+          onSelect={setSelected}
+          onHover={setHovered}
+        />
+      </div>
+
+      <footer className="foot">
+        {session.meta.fileName ?? session.meta.trackName ?? "GPX"} ·{" "}
+        {session.fixes.length.toLocaleString()} fixes ·{" "}
+        {session.meta.creator ? `${session.meta.creator} · ` : ""}
+        click a run/lift row or the elevation profile to focus
+      </footer>
+    </div>
+  );
+}
