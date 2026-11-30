@@ -51,9 +51,9 @@ export interface Derived {
   dt: number[];
   /** Spike-sanitized elevation in metres used for vertical stats & phase detection. */
   smoothAlt: number[];
-  /** Cumulative 2D along-track distance in metres (excluding long recording gaps). */
+  /** Cumulative 3D slope along-track distance in metres (excluding long recording gaps). */
   cumDist: number[];
-  /** Smoothed speed in m/s (gap-aware). */
+  /** Smoothed 3D slope speed in m/s (sqrt(v_horiz^2 + v_vert^2), ±1 s spike-filtered). */
   speed: number[];
   /** Smoothed vertical speed in m/s (+ = ascending/lift, - = descending/skiing). */
   verticalSpeed: number[];

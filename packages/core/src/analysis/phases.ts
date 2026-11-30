@@ -160,10 +160,12 @@ export function detectPhases(
     let movingDuration = 0;
     let maxAlt = -Infinity;
     let minAlt = Infinity;
+    let peakSpeed = 0;
     for (let k = s; k <= e; k++) {
       const a = d.smoothAlt[k];
       if (a > maxAlt) maxAlt = a;
       if (a < minAlt) minAlt = a;
+      if (d.speed[k] > peakSpeed) peakSpeed = d.speed[k];
       if (k > s && d.dt[k] <= GAP_BREAK_SEC && d.speed[k] >= cfg.stopSpeedMs) {
         movingDuration += d.dt[k];
       }
@@ -172,8 +174,10 @@ export function detectPhases(
     const avgSpeed = distance / movingDuration;
     if (avgSpeed > MAX_RUN_AVG_SPEED_MS) continue;
 
-    const maxSpeed = Math.max(avgSpeed, sustainedMax(d, d.speed, s, e, 3));
-    const avgPitchDeg = Math.atan2(verticalDrop, Math.max(distance, 1)) * (180 / Math.PI);
+    // d.speed already carries a ±1 s spike filter, so its peak captures real bursts without 1-fix glitches
+    const maxSpeed = Math.max(avgSpeed, peakSpeed);
+    // distance is 3D slope distance (hypotenuse), so sin(pitch) = verticalDrop / distance
+    const avgPitchDeg = Math.asin(Math.min(1, verticalDrop / Math.max(distance, verticalDrop, 1))) * (180 / Math.PI);
     const maxPitchDeg = Math.max(avgPitchDeg, sustainedMax(d, d.slopeDeg, s, e, 5));
 
     // Reject highway/vehicle driving recorded when the tracker wasn't stopped:
