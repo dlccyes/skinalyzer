@@ -14,6 +14,6 @@ export type { DonutSegment } from "./components/DonutBreakdown";
 export { TimeBreakdownChart } from "./components/TimeBreakdownChart";
 export type { SkiTimeBreakdown } from "./components/TimeBreakdownChart";
 export { ResortBreakdownChart } from "./components/ResortBreakdownChart";
-export type { ResortDataEntry, ResortMetric } from "./components/ResortBreakdownChart";
+export type { BreakdownDimension, BreakdownEntry, ResortDataEntry, ResortMetric } from "./components/ResortBreakdownChart";
 export { MultiDayHeatmap } from "./components/MultiDayHeatmap";
 export type { HeatmapTrackInput, HeatmapBase } from "./components/MultiDayHeatmap";

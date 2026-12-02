@@ -2,42 +2,55 @@ import { formatDurationHM, makeFormatter, type UnitSystem } from "@skinalyzer/co
 import { DonutBreakdown, type DonutSegment } from "./DonutBreakdown";
 
 export type ResortMetric = "vertical" | "days" | "distance" | "time" | "skiing" | "lift" | "idle";
+export type BreakdownDimension = "resort" | "activity" | "season" | "gear";
 
-export interface ResortDataEntry {
-  resort: string;
+export interface BreakdownEntry {
+  key: string;
   label: string;
   value: number;
   color: string;
 }
 
-const METRIC_LABELS: Record<ResortMetric, string> = {
-  vertical: "vert / resort",
-  days: "days / resort",
-  distance: "dist / resort",
-  time: "time / resort",
-  skiing: "ski / resort",
-  lift: "lifts / resort",
-  idle: "idle / resort",
+/** @deprecated Use BreakdownEntry */
+export type ResortDataEntry = BreakdownEntry;
+
+const METRIC_SHORT: Record<ResortMetric, string> = {
+  vertical: "vert",
+  days: "days",
+  distance: "dist",
+  time: "time",
+  skiing: "ski",
+  lift: "lifts",
+  idle: "idle",
+};
+
+const DIM_SHORT: Record<BreakdownDimension, string> = {
+  resort: "resort",
+  activity: "activity",
+  season: "season",
+  gear: "gear",
 };
 
 interface Props {
-  data: ResortDataEntry[];
+  data: BreakdownEntry[];
   metric?: ResortMetric;
+  dimension?: BreakdownDimension;
   units?: UnitSystem;
   activeKey?: string | null;
-  onSegmentClick?: (resort: string) => void;
+  onSegmentClick?: (key: string) => void;
 }
 
 export function ResortBreakdownChart({
   data,
   metric = "vertical",
+  dimension = "resort",
   units = "imperial",
   activeKey,
   onSegmentClick,
 }: Props) {
   const fmt = makeFormatter(units);
   const segments: DonutSegment[] = data.map((d) => ({
-    key: d.resort,
+    key: d.key,
     label: d.label,
     value: d.value,
     color: d.color,
@@ -59,12 +72,14 @@ export function ResortBreakdownChart({
     if (key !== "") onSegmentClick?.(key);
   };
 
+  const centerLabel = `${METRIC_SHORT[metric] ?? "total"} / ${DIM_SHORT[dimension] ?? "group"}`;
+
   return (
     <DonutBreakdown
       segments={segments}
       total={total}
       formatValue={formatValue}
-      centerLabel={METRIC_LABELS[metric] ?? "by resort"}
+      centerLabel={centerLabel}
       activeKey={activeKey}
       onSegmentClick={handleClick}
     />

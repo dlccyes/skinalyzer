@@ -5,14 +5,19 @@ import { deleteTrack } from "../data/trackStore";
 import { ANALYSIS_VERSION, type FilterRule, type Settings, type SkiSessionRecord } from "../data/model";
 import { recalcAll } from "../data/recalc";
 import { applyFilters } from "../data/filter";
-import { resortBreakdown } from "../data/breakdown";
+import { groupBreakdown } from "../data/breakdown";
 import { importRawTrackFiles } from "../data/importSession";
 import { getPlatform } from "../platform";
 import { SessionsTable } from "../components/SessionsTable";
 import { ColumnConfigSheet } from "../components/ColumnConfigSheet";
 import { FilterBar } from "../components/FilterBar";
 import { ImportButton } from "../components/ImportButton";
-import { ResortBreakdownChart, TimeBreakdownChart, type ResortMetric } from "@skinalyzer/ui";
+import {
+  ResortBreakdownChart,
+  TimeBreakdownChart,
+  type BreakdownDimension,
+  type ResortMetric,
+} from "@skinalyzer/ui";
 
 export function SessionsListScreen() {
   const navigate = useNavigate();
@@ -22,6 +27,7 @@ export function SessionsListScreen() {
   const [showFilters, setShowFilters] = useState(false);
   const [showOverflowMenu, setShowOverflowMenu] = useState(false);
   const [resortMetric, setResortMetric] = useState<ResortMetric>("vertical");
+  const [breakdownDim, setBreakdownDim] = useState<BreakdownDimension>("resort");
   const [dragActive, setDragActive] = useState(false);
   const [dropBusy, setDropBusy] = useState(false);
   const [sampleLoading, setSampleLoading] = useState(false);
@@ -133,22 +139,22 @@ export function SessionsListScreen() {
     [filtered],
   );
 
-  const resortData = useMemo(
-    () => resortBreakdown(filtered, resortMetric),
-    [filtered, resortMetric],
+  const breakdownData = useMemo(
+    () => groupBreakdown(filtered, resortMetric, breakdownDim),
+    [filtered, resortMetric, breakdownDim],
   );
 
-  const activeResortFilter = settings?.filters.find(
-    (f) => f.field === "resort" && f.op === "equals",
+  const activeDimFilter = settings?.filters.find(
+    (f) => f.field === breakdownDim && f.op === "equals",
   )?.value as string | undefined;
 
-  function toggleResortFilter(resort: string) {
+  function toggleDimensionFilter(val: string) {
     if (!settings) return;
-    const others = settings.filters.filter((f) => f.field !== "resort");
-    const alreadyThis = activeResortFilter === resort;
+    const others = settings.filters.filter((f) => f.field !== breakdownDim);
+    const alreadyThis = activeDimFilter === val;
     const next: FilterRule[] = alreadyThis
       ? others
-      : [...others, { field: "resort", op: "equals", value: resort }];
+      : [...others, { field: breakdownDim, op: "equals", value: val }];
     persistSettings({ ...settings, filters: next });
   }
 
@@ -270,30 +276,49 @@ export function SessionsListScreen() {
           <summary>
             <div className="panel-title">
               <span>Dashboard</span>
-              <div
-                className="metric-pills"
-                onClick={(e) => e.preventDefault()}
-              >
-                {(
-                  [
-                    ["vertical", "Vertical"],
-                    ["days", "Days"],
-                    ["distance", "Distance"],
-                    ["time", "Time"],
-                  ] as const
-                ).map(([m, label]) => (
-                  <button
-                    key={m}
-                    type="button"
-                    className={`metric-pill${resortMetric === m ? " active" : ""}`}
-                    onClick={() => setResortMetric(m)}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
             </div>
           </summary>
+          <div className="dashboard-controls" role="toolbar" aria-label="Dashboard breakdown controls">
+            <div className="metric-pills">
+              {(
+                [
+                  ["vertical", "Vertical"],
+                  ["days", "Days"],
+                  ["distance", "Distance"],
+                  ["time", "Time"],
+                ] as const
+              ).map(([m, label]) => (
+                <button
+                  key={m}
+                  type="button"
+                  className={`metric-pill${resortMetric === m ? " active" : ""}`}
+                  onClick={() => setResortMetric(m)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <span className="dashboard-controls-sep" aria-hidden="true" />
+            <div className="metric-pills">
+              {(
+                [
+                  ["resort", "Resort"],
+                  ["activity", "Activity"],
+                  ["season", "Season"],
+                  ["gear", "Gear"],
+                ] as const
+              ).map(([dim, label]) => (
+                <button
+                  key={dim}
+                  type="button"
+                  className={`metric-pill${breakdownDim === dim ? " active" : ""}`}
+                  onClick={() => setBreakdownDim(dim)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
           <div className="dashboard-charts">
             <TimeBreakdownChart
               breakdown={timeBreakdown}
@@ -301,11 +326,12 @@ export function SessionsListScreen() {
               onSegmentClick={selectTimeSegment}
             />
             <ResortBreakdownChart
-              data={resortData}
+              data={breakdownData}
               metric={resortMetric}
+              dimension={breakdownDim}
               units={settings.units}
-              activeKey={activeResortFilter ?? null}
-              onSegmentClick={toggleResortFilter}
+              activeKey={activeDimFilter ?? null}
+              onSegmentClick={toggleDimensionFilter}
             />
           </div>
         </details>
