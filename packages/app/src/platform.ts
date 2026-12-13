@@ -52,6 +52,7 @@ export interface Platform {
   pickBackupFile(): Promise<string | null>;
   openExternal(url: string): Promise<void>;
   apkUrl?: string;
+  isNative?: boolean;
   loadSampleTrack?(): Promise<PickedTrackFile>;
 }
 

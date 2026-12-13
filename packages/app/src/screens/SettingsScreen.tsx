@@ -471,7 +471,19 @@ export function SettingsScreen() {
           <section className="settings-section">
             <h3>Android app</h3>
             <div>
-              <a className="btn" href={apkUrl} download style={{ textDecoration: "none" }}>
+              <a
+                className="btn"
+                href={apkUrl}
+                download
+                style={{ textDecoration: "none" }}
+                onClick={(e) => {
+                  const p = getPlatform();
+                  if (p.isNative) {
+                    e.preventDefault();
+                    void p.openExternal(apkUrl);
+                  }
+                }}
+              >
                 📲 Download Android app
               </a>
             </div>

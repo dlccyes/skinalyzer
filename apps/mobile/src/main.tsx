@@ -11,6 +11,10 @@ import { mobileTracks } from "./platform/tracks";
 import { mobilePickBackupFile, mobilePickTrackFiles, mobileSaveBackupFile } from "./platform/files";
 import { mobileDrive } from "./platform/drive";
 
+const APK_URL =
+  (import.meta.env.VITE_APK_URL as string | undefined) ??
+  "https://github.com/dlccyes/skinalyzer/releases/download/android-latest/app-debug.apk";
+
 initPlatform({
   storage: mobileStorage,
   tracks: mobileTracks,
@@ -19,6 +23,8 @@ initPlatform({
   saveBackupFile: mobileSaveBackupFile,
   pickBackupFile: mobilePickBackupFile,
   openExternal: (url) => Browser.open({ url }),
+  apkUrl: APK_URL,
+  isNative: true,
 });
 
 CapApp.addListener("backButton", ({ canGoBack }) => {

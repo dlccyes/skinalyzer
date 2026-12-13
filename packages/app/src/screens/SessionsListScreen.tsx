@@ -232,6 +232,13 @@ export function SessionsListScreen() {
               download
               title="Download Android APK"
               style={{ textDecoration: "none" }}
+              onClick={(e) => {
+                const p = getPlatform();
+                if (p.isNative && p.apkUrl) {
+                  e.preventDefault();
+                  void p.openExternal(p.apkUrl);
+                }
+              }}
             >
               📲 App
             </a>
@@ -385,7 +392,14 @@ export function SessionsListScreen() {
                   className="overflow-menu-item"
                   href={getPlatform().apkUrl}
                   download
-                  onClick={() => setShowOverflowMenu(false)}
+                  onClick={(e) => {
+                    const p = getPlatform();
+                    if (p.isNative && p.apkUrl) {
+                      e.preventDefault();
+                      void p.openExternal(p.apkUrl);
+                    }
+                    setShowOverflowMenu(false);
+                  }}
                   style={{ textDecoration: "none" }}
                 >
                   📲 Download Android app
