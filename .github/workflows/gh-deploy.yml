@@ -30,8 +30,6 @@ jobs:
 
       - name: Build web app
         run: npm run build:web
-        env:
-          VITE_APK_URL: https://github.com/${{ github.repository }}/releases/download/android-latest/app-debug.apk
 
       - name: Deploy
         uses: JamesIves/github-pages-deploy-action@v4

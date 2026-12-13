@@ -56,10 +56,13 @@ export interface Platform {
   loadSampleTrack?(): Promise<PickedTrackFile>;
 }
 
+export const DEFAULT_APK_URL =
+  "https://github.com/dlccyes/skinalyzer/releases/download/android-latest/skinalyzer.apk";
+
 let current: Platform | null = null;
 
 export function initPlatform(p: Platform): void {
-  current = p;
+  current = { ...p, apkUrl: p.apkUrl || DEFAULT_APK_URL };
 }
 
 export function getPlatform(): Platform {

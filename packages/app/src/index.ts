@@ -1,5 +1,5 @@
 export { AppRoot } from "./AppRoot";
-export { initPlatform, getPlatform } from "./platform";
+export { initPlatform, getPlatform, DEFAULT_APK_URL } from "./platform";
 export type {
   Platform,
   StorageAdapter,
