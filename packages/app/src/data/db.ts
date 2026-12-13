@@ -3,6 +3,24 @@ import { ALL_FIELDS, DB_SCHEMA_VERSION, DEFAULT_SETTINGS, DEFAULT_VISIBLE } from
 import { getPlatform } from "../platform";
 
 let cache: DbDocument | null = null;
+const dirtyListeners = new Set<() => void>();
+
+export function onDbDirty(listener: () => void): () => void {
+  dirtyListeners.add(listener);
+  return () => {
+    dirtyListeners.delete(listener);
+  };
+}
+
+function emitDirty(): void {
+  for (const listener of dirtyListeners) {
+    try {
+      listener();
+    } catch {
+      // Non-fatal
+    }
+  }
+}
 
 function reconcileColumns(cols: ColumnConfig[] | undefined): ColumnConfig[] {
   const valid = (cols ?? []).filter((c) => ALL_FIELDS.includes(c.id));
@@ -36,9 +54,15 @@ export async function loadDb(): Promise<DbDocument> {
   return cache;
 }
 
-export async function saveDb(doc: DbDocument): Promise<void> {
+export async function saveDb(doc: DbDocument, opts?: { markDirty?: boolean }): Promise<void> {
+  if (opts?.markDirty) {
+    doc.settings.lastModifiedAt = Date.now();
+  }
   cache = doc;
   await getPlatform().storage.writeRaw(JSON.stringify(doc));
+  if (opts?.markDirty) {
+    emitDirty();
+  }
 }
 
 export function listSessions(): SkiSessionRecord[] {
@@ -56,20 +80,20 @@ export function findSessionByStartTime(startTime: number): SkiSessionRecord | un
 export async function addSession(rec: SkiSessionRecord): Promise<void> {
   const doc = await loadDb();
   doc.sessions.push(rec);
-  await saveDb(doc);
+  await saveDb(doc, { markDirty: true });
 }
 
 export async function updateSession(id: string, patch: Partial<SkiSessionRecord>): Promise<void> {
   const doc = await loadDb();
   const rec = doc.sessions.find((s) => s.id === id);
   if (rec) Object.assign(rec, patch);
-  await saveDb(doc);
+  await saveDb(doc, { markDirty: true });
 }
 
 export async function deleteSession(id: string): Promise<void> {
   const doc = await loadDb();
   doc.sessions = doc.sessions.filter((s) => s.id !== id);
-  await saveDb(doc);
+  await saveDb(doc, { markDirty: true });
 }
 
 export async function getSettings(): Promise<Settings> {
@@ -77,19 +101,23 @@ export async function getSettings(): Promise<Settings> {
   return doc.settings;
 }
 
-export async function saveSettings(settings: Settings): Promise<void> {
+export async function saveSettings(settings: Settings, opts?: { markDirty?: boolean }): Promise<void> {
   const doc = await loadDb();
   doc.settings = settings;
-  await saveDb(doc);
+  await saveDb(doc, opts);
 }
 
 export async function addResortOption(name: string): Promise<string[]> {
   const doc = await loadDb();
   const trimmed = name.trim();
+  let changed = false;
   if (trimmed && !doc.settings.resorts.includes(trimmed)) {
     doc.settings.resorts = [...doc.settings.resorts, trimmed].sort();
+    changed = true;
   }
-  await saveDb(doc);
+  if (changed) {
+    await saveDb(doc, { markDirty: true });
+  }
   return doc.settings.resorts;
 }
 
@@ -101,7 +129,7 @@ export async function renameResortOption(oldName: string, newName: string): Prom
   for (const s of doc.sessions) {
     if (s.resort === oldName) s.resort = trimmed;
   }
-  await saveDb(doc);
+  await saveDb(doc, { markDirty: true });
   return doc.settings.resorts;
 }
 
@@ -111,7 +139,7 @@ export async function removeResortOption(name: string): Promise<string[]> {
   for (const s of doc.sessions) {
     if (s.resort === name) s.resort = "";
   }
-  await saveDb(doc);
+  await saveDb(doc, { markDirty: true });
   return doc.settings.resorts;
 }
 

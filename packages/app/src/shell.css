@@ -142,6 +142,43 @@ html, body, #root {
   color: var(--clr-danger);
 }
 
+.sync-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
+  border: 1px solid var(--clr-border);
+  background: rgba(56, 189, 248, 0.12);
+  color: var(--clr-text);
+  cursor: pointer;
+  transition: opacity 0.15s, border-color 0.15s;
+}
+.sync-pill:hover { opacity: 0.9; }
+.sync-pill-active {
+  cursor: default;
+  border-color: rgba(56, 189, 248, 0.45);
+  color: var(--clr-accent);
+}
+.sync-pill-pending {
+  border-color: rgba(56, 189, 248, 0.45);
+  color: var(--clr-accent);
+}
+.sync-pill-action {
+  background: rgba(245, 158, 11, 0.18);
+  border-color: #f59e0b;
+  color: #fde68a;
+}
+.sync-pill-error {
+  background: rgba(239, 68, 68, 0.18);
+  border-color: var(--clr-danger);
+  color: #fecaca;
+}
+
 /* ── List screen & dashboard ──────────────────────── */
 .list-body {
   flex: 1;

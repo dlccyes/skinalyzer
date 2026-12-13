@@ -12,6 +12,7 @@ import { SessionsTable } from "../components/SessionsTable";
 import { ColumnConfigSheet } from "../components/ColumnConfigSheet";
 import { FilterBar } from "../components/FilterBar";
 import { ImportButton } from "../components/ImportButton";
+import { DriveSyncPill } from "../components/DriveSyncPill";
 import {
   ResortBreakdownChart,
   TimeBreakdownChart,
@@ -215,6 +216,7 @@ export function SessionsListScreen() {
           >
             Columns
           </button>
+          <DriveSyncPill />
           <ImportButton onImported={reload} />
           <button
             type="button"

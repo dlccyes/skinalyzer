@@ -21,6 +21,16 @@ export interface DriveAdapter {
   connect(): Promise<void>;
   disconnect(): Promise<void>;
   backupNow(onProgress?: (p: DriveProgress) => void): Promise<void>;
+  /**
+   * Silent background backup that never opens an interactive login/consent popup.
+   * Returns "uploaded" on success or "needs_auth" if no silent token is available.
+   */
+  backupSilently(): Promise<"uploaded" | "needs_auth">;
+  /**
+   * Returns true if the platform currently has a silent credential available
+   * (Android Google Play Services always can; Web only while its cached 1h token is valid).
+   */
+  canBackupSilently(): boolean;
   restore(
     mode: "merge" | "replace",
     onProgress?: (p: DriveProgress) => void,

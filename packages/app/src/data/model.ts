@@ -86,7 +86,8 @@ export interface Settings {
   mapBase: "topo" | "street" | "satellite";
   showPistes: boolean;
   lastBackupAt?: number;
-  drive?: { connected: boolean };
+  lastModifiedAt?: number;
+  drive?: { connected: boolean; connectedAt?: number };
 }
 
 export interface DbDocument {

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   addResortOption,
@@ -14,7 +14,9 @@ import {
   backupToDrive,
   connectDrive,
   disconnectDrive,
+  getDriveSyncState,
   restoreFromDrive,
+  subscribeDriveSync,
   type DriveProgress,
 } from "../data/drive";
 import { getPlatform } from "../platform";
@@ -39,6 +41,7 @@ export function SettingsScreen() {
   const [newResortName, setNewResortName] = useState("");
   const [editingIdx, setEditingIdx] = useState<number | null>(null);
   const [editValue, setEditValue] = useState("");
+  const driveSync = useSyncExternalStore(subscribeDriveSync, getDriveSyncState, getDriveSyncState);
 
   useEffect(() => {
     getSettings().then(setSettings);
@@ -46,7 +49,7 @@ export function SettingsScreen() {
 
   const persist = async (next: Settings) => {
     setSettings(next);
-    await saveSettings(next);
+    await saveSettings(next, { markDirty: true });
   };
 
   const toast = (msg: string) => {
@@ -160,6 +163,7 @@ export function SettingsScreen() {
   if (!settings) return <div className="screen"><div className="loading">Loading…</div></div>;
 
   const driveConnected = settings.drive?.connected ?? false;
+  const lastBackupAt = driveSync.lastBackupAt ?? settings.lastBackupAt;
   const apkUrl = getPlatform().apkUrl;
 
   return (
@@ -438,9 +442,27 @@ export function SettingsScreen() {
               </button>
             </div>
           )}
-          {settings.lastBackupAt && (
+          {lastBackupAt && (
             <p className="settings-note">
-              Last backup: {new Date(settings.lastBackupAt).toLocaleString()}
+              Last backup: {new Date(lastBackupAt).toLocaleString()}
+              {driveConnected && driveSync.status === "synced" && " · Up to date"}
+              {driveConnected && driveSync.status === "pending" && " · Auto-backup scheduled…"}
+              {driveConnected && driveSync.status === "backing_up" && " · Backing up…"}
+              {driveConnected && driveSync.status === "needs_auth" && " · Unsaved changes (click Back up now)"}
+              {driveConnected && driveSync.status === "error" && ` · Auto-backup failed${driveSync.error ? ` (${driveSync.error})` : ""}`}
+            </p>
+          )}
+          {!lastBackupAt && driveConnected && (
+            <p className="settings-note">
+              {driveSync.status === "pending" && "Auto-backup scheduled…"}
+              {driveSync.status === "backing_up" && "Backing up…"}
+              {driveSync.status === "needs_auth" && "Unsaved changes: click Back up now to sync."}
+              {driveSync.status === "error" && `Auto-backup failed${driveSync.error ? `: ${driveSync.error}` : ""}`}
+            </p>
+          )}
+          {driveConnected && (
+            <p className="settings-note">
+              Changes back up automatically after edits. On web, silent backups run while your 1-hour Google session is active; afterward, click &ldquo;Sync pending&rdquo; in the header.
             </p>
           )}
         </section>

@@ -1,4 +1,4 @@
-import { addSession, loadDb, saveDb } from "./db";
+import { loadDb, saveDb } from "./db";
 import { readTrack, saveTrack } from "./trackStore";
 import { getPlatform } from "../platform";
 import { ANALYSIS_VERSION, type Settings, type SkiSessionRecord } from "./model";
@@ -51,6 +51,7 @@ export async function importBackup(
   json: string,
   mode: "merge" | "replace",
   onProgress?: (done: number, total: number) => void,
+  opts?: { fromDrive?: boolean },
 ): Promise<{ imported: number; skipped: number }> {
   const bundle = JSON.parse(json) as BackupBundle;
   if (bundle.format !== "skinalyzer-backup") {
@@ -58,6 +59,10 @@ export async function importBackup(
   }
 
   const doc = await loadDb();
+  const prevDrive = doc.settings.drive;
+  const prevLastBackupAt = doc.settings.lastBackupAt;
+  const prevLastModifiedAt = doc.settings.lastModifiedAt;
+
   if (mode === "replace") {
     doc.sessions = [];
   }
@@ -75,18 +80,36 @@ export async function importBackup(
       continue;
     }
     if (rec.manual) {
-      await addSession({ ...rec, trackRef: "" });
+      doc.sessions.push({ ...rec, trackRef: "" });
     } else {
       const trackRef = await saveTrack(rec.id, track.ext || "gpx", track.text);
-      await addSession({ ...rec, trackRef });
+      doc.sessions.push({ ...rec, trackRef });
     }
+    existingIds.add(rec.id);
     imported++;
     onProgress?.(i + 1, total);
   }
 
   if (bundle.settings) {
-    doc.settings = { ...doc.settings, ...bundle.settings };
-    await saveDb(doc);
+    doc.settings = {
+      ...doc.settings,
+      ...bundle.settings,
+      // Always keep local Drive connection state intact when importing a backup.
+      drive: prevDrive ?? bundle.settings.drive,
+      lastBackupAt: prevLastBackupAt,
+      lastModifiedAt: prevLastModifiedAt,
+    };
+  }
+
+  if (opts?.fromDrive) {
+    if (mode === "replace") {
+      const now = Date.now();
+      doc.settings.lastBackupAt = now;
+      doc.settings.lastModifiedAt = now;
+    }
+    await saveDb(doc, { markDirty: false });
+  } else {
+    await saveDb(doc, { markDirty: imported > 0 });
   }
 
   return { imported, skipped };

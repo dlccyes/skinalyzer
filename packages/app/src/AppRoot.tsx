@@ -6,13 +6,10 @@ import { HeatmapScreen } from "./screens/HeatmapScreen";
 import { ManualSessionScreen } from "./screens/ManualSessionScreen";
 import { SettingsScreen } from "./screens/SettingsScreen";
 import { ErrorBoundary } from "./components/ErrorBoundary";
-import { loadDb } from "./data/db";
-import { maybeAutoBackup } from "./data/drive";
+import { initAutoBackup } from "./data/drive";
 
 export function AppRoot() {
-  useEffect(() => {
-    loadDb().then(() => maybeAutoBackup());
-  }, []);
+  useEffect(() => initAutoBackup(), []);
 
   const router = useMemo(
     () =>

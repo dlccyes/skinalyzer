@@ -21,6 +21,7 @@ import {
 import { deleteTrack, readTrack } from "../data/trackStore";
 import { analyzeWithSettings } from "../data/analyze";
 import { ResortSelect } from "../components/ResortSelect";
+import { DriveSyncPill } from "../components/DriveSyncPill";
 import type { Settings, SkiSessionRecord } from "../data/model";
 
 export function SessionDetailScreen() {
@@ -245,6 +246,7 @@ export function SessionDetailScreen() {
         <button type="button" className="btn btn-sm btn-ghost" onClick={() => navigate("/")}>← Back</button>
         <span className="app-title">{title}</span>
         <div className="header-actions">
+          <DriveSyncPill />
           {rec?.manual && (
             <button type="button" className="btn btn-sm btn-ghost" onClick={() => navigate(`/session/${rec.id}/edit`)}>
               Edit
