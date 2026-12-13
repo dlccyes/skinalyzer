@@ -540,7 +540,12 @@ html, body, #root {
   letter-spacing: 0.05em;
 }
 .settings-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.github-form { display: flex; flex-direction: column; gap: 8px; }
+.github-form-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.github-branch-input { flex: 0 0 110px; max-width: 110px; }
 .settings-note { margin: 0; font-size: 13px; color: var(--clr-muted); line-height: 1.45; }
+.settings-note a { color: var(--clr-accent); }
+.settings-note code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; color: var(--clr-text); }
 .settings-field-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .settings-input-group { display: flex; align-items: center; gap: 6px; }
 .settings-input-group input {

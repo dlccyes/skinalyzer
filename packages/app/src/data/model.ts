@@ -70,6 +70,14 @@ export interface SortRule {
   dir: "asc" | "desc";
 }
 
+export interface GitHubSettings {
+  connected: boolean;
+  repo: string;
+  branch: string;
+  connectedAt?: number;
+  lastBackupAt?: number;
+}
+
 export interface Settings {
   columns: ColumnConfig[];
   filters: FilterRule[];
@@ -88,6 +96,7 @@ export interface Settings {
   lastBackupAt?: number;
   lastModifiedAt?: number;
   drive?: { connected: boolean; connectedAt?: number };
+  github?: GitHubSettings;
 }
 
 export interface DbDocument {

@@ -3,6 +3,12 @@ export interface StorageAdapter {
   writeRaw(json: string): Promise<void>;
 }
 
+export interface SecretAdapter {
+  get(key: string): Promise<string | null>;
+  set(key: string, value: string): Promise<void>;
+  remove(key: string): Promise<void>;
+}
+
 export interface TrackAdapter {
   saveTrack(id: string, ext: string, text: string): Promise<string>;
   readTrack(ref: string): Promise<string>;
@@ -47,6 +53,7 @@ export interface Platform {
   storage: StorageAdapter;
   tracks: TrackAdapter;
   drive: DriveAdapter;
+  secrets?: SecretAdapter;
   pickTrackFiles(): Promise<PickedTrackFile[]>;
   saveBackupFile(name: string, json: string): Promise<void>;
   pickBackupFile(): Promise<string | null>;

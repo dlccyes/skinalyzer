@@ -1,0 +1,770 @@
+import { getPlatform } from "../platform";
+import { loadDb, onDbDirty, saveDb, saveSettings } from "./db";
+import { readTrack, saveTrack } from "./trackStore";
+import { ANALYSIS_VERSION, type DbDocument, type Settings, type SkiSessionRecord } from "./model";
+
+export const DEFAULT_GITHUB_REPO = "dlccyes/skinalyzer-data";
+export const DEFAULT_GITHUB_BRANCH = "main";
+const TOKEN_KEY = "skinalyzer.githubToken";
+const GH_API = "https://api.github.com";
+const AUTO_BACKUP_DEBOUNCE_MS = 8_000;
+const BLOB_CONCURRENCY = 4;
+
+export type GitHubProgress =
+  | { stage: "connecting" }
+  | { stage: "preparing" }
+  | { stage: "uploading"; done: number; total: number }
+  | { stage: "committing" }
+  | { stage: "downloading"; done?: number; total?: number }
+  | { stage: "importing"; done: number; total: number };
+
+export type GitHubSyncStatus =
+  | "disconnected"
+  | "synced"
+  | "pending"
+  | "backing_up"
+  | "error";
+
+export interface GitHubSyncState {
+  status: GitHubSyncStatus;
+  lastBackupAt?: number;
+  error?: string;
+}
+
+interface GitHubBackupIndex {
+  format: "skinalyzer-github-backup";
+  version: 1;
+  exportedAt: number;
+  app: { name: "Skinalyzer"; analysisVersion: number };
+  settings: Partial<Settings>;
+  sessions: SkiSessionRecord[];
+  tracks: Record<string, { ext: string; path: string }>;
+}
+
+interface TreeEntry {
+  path: string;
+  mode: string;
+  type: string;
+  sha?: string | null;
+}
+
+let state: GitHubSyncState = { status: "disconnected" };
+const listeners = new Set<() => void>();
+let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+let inFlight = false;
+
+function emit(next: GitHubSyncState): void {
+  if (
+    state.status === next.status &&
+    state.lastBackupAt === next.lastBackupAt &&
+    state.error === next.error
+  ) {
+    return;
+  }
+  state = next;
+  for (const fn of listeners) {
+    try {
+      fn();
+    } catch {
+      // Non-fatal
+    }
+  }
+}
+
+export function getGitHubSyncState(): GitHubSyncState {
+  return state;
+}
+
+export function subscribeGitHubSync(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+async function getToken(): Promise<string | null> {
+  const secrets = getPlatform().secrets;
+  if (secrets) return secrets.get(TOKEN_KEY);
+  try {
+    return localStorage.getItem(TOKEN_KEY);
+  } catch {
+    return null;
+  }
+}
+
+async function setToken(token: string): Promise<void> {
+  const secrets = getPlatform().secrets;
+  if (secrets) {
+    await secrets.set(TOKEN_KEY, token);
+    return;
+  }
+  localStorage.setItem(TOKEN_KEY, token);
+}
+
+async function clearToken(): Promise<void> {
+  const secrets = getPlatform().secrets;
+  if (secrets) {
+    await secrets.remove(TOKEN_KEY);
+    return;
+  }
+  try {
+    localStorage.removeItem(TOKEN_KEY);
+  } catch {
+    // ignore
+  }
+}
+
+export function normalizeGitHubRepo(input: string): string {
+  const cleaned = input
+    .trim()
+    .replace(/^https?:\/\/github\.com\//i, "")
+    .replace(/\.git$/i, "")
+    .replace(/^\/+|\/+$/g, "");
+  const parts = cleaned.split("/");
+  if (parts.length !== 2 || !parts[0] || !parts[1]) {
+    throw new Error("Repository must be in owner/repo format (e.g. dlccyes/skinalyzer-data)");
+  }
+  return `${parts[0]}/${parts[1]}`;
+}
+
+function ghHeaders(token: string, accept = "application/vnd.github+json"): Record<string, string> {
+  return {
+    Authorization: `Bearer ${token}`,
+    Accept: accept,
+    "X-GitHub-Api-Version": "2022-11-28",
+  };
+}
+
+async function ghJson<T>(
+  url: string,
+  token: string,
+  init?: RequestInit,
+): Promise<{ status: number; data: T }> {
+  const res = await fetch(url, {
+    ...init,
+    headers: {
+      ...ghHeaders(token),
+      ...(init?.body ? { "Content-Type": "application/json" } : {}),
+      ...(init?.headers as Record<string, string> | undefined),
+    },
+  });
+  if (!res.ok) {
+    let detail = "";
+    try {
+      const errBody = (await res.json()) as { message?: string };
+      if (errBody?.message) detail = `: ${errBody.message}`;
+    } catch {
+      // ignore
+    }
+    const err = new Error(`GitHub API ${res.status}${detail}`) as Error & { status?: number };
+    err.status = res.status;
+    throw err;
+  }
+  const data = (await res.json()) as T;
+  return { status: res.status, data };
+}
+
+async function ghRawBlob(repo: string, sha: string, token: string): Promise<string> {
+  const res = await fetch(`${GH_API}/repos/${repo}/git/blobs/${sha}`, {
+    headers: ghHeaders(token, "application/vnd.github.raw"),
+  });
+  if (!res.ok) throw new Error(`GitHub download failed (${res.status})`);
+  const ct = res.headers.get("content-type") ?? "";
+  if (ct.includes("application/json")) {
+    const text = await res.text();
+    try {
+      const parsed = JSON.parse(text) as { content?: string; encoding?: string };
+      if (parsed.encoding === "base64" && typeof parsed.content === "string") {
+        return decodeBase64Utf8(parsed.content);
+      }
+    } catch {
+      // Fall through: raw JSON file (like index.json)
+    }
+    return text;
+  }
+  return res.text();
+}
+
+function encodeBase64Utf8(str: string): string {
+  const bytes = new TextEncoder().encode(str);
+  let binary = "";
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  return btoa(binary);
+}
+
+function decodeBase64Utf8(b64: string): string {
+  const binary = atob(b64.replace(/\s+/g, ""));
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return new TextDecoder().decode(bytes);
+}
+
+async function runPool<T, R>(
+  items: T[],
+  concurrency: number,
+  worker: (item: T, index: number) => Promise<R>,
+): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let next = 0;
+  const runners = Array.from({ length: Math.min(concurrency, items.length) }, async () => {
+    while (next < items.length) {
+      const idx = next++;
+      results[idx] = await worker(items[idx], idx);
+    }
+  });
+  await Promise.all(runners);
+  return results;
+}
+
+export function hasPendingGitHubBackup(doc: DbDocument): boolean {
+  if (!doc.settings.github?.connected) return false;
+  if (doc.sessions.length === 0) return false;
+  const baseline = Math.max(
+    doc.settings.github.lastBackupAt ?? 0,
+    doc.settings.github.connectedAt ?? 0,
+  );
+  return (doc.settings.lastModifiedAt ?? 0) > baseline;
+}
+
+function clearDebounce(): void {
+  if (debounceTimer !== null) {
+    clearTimeout(debounceTimer);
+    debounceTimer = null;
+  }
+}
+
+async function getBranchHead(
+  repo: string,
+  branch: string,
+  token: string,
+): Promise<{ commitSha: string; treeSha: string; tree: TreeEntry[] } | null> {
+  try {
+    const { data: ref } = await ghJson<{ object: { sha: string } }>(
+      `${GH_API}/repos/${repo}/git/ref/heads/${encodeURIComponent(branch)}`,
+      token,
+    );
+    const commitSha = ref.object.sha;
+    const { data: commit } = await ghJson<{ tree: { sha: string } }>(
+      `${GH_API}/repos/${repo}/git/commits/${commitSha}`,
+      token,
+    );
+    const treeSha = commit.tree.sha;
+    const { data: treeData } = await ghJson<{ tree: TreeEntry[] }>(
+      `${GH_API}/repos/${repo}/git/trees/${treeSha}?recursive=1`,
+      token,
+    );
+    return { commitSha, treeSha, tree: treeData.tree ?? [] };
+  } catch (err) {
+    const status = (err as { status?: number }).status;
+    if (status === 404 || status === 409) return null;
+    throw err;
+  }
+}
+
+async function performGitHubBackup(onProgress?: (p: GitHubProgress) => void): Promise<void> {
+  const doc = await loadDb();
+  const cfg = doc.settings.github;
+  if (!cfg?.connected || !cfg.repo) {
+    throw new Error("GitHub backup is not connected");
+  }
+  const token = await getToken();
+  if (!token) {
+    throw new Error("GitHub token missing: reconnect in Settings");
+  }
+
+  const repo = cfg.repo;
+  const branch = cfg.branch || DEFAULT_GITHUB_BRANCH;
+  const uploadStart = Date.now();
+  onProgress?.({ stage: "preparing" });
+
+  // Strip sync/device metadata from exported settings so secrets/sync state stay per-device.
+  const {
+    drive: _d,
+    github: _g,
+    lastBackupAt: _lb,
+    lastModifiedAt: _lm,
+    ...cleanSettings
+  } = doc.settings;
+
+  const localTracks: Array<{ id: string; ext: string; path: string; trackRef: string }> = [];
+  const trackIndex: Record<string, { ext: string; path: string }> = {};
+
+  for (const rec of doc.sessions) {
+    if (!rec.manual && rec.trackRef) {
+      const ext = (rec.trackRef.split(".").pop() ?? "gpx").toLowerCase();
+      const path = `tracks/${rec.id}.${ext}`;
+      localTracks.push({ id: rec.id, ext, path, trackRef: rec.trackRef });
+      trackIndex[rec.id] = { ext, path };
+    }
+  }
+
+  const indexPayload: GitHubBackupIndex = {
+    format: "skinalyzer-github-backup",
+    version: 1,
+    exportedAt: Date.now(),
+    app: { name: "Skinalyzer", analysisVersion: ANALYSIS_VERSION },
+    settings: cleanSettings,
+    sessions: doc.sessions,
+    tracks: trackIndex,
+  };
+  const indexJson = JSON.stringify(indexPayload, null, 2);
+
+  // Fetch branch head (bootstrap empty repos with an initial index.json commit if needed)
+  let head = await getBranchHead(repo, branch, token);
+  if (!head) {
+    await ghJson(
+      `${GH_API}/repos/${repo}/contents/index.json`,
+      token,
+      {
+        method: "PUT",
+        body: JSON.stringify({
+          message: "Initialize Skinalyzer backup",
+          content: encodeBase64Utf8(indexJson),
+          branch,
+        }),
+      },
+    );
+    head = await getBranchHead(repo, branch, token);
+    if (!head) throw new Error(`Could not read branch '${branch}' after initialization`);
+  }
+
+  const existingTrackPaths = new Set(
+    head.tree
+      .filter((e) => e.type === "blob" && e.path.startsWith("tracks/"))
+      .map((e) => e.path),
+  );
+  const localTrackPaths = new Set(localTracks.map((t) => t.path));
+
+  const tracksToUpload = localTracks.filter((t) => !existingTrackPaths.has(t.path));
+  const tracksToDelete = [...existingTrackPaths].filter((p) => !localTrackPaths.has(p));
+
+  const totalUploads = tracksToUpload.length + 1; // +1 for index.json
+  let uploadedCount = 0;
+  onProgress?.({ stage: "uploading", done: 0, total: totalUploads });
+
+  // Upload blobs only for new tracks
+  const uploadedTrackEntries: TreeEntry[] = [];
+  if (tracksToUpload.length > 0) {
+    const entries = await runPool(tracksToUpload, BLOB_CONCURRENCY, async (item) => {
+      let text = "";
+      try {
+        text = await readTrack(item.trackRef);
+      } catch {
+        return null;
+      }
+      if (!text) return null;
+      const { data: blob } = await ghJson<{ sha: string }>(
+        `${GH_API}/repos/${repo}/git/blobs`,
+        token,
+        {
+          method: "POST",
+          body: JSON.stringify({ content: text, encoding: "utf-8" }),
+        },
+      );
+      uploadedCount++;
+      onProgress?.({ stage: "uploading", done: uploadedCount, total: totalUploads });
+      return {
+        path: item.path,
+        mode: "100644",
+        type: "blob",
+        sha: blob.sha,
+      } satisfies TreeEntry;
+    });
+    for (const e of entries) {
+      if (e) uploadedTrackEntries.push(e);
+    }
+  }
+
+  // Upload index.json blob
+  const { data: indexBlob } = await ghJson<{ sha: string }>(
+    `${GH_API}/repos/${repo}/git/blobs`,
+    token,
+    {
+      method: "POST",
+      body: JSON.stringify({ content: indexJson, encoding: "utf-8" }),
+    },
+  );
+  uploadedCount++;
+  onProgress?.({ stage: "uploading", done: uploadedCount, total: totalUploads });
+
+  const commitTree = async (baseHead: { commitSha: string; treeSha: string }) => {
+    onProgress?.({ stage: "committing" });
+    const treeEntries: TreeEntry[] = [
+      { path: "index.json", mode: "100644", type: "blob", sha: indexBlob.sha },
+      ...uploadedTrackEntries,
+      ...tracksToDelete.map(
+        (path): TreeEntry => ({ path, mode: "100644", type: "blob", sha: null }),
+      ),
+    ];
+    const { data: newTree } = await ghJson<{ sha: string }>(
+      `${GH_API}/repos/${repo}/git/trees`,
+      token,
+      {
+        method: "POST",
+        body: JSON.stringify({ base_tree: baseHead.treeSha, tree: treeEntries }),
+      },
+    );
+
+    const parts: string[] = [`${doc.sessions.length} ski days`];
+    if (uploadedTrackEntries.length > 0) parts.push(`+${uploadedTrackEntries.length} tracks`);
+    if (tracksToDelete.length > 0) parts.push(`-${tracksToDelete.length} tracks`);
+
+    const { data: newCommit } = await ghJson<{ sha: string }>(
+      `${GH_API}/repos/${repo}/git/commits`,
+      token,
+      {
+        method: "POST",
+        body: JSON.stringify({
+          message: `Backup: ${parts.join(", ")}`,
+          tree: newTree.sha,
+          parents: [baseHead.commitSha],
+        }),
+      },
+    );
+
+    await ghJson(
+      `${GH_API}/repos/${repo}/git/refs/heads/${encodeURIComponent(branch)}`,
+      token,
+      {
+        method: "PATCH",
+        body: JSON.stringify({ sha: newCommit.sha, force: false }),
+      },
+    );
+  };
+
+  try {
+    await commitTree(head);
+  } catch (err) {
+    // Retry once if branch moved while uploading blobs
+    if ((err as { status?: number }).status === 422) {
+      const latestHead = await getBranchHead(repo, branch, token);
+      if (!latestHead) throw err;
+      await commitTree(latestHead);
+    } else {
+      throw err;
+    }
+  }
+
+  const freshDoc = await loadDb();
+  if (freshDoc.settings.github) {
+    const editedDuringUpload = (freshDoc.settings.lastModifiedAt ?? 0) > uploadStart;
+    freshDoc.settings.github = {
+      ...freshDoc.settings.github,
+      lastBackupAt: editedDuringUpload ? uploadStart : Date.now(),
+    };
+    await saveSettings(freshDoc.settings);
+  }
+}
+
+async function runSilentGitHubBackup(): Promise<void> {
+  if (inFlight) return;
+  const doc = await loadDb();
+  if (!doc.settings.github?.connected) {
+    emit({ status: "disconnected" });
+    return;
+  }
+  if (!hasPendingGitHubBackup(doc)) {
+    emit({ status: "synced", lastBackupAt: doc.settings.github.lastBackupAt });
+    return;
+  }
+  const token = await getToken();
+  if (!token) {
+    emit({
+      status: "error",
+      lastBackupAt: doc.settings.github.lastBackupAt,
+      error: "GitHub token missing: reconnect in Settings",
+    });
+    return;
+  }
+
+  inFlight = true;
+  emit({ status: "backing_up", lastBackupAt: doc.settings.github.lastBackupAt });
+  try {
+    await performGitHubBackup();
+    const fresh = await loadDb();
+    if (!fresh.settings.github?.connected) {
+      emit({ status: "disconnected" });
+      return;
+    }
+    if (hasPendingGitHubBackup(fresh)) {
+      inFlight = false;
+      await scheduleGitHubAutoBackup();
+      return;
+    }
+    emit({ status: "synced", lastBackupAt: fresh.settings.github.lastBackupAt });
+  } catch (err) {
+    const fresh = await loadDb();
+    emit({
+      status: "error",
+      lastBackupAt: fresh.settings.github?.lastBackupAt,
+      error: err instanceof Error ? err.message : "GitHub auto-backup failed",
+    });
+  } finally {
+    inFlight = false;
+  }
+}
+
+export async function scheduleGitHubAutoBackup(): Promise<void> {
+  clearDebounce();
+  const doc = await loadDb();
+  if (!doc.settings.github?.connected) {
+    emit({ status: "disconnected" });
+    return;
+  }
+  if (!hasPendingGitHubBackup(doc)) {
+    emit({ status: "synced", lastBackupAt: doc.settings.github.lastBackupAt });
+    return;
+  }
+  if (inFlight) return;
+
+  emit({ status: "pending", lastBackupAt: doc.settings.github.lastBackupAt });
+  debounceTimer = setTimeout(() => {
+    debounceTimer = null;
+    void runSilentGitHubBackup();
+  }, AUTO_BACKUP_DEBOUNCE_MS);
+}
+
+export async function maybeGitHubAutoBackup(): Promise<void> {
+  const doc = await loadDb();
+  if (!doc.settings.github?.connected) {
+    emit({ status: "disconnected" });
+    return;
+  }
+  if (!hasPendingGitHubBackup(doc)) {
+    emit({ status: "synced", lastBackupAt: doc.settings.github.lastBackupAt });
+    return;
+  }
+  if (inFlight) return;
+  clearDebounce();
+  await runSilentGitHubBackup();
+}
+
+export function initGitHubAutoBackup(): () => void {
+  const unsubDirty = onDbDirty(() => {
+    void scheduleGitHubAutoBackup();
+  });
+
+  const onOnline = () => {
+    void maybeGitHubAutoBackup();
+  };
+
+  const onVisibility = () => {
+    if (typeof document !== "undefined" && !document.hidden) {
+      void maybeGitHubAutoBackup();
+    }
+  };
+
+  if (typeof window !== "undefined") {
+    window.addEventListener("online", onOnline);
+  }
+  if (typeof document !== "undefined") {
+    document.addEventListener("visibilitychange", onVisibility);
+  }
+
+  void loadDb().then(() => maybeGitHubAutoBackup());
+
+  return () => {
+    unsubDirty();
+    clearDebounce();
+    if (typeof window !== "undefined") {
+      window.removeEventListener("online", onOnline);
+    }
+    if (typeof document !== "undefined") {
+      document.removeEventListener("visibilitychange", onVisibility);
+    }
+  };
+}
+
+export async function connectGitHub(
+  repoInput: string,
+  branchInput: string,
+  tokenInput: string,
+): Promise<void> {
+  const repo = normalizeGitHubRepo(repoInput);
+  const branch = branchInput.trim() || DEFAULT_GITHUB_BRANCH;
+  const token = tokenInput.trim();
+  if (!token) throw new Error("Personal access token is required");
+
+  const { data } = await ghJson<{
+    full_name: string;
+    permissions?: { push?: boolean };
+  }>(`${GH_API}/repos/${repo}`, token);
+
+  if (data.permissions && data.permissions.push === false) {
+    throw new Error("Token needs Contents: Read and write permission on this repository");
+  }
+
+  await setToken(token);
+  const doc = await loadDb();
+  const sameRepo = doc.settings.github?.repo === data.full_name;
+  doc.settings.github = {
+    connected: true,
+    repo: data.full_name,
+    branch,
+    connectedAt: Date.now(),
+    lastBackupAt: sameRepo ? doc.settings.github?.lastBackupAt : undefined,
+  };
+  await saveSettings(doc.settings);
+  emit({ status: "synced", lastBackupAt: doc.settings.github.lastBackupAt });
+}
+
+export async function disconnectGitHub(): Promise<void> {
+  clearDebounce();
+  await clearToken();
+  const doc = await loadDb();
+  doc.settings.github = {
+    connected: false,
+    repo: doc.settings.github?.repo ?? DEFAULT_GITHUB_REPO,
+    branch: doc.settings.github?.branch ?? DEFAULT_GITHUB_BRANCH,
+    lastBackupAt: doc.settings.github?.lastBackupAt,
+  };
+  await saveSettings(doc.settings);
+  emit({ status: "disconnected" });
+}
+
+export async function backupToGitHub(onProgress?: (p: GitHubProgress) => void): Promise<void> {
+  clearDebounce();
+  const before = await loadDb();
+  inFlight = true;
+  emit({ status: "backing_up", lastBackupAt: before.settings.github?.lastBackupAt });
+  try {
+    await performGitHubBackup(onProgress);
+    const fresh = await loadDb();
+    if (hasPendingGitHubBackup(fresh)) {
+      inFlight = false;
+      await scheduleGitHubAutoBackup();
+      return;
+    }
+    emit({ status: "synced", lastBackupAt: fresh.settings.github?.lastBackupAt });
+  } catch (err) {
+    const fresh = await loadDb();
+    const msg = err instanceof Error ? err.message : "GitHub backup failed";
+    if (fresh.settings.github?.connected) {
+      emit({
+        status: "error",
+        lastBackupAt: fresh.settings.github.lastBackupAt,
+        error: msg,
+      });
+    } else {
+      emit({ status: "disconnected" });
+    }
+    throw err;
+  } finally {
+    inFlight = false;
+  }
+}
+
+export async function restoreFromGitHub(
+  mode: "merge" | "replace",
+  onProgress?: (p: GitHubProgress) => void,
+): Promise<{ imported: number; skipped: number }> {
+  clearDebounce();
+  const doc = await loadDb();
+  const cfg = doc.settings.github;
+  if (!cfg?.connected || !cfg.repo) {
+    throw new Error("GitHub backup is not connected");
+  }
+  const token = await getToken();
+  if (!token) {
+    throw new Error("GitHub token missing: reconnect in Settings");
+  }
+
+  const repo = cfg.repo;
+  const branch = cfg.branch || DEFAULT_GITHUB_BRANCH;
+  onProgress?.({ stage: "downloading" });
+
+  const head = await getBranchHead(repo, branch, token);
+  if (!head) throw new Error(`Branch '${branch}' not found in ${repo}`);
+
+  const treeByPath = new Map<string, string>();
+  for (const e of head.tree) {
+    if (e.type === "blob" && e.sha) treeByPath.set(e.path, e.sha);
+  }
+
+  const indexSha = treeByPath.get("index.json");
+  if (!indexSha) throw new Error("No Skinalyzer backup (index.json) found in this repository");
+
+  const indexRaw = await ghRawBlob(repo, indexSha, token);
+  const index = JSON.parse(indexRaw) as GitHubBackupIndex;
+  if (index.format !== "skinalyzer-github-backup") {
+    throw new Error("Repository index.json is not a Skinalyzer backup");
+  }
+
+  const prevDrive = doc.settings.drive;
+  const prevGithub = doc.settings.github;
+  const prevLastBackupAt = doc.settings.lastBackupAt;
+  const prevLastModifiedAt = doc.settings.lastModifiedAt;
+
+  if (mode === "replace") {
+    doc.sessions = [];
+  }
+
+  const existingIds = new Set(doc.sessions.map((s) => s.id));
+  const toImport: SkiSessionRecord[] = [];
+  let skipped = 0;
+
+  for (const rec of index.sessions) {
+    if (mode === "merge" && existingIds.has(rec.id)) {
+      skipped++;
+    } else {
+      toImport.push(rec);
+    }
+  }
+
+  let done = 0;
+  const total = toImport.length;
+  onProgress?.({ stage: "importing", done: 0, total });
+
+  const importedRecs = await runPool(toImport, BLOB_CONCURRENCY, async (rec) => {
+    if (rec.manual) {
+      done++;
+      onProgress?.({ stage: "importing", done, total });
+      return { ...rec, trackRef: "" };
+    }
+    const meta = index.tracks?.[rec.id];
+    const ext = meta?.ext ?? (rec.trackRef.split(".").pop() || "gpx");
+    const path = meta?.path ?? `tracks/${rec.id}.${ext}`;
+    const blobSha = treeByPath.get(path);
+    let trackRef = "";
+    if (blobSha) {
+      const text = await ghRawBlob(repo, blobSha, token);
+      trackRef = await saveTrack(rec.id, ext, text);
+    }
+    done++;
+    onProgress?.({ stage: "importing", done, total });
+    return { ...rec, trackRef };
+  });
+
+  for (const rec of importedRecs) {
+    doc.sessions.push(rec);
+  }
+
+  if (index.settings) {
+    doc.settings = {
+      ...doc.settings,
+      ...index.settings,
+      drive: prevDrive,
+      github: prevGithub,
+      lastBackupAt: prevLastBackupAt,
+      lastModifiedAt: prevLastModifiedAt,
+    };
+  }
+
+  if (mode === "replace") {
+    const now = Date.now();
+    if (doc.settings.github) {
+      doc.settings.github = { ...doc.settings.github, lastBackupAt: now };
+    }
+    doc.settings.lastModifiedAt = now;
+  }
+
+  await saveDb(doc, { markDirty: false });
+  emit({ status: "synced", lastBackupAt: doc.settings.github?.lastBackupAt });
+
+  return { imported: importedRecs.length, skipped };
+}

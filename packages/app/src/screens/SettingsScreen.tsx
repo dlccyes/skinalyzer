@@ -19,6 +19,17 @@ import {
   subscribeDriveSync,
   type DriveProgress,
 } from "../data/drive";
+import {
+  backupToGitHub,
+  connectGitHub,
+  DEFAULT_GITHUB_BRANCH,
+  DEFAULT_GITHUB_REPO,
+  disconnectGitHub,
+  getGitHubSyncState,
+  restoreFromGitHub,
+  subscribeGitHubSync,
+  type GitHubProgress,
+} from "../data/github";
 import { getPlatform } from "../platform";
 import type { Settings } from "../data/model";
 
@@ -31,6 +42,16 @@ function driveProgressLabel(p: DriveProgress): string {
   return "Working…";
 }
 
+function githubProgressLabel(p: GitHubProgress): string {
+  if (p.stage === "connecting") return "Connecting…";
+  if (p.stage === "preparing") return "Preparing…";
+  if (p.stage === "uploading") return `Uploading… ${p.done}/${p.total}`;
+  if (p.stage === "committing") return "Committing…";
+  if (p.stage === "downloading") return "Downloading…";
+  if (p.stage === "importing") return `Importing… ${p.done}/${p.total}`;
+  return "Working…";
+}
+
 export function SettingsScreen() {
   const navigate = useNavigate();
   const [settings, setSettings] = useState<Settings | null>(null);
@@ -38,13 +59,22 @@ export function SettingsScreen() {
   const [busy, setBusy] = useState(false);
   const [recalcProgress, setRecalcProgress] = useState<string | null>(null);
   const [driveProgress, setDriveProgress] = useState<DriveProgress | null>(null);
+  const [githubProgress, setGithubProgress] = useState<GitHubProgress | null>(null);
+  const [ghRepo, setGhRepo] = useState(DEFAULT_GITHUB_REPO);
+  const [ghBranch, setGhBranch] = useState(DEFAULT_GITHUB_BRANCH);
+  const [ghToken, setGhToken] = useState("");
   const [newResortName, setNewResortName] = useState("");
   const [editingIdx, setEditingIdx] = useState<number | null>(null);
   const [editValue, setEditValue] = useState("");
   const driveSync = useSyncExternalStore(subscribeDriveSync, getDriveSyncState, getDriveSyncState);
+  const githubSync = useSyncExternalStore(subscribeGitHubSync, getGitHubSyncState, getGitHubSyncState);
 
   useEffect(() => {
-    getSettings().then(setSettings);
+    getSettings().then((s) => {
+      setSettings(s);
+      if (s.github?.repo) setGhRepo(s.github.repo);
+      if (s.github?.branch) setGhBranch(s.github.branch);
+    });
   }, []);
 
   const persist = async (next: Settings) => {
@@ -154,6 +184,7 @@ export function SettingsScreen() {
       if (success) toast(success);
     } catch (err) {
       setDriveProgress(null);
+      setGithubProgress(null);
       toast(err instanceof Error ? err.message : "Error");
     } finally {
       setBusy(false);
@@ -164,6 +195,8 @@ export function SettingsScreen() {
 
   const driveConnected = settings.drive?.connected ?? false;
   const lastBackupAt = driveSync.lastBackupAt ?? settings.lastBackupAt;
+  const githubConnected = settings.github?.connected ?? false;
+  const githubLastBackupAt = githubSync.lastBackupAt ?? settings.github?.lastBackupAt;
   const apkUrl = getPlatform().apkUrl;
 
   return (
@@ -464,6 +497,152 @@ export function SettingsScreen() {
             <p className="settings-note">
               Changes back up automatically after edits. On web, silent backups run while your 1-hour Google session is active; afterward, click &ldquo;Sync pending&rdquo; in the header.
             </p>
+          )}
+        </section>
+
+        <section className="settings-section">
+          <h3>GitHub backup</h3>
+          {!githubConnected ? (
+            <div className="github-form">
+              <div className="github-form-row">
+                <input
+                  className="site-add-input"
+                  type="text"
+                  placeholder="owner/repo (e.g. dlccyes/skinalyzer-data)"
+                  value={ghRepo}
+                  onChange={(e) => setGhRepo(e.target.value)}
+                  disabled={busy}
+                />
+                <input
+                  className="site-add-input github-branch-input"
+                  type="text"
+                  placeholder="main"
+                  value={ghBranch}
+                  onChange={(e) => setGhBranch(e.target.value)}
+                  disabled={busy}
+                />
+              </div>
+              <div className="github-form-row">
+                <input
+                  className="site-add-input"
+                  type="password"
+                  autoComplete="off"
+                  placeholder="Fine-grained PAT (Contents: Read and write)"
+                  value={ghToken}
+                  onChange={(e) => setGhToken(e.target.value)}
+                  disabled={busy}
+                />
+                <button
+                  type="button"
+                  className="btn"
+                  disabled={busy || !ghRepo.trim() || !ghToken.trim()}
+                  onClick={() =>
+                    run(async () => {
+                      await connectGitHub(ghRepo, ghBranch, ghToken);
+                      setGhToken("");
+                      const s = await getSettings();
+                      setSettings({ ...s });
+                    }, "Connected to GitHub")
+                  }
+                >
+                  Connect GitHub
+                </button>
+              </div>
+              <p className="settings-note">
+                Create a{" "}
+                <a
+                  href="https://github.com/settings/personal-access-tokens/new"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={(e) => {
+                    if (getPlatform().isNative) {
+                      e.preventDefault();
+                      void getPlatform().openExternal("https://github.com/settings/personal-access-tokens/new");
+                    }
+                  }}
+                >
+                  fine-grained PAT
+                </a>{" "}
+                scoped only to your private backup repo with Contents: Read and write. The token stays on this device and is never included in backups.
+              </p>
+            </div>
+          ) : (
+            <>
+              <p className="settings-note">
+                Repo: <code>{settings.github?.repo}</code> ({settings.github?.branch || DEFAULT_GITHUB_BRANCH})
+              </p>
+              <div className="settings-row">
+                <button
+                  type="button"
+                  className="btn"
+                  disabled={busy}
+                  onClick={() =>
+                    run(async () => {
+                      await backupToGitHub((p) => setGithubProgress(p));
+                      setGithubProgress(null);
+                      const s = await getSettings();
+                      setSettings({ ...s });
+                    }, "Backup pushed to GitHub")
+                  }
+                >
+                  {githubProgress && githubProgress.stage !== "downloading" && githubProgress.stage !== "importing"
+                    ? githubProgressLabel(githubProgress)
+                    : "Back up now"}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  disabled={busy}
+                  onClick={async () => {
+                    const mode = confirm("Replace all local data with GitHub backup? (Cancel to merge)") ? "replace" : "merge";
+                    await run(async () => {
+                      const { imported, skipped } = await restoreFromGitHub(mode, (p) => setGithubProgress(p));
+                      setGithubProgress(null);
+                      const s = await getSettings();
+                      setSettings({ ...s });
+                      toast(`Restored: ${imported} imported, ${skipped} skipped`);
+                    }, "");
+                  }}
+                >
+                  {githubProgress && (githubProgress.stage === "downloading" || githubProgress.stage === "importing")
+                    ? githubProgressLabel(githubProgress)
+                    : "Import backup from GitHub"}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  disabled={busy}
+                  onClick={() =>
+                    run(async () => {
+                      await disconnectGitHub();
+                      const s = await getSettings();
+                      setSettings({ ...s });
+                    }, "Disconnected GitHub")
+                  }
+                >
+                  Disconnect
+                </button>
+              </div>
+              {githubLastBackupAt && (
+                <p className="settings-note">
+                  Last backup: {new Date(githubLastBackupAt).toLocaleString()}
+                  {githubSync.status === "synced" && " · Up to date"}
+                  {githubSync.status === "pending" && " · Auto-backup scheduled…"}
+                  {githubSync.status === "backing_up" && " · Backing up…"}
+                  {githubSync.status === "error" && ` · Auto-backup failed${githubSync.error ? ` (${githubSync.error})` : ""}`}
+                </p>
+              )}
+              {!githubLastBackupAt && (
+                <p className="settings-note">
+                  {githubSync.status === "pending" && "Auto-backup scheduled…"}
+                  {githubSync.status === "backing_up" && "Backing up…"}
+                  {githubSync.status === "error" && `Auto-backup failed${githubSync.error ? `: ${githubSync.error}` : ""}`}
+                </p>
+              )}
+              <p className="settings-note">
+                Changes push silently after edits on both web and Android. Raw tracks upload once under <code>tracks/</code>; metadata edits push only <code>index.json</code>.
+              </p>
+            </>
           )}
         </section>
 
