@@ -32,6 +32,10 @@ export function DonutBreakdown({
   const centerPct = displaySeg && total > 0 ? Math.round((displaySeg.value / total) * 100) : null;
 
   const circumference = 2 * Math.PI * 46;
+  const arcTotal = Math.max(
+    total,
+    segments.reduce((sum, seg) => sum + seg.value, 0),
+  );
   let offset = 0;
 
   return (
@@ -51,7 +55,7 @@ export function DonutBreakdown({
         <svg className="time-pie" viewBox="0 0 120 120" role="img">
           <circle className="time-pie-base" cx="60" cy="60" r="46" />
           {segments.map((seg) => {
-            const length = total > 0 ? (seg.value / total) * circumference : 0;
+            const length = arcTotal > 0 ? (seg.value / arcTotal) * circumference : 0;
             const dashOffset = -offset;
             const isHighlighted = displayKey === seg.key;
             const isMuted = displayKey != null && !isHighlighted;
@@ -65,7 +69,7 @@ export function DonutBreakdown({
                 cy="60"
                 r="46"
                 stroke={seg.color}
-                strokeDasharray={`${length} ${Math.max(0, circumference - length)}`}
+                strokeDasharray={`${length} ${circumference * 2}`}
                 strokeDashoffset={dashOffset}
                 tabIndex={0}
                 role="button"
