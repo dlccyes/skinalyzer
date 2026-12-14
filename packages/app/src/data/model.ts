@@ -76,6 +76,7 @@ export interface GitHubSettings {
   branch: string;
   connectedAt?: number;
   lastBackupAt?: number;
+  lastSyncedSha?: string;
 }
 
 export interface Settings {
@@ -93,9 +94,7 @@ export interface Settings {
   minStopDurationSec: number;
   mapBase: "topo" | "street" | "satellite";
   showPistes: boolean;
-  lastBackupAt?: number;
   lastModifiedAt?: number;
-  drive?: { connected: boolean; connectedAt?: number };
   github?: GitHubSettings;
 }
 

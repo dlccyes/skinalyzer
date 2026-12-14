@@ -12,12 +12,10 @@ import {
   webPickTrackFiles,
   webSaveBackupFile,
 } from "./platform/files";
-import { webDrive } from "./platform/drive";
 
 initPlatform({
   storage: webStorage,
   tracks: webTracks,
-  drive: webDrive,
   pickTrackFiles: webPickTrackFiles,
   saveBackupFile: webSaveBackupFile,
   pickBackupFile: webPickBackupFile,

@@ -1,18 +1,21 @@
-import { useEffect, useMemo, useState, type DragEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import { useNavigate } from "react-router-dom";
-import { deleteSession, getSettings, loadDb, saveSettings } from "../data/db";
+import { deleteSession, getSettings, loadDb, onDbChanged, saveSettings } from "../data/db";
 import { deleteTrack } from "../data/trackStore";
 import { ANALYSIS_VERSION, type FilterRule, type Settings, type SkiSessionRecord } from "../data/model";
 import { recalcAll } from "../data/recalc";
 import { applyFilters } from "../data/filter";
 import { groupBreakdown } from "../data/breakdown";
 import { importRawTrackFiles } from "../data/importSession";
+import { getGitHubSyncState, pullFromGitHub } from "../data/github";
+import { checkForAppUpdate } from "../data/updater";
 import { getPlatform } from "../platform";
 import { SessionsTable } from "../components/SessionsTable";
 import { ColumnConfigSheet } from "../components/ColumnConfigSheet";
 import { FilterBar } from "../components/FilterBar";
 import { ImportButton } from "../components/ImportButton";
 import { DriveSyncPill } from "../components/DriveSyncPill";
+import { PullToRefresh } from "../components/PullToRefresh";
 import {
   ResortBreakdownChart,
   TimeBreakdownChart,
@@ -32,6 +35,21 @@ export function SessionsListScreen() {
   const [dragActive, setDragActive] = useState(false);
   const [dropBusy, setDropBusy] = useState(false);
   const [sampleLoading, setSampleLoading] = useState(false);
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+
+  const showToast = (msg: string) => {
+    setToastMsg(msg);
+    if (toastTimerRef.current != null) window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => {
+      toastTimerRef.current = null;
+      setToastMsg(null);
+    }, 3200);
+  };
+
+  useEffect(() => () => {
+    if (toastTimerRef.current != null) window.clearTimeout(toastTimerRef.current);
+  }, []);
 
   const reload = async () => {
     const [doc, cfg] = await Promise.all([loadDb(), getSettings()]);
@@ -54,8 +72,30 @@ export function SessionsListScreen() {
         if (!cancelled) setSessions([...refreshed.sessions]);
       }
     })();
-    return () => { cancelled = true; };
+    const unsubDb = onDbChanged(() => {
+      if (!cancelled) void reload();
+    });
+    return () => {
+      cancelled = true;
+      unsubDb();
+    };
   }, []);
+
+  const handleRefresh = async () => {
+    void checkForAppUpdate(true).catch(() => undefined);
+    const gh = getGitHubSyncState();
+    if (gh.status !== "disconnected") {
+      try {
+        const res = await pullFromGitHub();
+        showToast(res.message);
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : "GitHub pull failed");
+      }
+    } else {
+      await reload();
+      showToast("Refreshed");
+    }
+  };
 
   const persistSettings = async (next: Settings) => {
     setSettings(next);
@@ -280,7 +320,13 @@ export function SessionsListScreen() {
         />
       )}
 
-      <div className="list-body">
+      <PullToRefresh
+        className="list-body"
+        onRefresh={handleRefresh}
+        pullLabel={settings.github?.connected ? "Pull down to sync" : "Pull down to refresh"}
+        releaseLabel={settings.github?.connected ? "Release to sync" : "Release to refresh"}
+        refreshingLabel={settings.github?.connected ? "Syncing…" : "Refreshing…"}
+      >
         <details className="dashboard-panel list-dashboard card" open>
           <summary>
             <div className="panel-title">
@@ -356,7 +402,13 @@ export function SessionsListScreen() {
           onTrySample={getPlatform().loadSampleTrack ? handleTrySample : undefined}
           sampleLoading={sampleLoading}
         />
-      </div>
+      </PullToRefresh>
+
+      {toastMsg && (
+        <div className="toast-banner" role="status" aria-live="polite">
+          {toastMsg}
+        </div>
+      )}
 
       {showColumnSheet && (
         <ColumnConfigSheet

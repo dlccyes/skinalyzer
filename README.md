@@ -30,9 +30,9 @@ right in your browser or Android phone.
   pistes overlay, and per-day toggles.
 - **Logbook, backups & Android app**: sortable table with sticky totals footer,
   drag-to-reorder columns, multi-rule filters, cross-filtering Time & Resort
-  donut charts, manual ski day logging, local JSON backup/restore, **Google
-  Drive** (`appDataFolder`) backup/restore, and a **Capacitor Android APK**
-  built automatically in GitHub Actions.
+  donut charts, manual ski day logging, local JSON backup/restore, **GitHub**
+  private-repo backup & pull-to-refresh sync, and a **Capacitor Android APK**
+  with in-app OTA & APK updates built automatically in GitHub Actions.
 
 ## Getting started
 
@@ -45,14 +45,12 @@ npm run build:web    # Static bundle in apps/web/dist/
 npm run build:mobile # Capacitor mobile bundle in apps/mobile/dist/
 ```
 
-## Google Drive OAuth
+## GitHub Backup
 
-Google Drive backup uses the app-private Drive `appDataFolder` scope:
-
-- **Android** client for package `net.approximator.skinalyzer` + signing-key SHA-1
-  (configure `androidClientId` in `apps/mobile/capacitor.config.ts`).
-- **Web application** client for `https://skinalyzer.approximator.net` and local
-  dev origins (pass as `VITE_GOOGLE_CLIENT_ID`).
+GitHub backup stores `index.json` and raw tracks under `tracks/` in a private
+repository (default `dlccyes/skinalyzer-data`). Create a fine-grained PAT
+scoped only to that repository with `Contents: Read and write` and connect it
+in Settings.
 
 ## Deployment
 
@@ -61,8 +59,8 @@ Google Drive backup uses the app-private Drive `appDataFolder` scope:
 - **`gh-deploy.yml`**: runs after `Test` succeeds on `main` and publishes
   `apps/web/dist` to `gh-pages` with `CNAME` **`skinalyzer.approximator.net`**.
 - **`android.yml`**: runs on `main` (or manual dispatch), syncs Capacitor,
-  builds `app-debug.apk`, and updates the rolling `android-latest` GitHub
-  Release.
+  builds `skinalyzer.apk` + `web-bundle.zip` + `latest.json`, and updates the
+  rolling `android-latest` GitHub Release for in-app OTA & APK updates.
 
 One-time setup for custom domain:
 

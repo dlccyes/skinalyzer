@@ -1,71 +1,79 @@
 import { useSyncExternalStore } from "react";
-import { backupToDrive, getDriveSyncState, subscribeDriveSync } from "../data/drive";
-import { backupToGitHub, getGitHubSyncState, subscribeGitHubSync } from "../data/github";
+import {
+  backupToGitHub,
+  getGitHubSyncState,
+  pullFromGitHub,
+  subscribeGitHubSync,
+} from "../data/github";
+
+function SyncIcon({ spinning }: { spinning?: boolean }) {
+  return (
+    <svg
+      width="13"
+      height="13"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2.2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className={spinning ? "spin-icon" : ""}
+    >
+      <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+      <path d="M21 3v6h-6" />
+    </svg>
+  );
+}
 
 export function DriveSyncPill() {
-  const drive = useSyncExternalStore(subscribeDriveSync, getDriveSyncState, getDriveSyncState);
   const github = useSyncExternalStore(subscribeGitHubSync, getGitHubSyncState, getGitHubSyncState);
 
-  const isBackingUp = drive.status === "backing_up" || github.status === "backing_up";
-  if (isBackingUp) {
+  if (github.status === "disconnected") return null;
+
+  if (github.status === "pulling" || github.status === "backing_up") {
+    const label = github.status === "pulling" ? "Pulling…" : "Syncing…";
     return (
-      <span className="sync-pill sync-pill-active" role="status" aria-live="polite" title="Backing up">
-        ☁️ Syncing…
+      <span className="sync-pill sync-pill-active" role="status" aria-live="polite" title={label}>
+        <SyncIcon spinning /> {label}
       </span>
     );
   }
 
-  const triggerSync = () => {
-    if (github.status === "pending" || github.status === "error") {
-      void backupToGitHub().catch(() => undefined);
-    }
-    if (drive.status === "pending" || drive.status === "needs_auth" || drive.status === "error") {
-      void backupToDrive().catch(() => undefined);
-    }
-  };
-
-  if (drive.status === "error" || github.status === "error") {
-    const errors = [
-      github.status === "error" && github.error ? `GitHub: ${github.error}` : null,
-      drive.status === "error" && drive.error ? `Drive: ${drive.error}` : null,
-    ].filter(Boolean);
+  if (github.status === "error") {
     return (
       <button
         type="button"
         className="sync-pill sync-pill-error"
-        onClick={triggerSync}
-        title={errors.length ? `Backup failed (${errors.join("; ")}) - click to retry` : "Backup failed - click to retry"}
+        onClick={() => void backupToGitHub().catch(() => undefined)}
+        title={github.error ? `GitHub sync failed (${github.error}) - click to retry` : "GitHub sync failed - click to retry"}
       >
-        ☁️ Retry sync
+        <SyncIcon /> Retry sync
       </button>
     );
   }
 
-  if (drive.status === "pending" || github.status === "pending") {
+  if (github.status === "pending") {
     return (
       <button
         type="button"
         className="sync-pill sync-pill-pending"
-        onClick={triggerSync}
-        title="Auto-backup scheduled, click to back up now"
+        onClick={() => void backupToGitHub().catch(() => undefined)}
+        title="Auto-backup scheduled, click to push now"
       >
-        ☁️ Auto-sync…
+        <SyncIcon /> Auto-sync…
       </button>
     );
   }
 
-  if (drive.status === "needs_auth") {
-    return (
-      <button
-        type="button"
-        className="sync-pill sync-pill-action"
-        onClick={triggerSync}
-        title="Unsaved changes: click to back up to Google Drive"
-      >
-        ☁️ Sync pending
-      </button>
-    );
-  }
-
-  return null;
+  return (
+    <button
+      type="button"
+      className="sync-pill sync-pill-idle"
+      onClick={() => void pullFromGitHub().catch(() => undefined)}
+      title="Pull latest from GitHub"
+    >
+      <SyncIcon /> Sync
+    </button>
+  );
 }

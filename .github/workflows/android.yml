@@ -34,6 +34,13 @@ jobs:
       - name: Build mobile web bundle
         run: npm run build:mobile
 
+      - name: Package OTA web bundle
+        env:
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: |
+          (cd apps/mobile/dist && zip -r "../../../web-bundle-${BUILD_NUMBER}.zip" .)
+          cp "web-bundle-${BUILD_NUMBER}.zip" web-bundle.zip
+
       - name: Sync Capacitor
         working-directory: apps/mobile
         run: npx cap sync android
@@ -48,13 +55,33 @@ jobs:
           BUILD_NUMBER: ${{ github.run_number }}
         run: ./gradlew assembleDebug --no-daemon
 
-      - name: Create or update rolling release
+      - name: Generate update manifest and update rolling release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BUILD_NUMBER: ${{ github.run_number }}
+          COMMIT_SHA: ${{ github.sha }}
+          REPO: ${{ github.repository }}
         run: |
           cp apps/mobile/android/app/build/outputs/apk/debug/app-debug.apk skinalyzer.apk
+          cp skinalyzer.apk "skinalyzer-${BUILD_NUMBER}.apk"
+          NATIVE_VERSION=$(grep -oP 'NATIVE_VERSION",\s*"\K[0-9]+' apps/mobile/android/app/build.gradle || echo "1")
+          COMMIT_NOTES=$(git log -1 --pretty=%s)
+          NATIVE_VERSION="$NATIVE_VERSION" COMMIT_NOTES="$COMMIT_NOTES" node -e '
+            const fs = require("fs");
+            const manifest = {
+              build: Number(process.env.BUILD_NUMBER),
+              nativeVersion: Number(process.env.NATIVE_VERSION),
+              commit: process.env.COMMIT_SHA.slice(0, 7),
+              notes: process.env.COMMIT_NOTES,
+              publishedAt: new Date().toISOString(),
+              bundleUrl: `https://github.com/${process.env.REPO}/releases/download/android-latest/web-bundle-${process.env.BUILD_NUMBER}.zip`,
+              apkUrl: `https://github.com/${process.env.REPO}/releases/download/android-latest/skinalyzer-${process.env.BUILD_NUMBER}.apk`
+            };
+            fs.writeFileSync("latest.json", JSON.stringify(manifest, null, 2) + "\n");
+          '
+          cat latest.json
           gh release delete android-latest --yes 2>/dev/null || true
           gh release create android-latest \
-            --title "Android App - latest build" \
-            --notes "Debug APK for sideloading. Enable 'Install unknown apps' in Android settings, then download and install." \
-            skinalyzer.apk
+            --title "Android App - build #${BUILD_NUMBER}" \
+            --notes "Build #${BUILD_NUMBER} (${COMMIT_SHA:0:7}): ${COMMIT_NOTES}" \
+            skinalyzer.apk "skinalyzer-${BUILD_NUMBER}.apk" "web-bundle-${BUILD_NUMBER}.zip" web-bundle.zip latest.json

@@ -1,22 +1,22 @@
 export { AppRoot } from "./AppRoot";
-export { initPlatform, getPlatform, DEFAULT_APK_URL } from "./platform";
+export {
+  initPlatform,
+  getPlatform,
+  DEFAULT_APK_URL,
+  DEFAULT_UPDATE_MANIFEST_URL,
+} from "./platform";
 export type {
   Platform,
   StorageAdapter,
   SecretAdapter,
   TrackAdapter,
-  DriveAdapter,
-  DriveProgress,
+  UpdateCheckResult,
+  UpdateProgress,
+  UpdaterAdapter,
   PickedTrackFile,
 } from "./platform";
 export { createBackupJson, importBackup } from "./data/backup";
-export { getSettings, saveSettings } from "./data/db";
-export {
-  getDriveSyncState,
-  subscribeDriveSync,
-  type DriveSyncState,
-  type DriveSyncStatus,
-} from "./data/drive";
+export { getSettings, saveSettings, onDbChanged } from "./data/db";
 export {
   DEFAULT_GITHUB_REPO,
   DEFAULT_GITHUB_BRANCH,
@@ -25,10 +25,17 @@ export {
   connectGitHub,
   disconnectGitHub,
   backupToGitHub,
+  pullFromGitHub,
   restoreFromGitHub,
   type GitHubProgress,
   type GitHubSyncState,
   type GitHubSyncStatus,
 } from "./data/github";
-export { findBackupFile, uploadToDrive, downloadFromDrive, BACKUP_FILE_NAME } from "./data/drive-rest";
+export {
+  checkForAppUpdate,
+  offerAppUpdate,
+  dismissAppUpdate,
+  getUpdateModalInfo,
+  subscribeUpdateModal,
+} from "./data/updater";
 export * from "./data/model";

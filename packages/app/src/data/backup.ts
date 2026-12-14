@@ -51,7 +51,6 @@ export async function importBackup(
   json: string,
   mode: "merge" | "replace",
   onProgress?: (done: number, total: number) => void,
-  opts?: { fromDrive?: boolean },
 ): Promise<{ imported: number; skipped: number }> {
   const bundle = JSON.parse(json) as BackupBundle;
   if (bundle.format !== "skinalyzer-backup") {
@@ -59,9 +58,7 @@ export async function importBackup(
   }
 
   const doc = await loadDb();
-  const prevDrive = doc.settings.drive;
   const prevGithub = doc.settings.github;
-  const prevLastBackupAt = doc.settings.lastBackupAt;
   const prevLastModifiedAt = doc.settings.lastModifiedAt;
 
   if (mode === "replace") {
@@ -95,24 +92,12 @@ export async function importBackup(
     doc.settings = {
       ...doc.settings,
       ...bundle.settings,
-      // Always keep local Drive and GitHub connection state intact when importing a backup.
-      drive: prevDrive ?? bundle.settings.drive,
       github: prevGithub ?? bundle.settings.github,
-      lastBackupAt: prevLastBackupAt,
       lastModifiedAt: prevLastModifiedAt,
     };
   }
 
-  if (opts?.fromDrive) {
-    if (mode === "replace") {
-      const now = Date.now();
-      doc.settings.lastBackupAt = now;
-      doc.settings.lastModifiedAt = now;
-    }
-    await saveDb(doc, { markDirty: false });
-  } else {
-    await saveDb(doc, { markDirty: imported > 0 });
-  }
+  await saveDb(doc, { markDirty: imported > 0 });
 
   return { imported, skipped };
 }

@@ -4,6 +4,7 @@ import {
   addResortOption,
   clearAllData,
   getSettings,
+  onDbChanged,
   removeResortOption,
   renameResortOption,
   saveSettings,
@@ -11,36 +12,21 @@ import {
 import { recalcAll } from "../data/recalc";
 import { exportBackup, importBackup } from "../data/backup";
 import {
-  backupToDrive,
-  connectDrive,
-  disconnectDrive,
-  getDriveSyncState,
-  restoreFromDrive,
-  subscribeDriveSync,
-  type DriveProgress,
-} from "../data/drive";
-import {
   backupToGitHub,
   connectGitHub,
   DEFAULT_GITHUB_BRANCH,
   DEFAULT_GITHUB_REPO,
   disconnectGitHub,
   getGitHubSyncState,
+  pullFromGitHub,
   restoreFromGitHub,
   subscribeGitHubSync,
   type GitHubProgress,
 } from "../data/github";
+import { checkForAppUpdate } from "../data/updater";
+import { PullToRefresh } from "../components/PullToRefresh";
 import { getPlatform } from "../platform";
 import type { Settings } from "../data/model";
-
-function driveProgressLabel(p: DriveProgress): string {
-  if (p.stage === "authorizing") return "Authorizing…";
-  if (p.stage === "preparing") return "Preparing…";
-  if (p.stage === "uploading") return "Uploading…";
-  if (p.stage === "downloading") return "Downloading…";
-  if (p.stage === "importing") return `Importing… ${p.done}/${p.total}`;
-  return "Working…";
-}
 
 function githubProgressLabel(p: GitHubProgress): string {
   if (p.stage === "connecting") return "Connecting…";
@@ -58,7 +44,6 @@ export function SettingsScreen() {
   const [status, setStatus] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [recalcProgress, setRecalcProgress] = useState<string | null>(null);
-  const [driveProgress, setDriveProgress] = useState<DriveProgress | null>(null);
   const [githubProgress, setGithubProgress] = useState<GitHubProgress | null>(null);
   const [ghRepo, setGhRepo] = useState(DEFAULT_GITHUB_REPO);
   const [ghBranch, setGhBranch] = useState(DEFAULT_GITHUB_BRANCH);
@@ -66,15 +51,28 @@ export function SettingsScreen() {
   const [newResortName, setNewResortName] = useState("");
   const [editingIdx, setEditingIdx] = useState<number | null>(null);
   const [editValue, setEditValue] = useState("");
-  const driveSync = useSyncExternalStore(subscribeDriveSync, getDriveSyncState, getDriveSyncState);
+  const [currentBuild, setCurrentBuild] = useState<{ build: number; isOta: boolean } | null>(null);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
   const githubSync = useSyncExternalStore(subscribeGitHubSync, getGitHubSyncState, getGitHubSyncState);
 
-  useEffect(() => {
+  const loadSettings = () => {
     getSettings().then((s) => {
       setSettings(s);
       if (s.github?.repo) setGhRepo(s.github.repo);
       if (s.github?.branch) setGhBranch(s.github.branch);
     });
+  };
+
+  useEffect(() => {
+    loadSettings();
+    const unsub = onDbChanged(() => {
+      loadSettings();
+    });
+    const updater = getPlatform().updater;
+    if (updater) {
+      void updater.getCurrentBuild().then((b) => setCurrentBuild(b)).catch(() => undefined);
+    }
+    return unsub;
   }, []);
 
   const persist = async (next: Settings) => {
@@ -183,7 +181,6 @@ export function SettingsScreen() {
       await fn();
       if (success) toast(success);
     } catch (err) {
-      setDriveProgress(null);
       setGithubProgress(null);
       toast(err instanceof Error ? err.message : "Error");
     } finally {
@@ -191,13 +188,44 @@ export function SettingsScreen() {
     }
   };
 
+  const handleCheckUpdate = async () => {
+    const updater = getPlatform().updater;
+    if (!updater) return;
+    setCheckingUpdate(true);
+    try {
+      const res = await checkForAppUpdate(true);
+      if (res && !res.available) {
+        toast(`Up to date (Build #${res.currentBuild})`);
+      }
+    } catch (err) {
+      toast(err instanceof Error ? err.message : "Update check failed");
+    } finally {
+      setCheckingUpdate(false);
+    }
+  };
+
+  const handleRefresh = async () => {
+    void checkForAppUpdate(true).catch(() => undefined);
+    if (getGitHubSyncState().status !== "disconnected") {
+      try {
+        const res = await pullFromGitHub();
+        loadSettings();
+        toast(res.message);
+      } catch (err) {
+        toast(err instanceof Error ? err.message : "GitHub pull failed");
+      }
+    } else {
+      loadSettings();
+      toast("Refreshed");
+    }
+  };
+
   if (!settings) return <div className="screen"><div className="loading">Loading…</div></div>;
 
-  const driveConnected = settings.drive?.connected ?? false;
-  const lastBackupAt = driveSync.lastBackupAt ?? settings.lastBackupAt;
   const githubConnected = settings.github?.connected ?? false;
   const githubLastBackupAt = githubSync.lastBackupAt ?? settings.github?.lastBackupAt;
   const apkUrl = getPlatform().apkUrl;
+  const updater = getPlatform().updater;
 
   return (
     <div className="screen">
@@ -206,8 +234,14 @@ export function SettingsScreen() {
         <span className="app-title">Settings</span>
       </header>
 
-      <div className="settings-body" style={{ maxWidth: 680, width: "100%", margin: "0 auto" }}>
-        {status && <div className="status-toast">{status}</div>}
+      <PullToRefresh
+        onRefresh={handleRefresh}
+        pullLabel={githubConnected ? "Pull down to sync" : "Pull down to refresh"}
+        releaseLabel={githubConnected ? "Release to sync" : "Release to refresh"}
+        refreshingLabel={githubConnected ? "Syncing…" : "Refreshing…"}
+      >
+        <div className="settings-body" style={{ maxWidth: 680, width: "100%", margin: "0 auto", overflow: "visible" }}>
+          {status && <div className="status-toast">{status}</div>}
 
         <section className="settings-section">
           <h3>Units</h3>
@@ -333,7 +367,7 @@ export function SettingsScreen() {
           <h3>Resorts</h3>
           <div className="sites-list">
             {settings.resorts.length === 0 && (
-              <p className="settings-note">No resorts yet — they are added automatically when you import GPX tracks.</p>
+              <p className="settings-note">No resorts yet; they are added automatically when you import GPX tracks.</p>
             )}
             {settings.resorts.map((r, i) => (
               <div key={r} className="site-list-row">
@@ -396,108 +430,6 @@ export function SettingsScreen() {
               Import backup
             </button>
           </div>
-        </section>
-
-        <section className="settings-section">
-          <h3>Google Drive</h3>
-          {!driveConnected ? (
-            <div>
-              <button
-                type="button"
-                className="btn"
-                disabled={busy}
-                onClick={() =>
-                  run(async () => {
-                    await connectDrive();
-                    const s = await getSettings();
-                    setSettings({ ...s });
-                  }, "Connected to Google Drive")
-                }
-              >
-                Connect Google Drive
-              </button>
-            </div>
-          ) : (
-            <div className="settings-row">
-              <button
-                type="button"
-                className="btn"
-                disabled={busy}
-                onClick={() =>
-                  run(async () => {
-                    await backupToDrive((p) => setDriveProgress(p));
-                    setDriveProgress(null);
-                    const s = await getSettings();
-                    setSettings({ ...s });
-                  }, "Backup uploaded to Drive")
-                }
-              >
-                {driveProgress && driveProgress.stage !== "importing"
-                  ? driveProgressLabel(driveProgress)
-                  : driveProgress?.stage === "importing"
-                    ? `Preparing… ${driveProgress.done}/${driveProgress.total}`
-                    : "Back up now"}
-              </button>
-              <button
-                type="button"
-                className="btn btn-ghost"
-                disabled={busy}
-                onClick={async () => {
-                  const mode = confirm("Replace all local data with Drive backup? (Cancel to merge)") ? "replace" : "merge";
-                  await run(async () => {
-                    const { imported, skipped } = await restoreFromDrive(mode, (p) => setDriveProgress(p));
-                    setDriveProgress(null);
-                    const s = await getSettings();
-                    setSettings({ ...s });
-                    toast(`Restored: ${imported} imported, ${skipped} skipped`);
-                  }, "");
-                }}
-              >
-                {driveProgress
-                  ? driveProgress.stage === "importing"
-                    ? `Importing… ${driveProgress.done}/${driveProgress.total}`
-                    : driveProgressLabel(driveProgress)
-                  : "Import backup from Drive"}
-              </button>
-              <button
-                type="button"
-                className="btn btn-ghost"
-                disabled={busy}
-                onClick={() =>
-                  run(async () => {
-                    await disconnectDrive();
-                    const s = await getSettings();
-                    setSettings({ ...s });
-                  }, "Disconnected")
-                }
-              >
-                Disconnect
-              </button>
-            </div>
-          )}
-          {lastBackupAt && (
-            <p className="settings-note">
-              Last backup: {new Date(lastBackupAt).toLocaleString()}
-              {driveConnected && driveSync.status === "synced" && " · Up to date"}
-              {driveConnected && driveSync.status === "pending" && " · Auto-backup scheduled…"}
-              {driveConnected && driveSync.status === "backing_up" && " · Backing up…"}
-              {driveConnected && driveSync.status === "needs_auth" && " · Unsaved changes (click Back up now)"}
-              {driveConnected && driveSync.status === "error" && ` · Auto-backup failed${driveSync.error ? ` (${driveSync.error})` : ""}`}
-            </p>
-          )}
-          {!lastBackupAt && driveConnected && (
-            <p className="settings-note">
-              {driveSync.status === "pending" && "Auto-backup scheduled…"}
-              {driveSync.status === "backing_up" && "Backing up…"}
-              {driveSync.status === "needs_auth" && "Unsaved changes: click Back up now to sync."}
-              {driveSync.status === "error" && `Auto-backup failed${driveSync.error ? `: ${driveSync.error}` : ""}`}
-            </p>
-          )}
-          {driveConnected && (
-            <p className="settings-note">
-              Changes back up automatically after edits. On web, silent backups run while your 1-hour Google session is active; afterward, click &ldquo;Sync pending&rdquo; in the header.
-            </p>
-          )}
         </section>
 
         <section className="settings-section">
@@ -629,6 +561,7 @@ export function SettingsScreen() {
                   {githubSync.status === "synced" && " · Up to date"}
                   {githubSync.status === "pending" && " · Auto-backup scheduled…"}
                   {githubSync.status === "backing_up" && " · Backing up…"}
+                  {githubSync.status === "pulling" && " · Pulling…"}
                   {githubSync.status === "error" && ` · Auto-backup failed${githubSync.error ? ` (${githubSync.error})` : ""}`}
                 </p>
               )}
@@ -636,38 +569,61 @@ export function SettingsScreen() {
                 <p className="settings-note">
                   {githubSync.status === "pending" && "Auto-backup scheduled…"}
                   {githubSync.status === "backing_up" && "Backing up…"}
+                  {githubSync.status === "pulling" && "Pulling…"}
                   {githubSync.status === "error" && `Auto-backup failed${githubSync.error ? `: ${githubSync.error}` : ""}`}
                 </p>
               )}
               <p className="settings-note">
-                Changes push silently after edits on both web and Android. Raw tracks upload once under <code>tracks/</code>; metadata edits push only <code>index.json</code>.
+                Changes push silently after edits on both web and Android. Pull down on the list or Settings screen to sync from GitHub.
               </p>
             </>
           )}
         </section>
 
-        {apkUrl && (
+        {(updater || apkUrl) && (
           <section className="settings-section">
-            <h3>Android app</h3>
-            <div>
-              <a
-                className="btn"
-                href={apkUrl}
-                download
-                style={{ textDecoration: "none" }}
-                onClick={(e) => {
-                  const p = getPlatform();
-                  if (p.isNative) {
-                    e.preventDefault();
-                    void p.openExternal(apkUrl);
-                  }
-                }}
-              >
-                📲 Download Android app
-              </a>
+            <div className="section-head">
+              <h3>Android App &amp; Updates</h3>
+              {currentBuild && (
+                <span className="build-badge">
+                  Build #{currentBuild.build}
+                  {currentBuild.isOta ? " (OTA)" : ""}
+                </span>
+              )}
+            </div>
+            <div className="settings-row">
+              {updater && (
+                <button
+                  type="button"
+                  className="btn"
+                  disabled={checkingUpdate || busy}
+                  onClick={() => void handleCheckUpdate()}
+                >
+                  {checkingUpdate ? "Checking…" : "Check for Updates"}
+                </button>
+              )}
+              {apkUrl && (
+                <a
+                  className={updater ? "btn btn-ghost" : "btn"}
+                  href={apkUrl}
+                  download
+                  style={{ textDecoration: "none" }}
+                  onClick={(e) => {
+                    const p = getPlatform();
+                    if (p.isNative) {
+                      e.preventDefault();
+                      void p.openExternal(apkUrl);
+                    }
+                  }}
+                >
+                  {updater ? "Download APK manually" : "📲 Download Android app"}
+                </a>
+              )}
             </div>
             <p className="settings-note">
-              Enable &ldquo;Install unknown apps&rdquo; for your browser to sideload.
+              {updater
+                ? "Updates install in-app automatically (instant OTA for UI updates, or in-app APK install for native updates)."
+                : "Enable \"Install unknown apps\" for your browser to sideload. Future updates install directly inside the Android app."}
             </p>
           </section>
         )}
@@ -704,7 +660,8 @@ export function SettingsScreen() {
             Skinalyzer · pure-frontend ski &amp; snowboard GPX analyzer, logbook, and multi-day heatmap.
           </p>
         </section>
-      </div>
+        </div>
+      </PullToRefresh>
     </div>
   );
 }

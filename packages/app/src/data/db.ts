@@ -4,6 +4,7 @@ import { getPlatform } from "../platform";
 
 let cache: DbDocument | null = null;
 const dirtyListeners = new Set<() => void>();
+const changeListeners = new Set<() => void>();
 
 export function onDbDirty(listener: () => void): () => void {
   dirtyListeners.add(listener);
@@ -12,8 +13,25 @@ export function onDbDirty(listener: () => void): () => void {
   };
 }
 
+export function onDbChanged(listener: () => void): () => void {
+  changeListeners.add(listener);
+  return () => {
+    changeListeners.delete(listener);
+  };
+}
+
 function emitDirty(): void {
   for (const listener of dirtyListeners) {
+    try {
+      listener();
+    } catch {
+      // Non-fatal
+    }
+  }
+}
+
+function emitChanged(): void {
+  for (const listener of changeListeners) {
     try {
       listener();
     } catch {
@@ -60,6 +78,7 @@ export async function saveDb(doc: DbDocument, opts?: { markDirty?: boolean }): P
   }
   cache = doc;
   await getPlatform().storage.writeRaw(JSON.stringify(doc));
+  emitChanged();
   if (opts?.markDirty) {
     emitDirty();
   }
@@ -150,7 +169,8 @@ export async function clearAllData(): Promise<void> {
   cache = {
     schemaVersion: DB_SCHEMA_VERSION,
     sessions: [],
-    settings: { ...DEFAULT_SETTINGS, drive: prev.drive, github: prev.github },
+    settings: { ...DEFAULT_SETTINGS, github: prev.github },
   };
   await getPlatform().storage.writeRaw(JSON.stringify(cache));
+  emitChanged();
 }

@@ -27,8 +27,7 @@
     "@capacitor/preferences": "^6",
     "@capacitor/browser": "^6",
     "@capacitor/share": "^6",
-    "@capawesome/capacitor-file-picker": "^6",
-    "@codetrix-studio/capacitor-google-auth": "3.4.0-rc.4"
+    "@capawesome/capacitor-file-picker": "^6"
   },
   "devDependencies": {
     "@capacitor/android": "^6",

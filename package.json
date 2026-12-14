@@ -8,7 +8,6 @@
     "apps/*"
   ],
   "scripts": {
-    "postinstall": "node scripts/patch-google-auth-plugin.mjs",
     "dev": "npm run dev -w @skinalyzer/web",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "build:web": "npm run build -w @skinalyzer/web",

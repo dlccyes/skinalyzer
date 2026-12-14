@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useSyncExternalStore } from "react";
 import { createHashRouter, RouterProvider } from "react-router-dom";
 import { SessionsListScreen } from "./screens/SessionsListScreen";
 import { SessionDetailScreen } from "./screens/SessionDetailScreen";
@@ -6,16 +6,46 @@ import { HeatmapScreen } from "./screens/HeatmapScreen";
 import { ManualSessionScreen } from "./screens/ManualSessionScreen";
 import { SettingsScreen } from "./screens/SettingsScreen";
 import { ErrorBoundary } from "./components/ErrorBoundary";
-import { initAutoBackup } from "./data/drive";
+import { UpdateModal } from "./components/UpdateModal";
 import { initGitHubAutoBackup } from "./data/github";
+import {
+  checkForAppUpdate,
+  dismissAppUpdate,
+  getUpdateModalInfo,
+  subscribeUpdateModal,
+} from "./data/updater";
+import { getPlatform } from "./platform";
 
 export function AppRoot() {
+  const updateInfo = useSyncExternalStore(
+    subscribeUpdateModal,
+    getUpdateModalInfo,
+    getUpdateModalInfo,
+  );
+
   useEffect(() => {
-    const stopDrive = initAutoBackup();
     const stopGitHub = initGitHubAutoBackup();
+    void getPlatform().updater?.notifyAppReady?.();
+
+    const timer = window.setTimeout(() => {
+      void checkForAppUpdate(false);
+    }, 1500);
+
+    const onVisibility = () => {
+      if (typeof document !== "undefined" && !document.hidden) {
+        void checkForAppUpdate(false);
+      }
+    };
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", onVisibility);
+    }
+
     return () => {
-      stopDrive();
       stopGitHub();
+      window.clearTimeout(timer);
+      if (typeof document !== "undefined") {
+        document.removeEventListener("visibilitychange", onVisibility);
+      }
     };
   }, []);
 
@@ -35,6 +65,7 @@ export function AppRoot() {
   return (
     <ErrorBoundary>
       <RouterProvider router={router} />
+      {updateInfo && <UpdateModal info={updateInfo} onClose={dismissAppUpdate} />}
     </ErrorBoundary>
   );
 }
