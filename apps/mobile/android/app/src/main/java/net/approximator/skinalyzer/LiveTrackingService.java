@@ -60,7 +60,9 @@ public class LiveTrackingService extends Service implements LocationListener, Se
     private static final int NOTIFICATION_ID = 4107;
     private static final String TRACK_FILE_NAME = "live-track-active.jsonl";
     private static final String META_FILE_NAME = "live-track-meta.json";
-    private static final float MAX_RECORD_ACCURACY_M = 50f;
+    private static final float MAX_GPS_ACCURACY_M = 65f;
+    private static final float MAX_FALLBACK_ACCURACY_M = 100f;
+    private static final long GPS_PRIORITY_WINDOW_MS = 5000L;
     private static final long WAKE_LOCK_TIMEOUT_MS = 16L * 60L * 60L * 1000L; // 16 hours
 
     public interface Listener {
@@ -91,6 +93,8 @@ public class LiveTrackingService extends Service implements LocationListener, Se
     private JSONObject lastFixJson = null;
     private float lastAccuracyM = -1f;
     private boolean providerEnabled = true;
+    private long lastGpsFixMs = 0L;
+    private long lastFallbackFixMs = 0L;
     private double maxSpeedMs = 0.0;
     private double lastRecordedAltM = 0.0;
     private boolean hasRecordedAlt = false;
@@ -360,6 +364,8 @@ public class LiveTrackingService extends Service implements LocationListener, Se
                 maxSpeedMs = 0.0;
                 hasRecordedAlt = false;
                 baroCalibrated = false;
+                lastGpsFixMs = 0L;
+                lastFallbackFixMs = 0L;
             }
             persistMeta();
         } else if (isPaused) {
@@ -460,17 +466,50 @@ public class LiveTrackingService extends Service implements LocationListener, Se
 
     private void startSensors() {
         if (locationManager != null && hasLocationPermission()) {
-            try {
-                providerEnabled = locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER);
-                locationManager.requestLocationUpdates(
-                        LocationManager.GPS_PROVIDER,
-                        1000L,
-                        0f,
-                        this,
-                        Looper.getMainLooper()
-                );
-            } catch (SecurityException | IllegalArgumentException ignored) {
+            List<String> providers = locationManager.getAllProviders();
+            boolean anyEnabled = false;
+
+            if (providers.contains(LocationManager.GPS_PROVIDER)) {
+                try {
+                    if (locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
+                        anyEnabled = true;
+                    }
+                    locationManager.requestLocationUpdates(
+                            LocationManager.GPS_PROVIDER,
+                            1000L,
+                            0f,
+                            this,
+                            Looper.getMainLooper()
+                    );
+                } catch (SecurityException | IllegalArgumentException ignored) {
+                }
             }
+
+            // Also subscribe to FUSED (Android 12+) or NETWORK as a fallback when GPS has no
+            // satellite lock (e.g. indoors or cold-start). Outdoor GPS fixes always take priority.
+            String fallbackProvider = null;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+                    && providers.contains(LocationManager.FUSED_PROVIDER)) {
+                fallbackProvider = LocationManager.FUSED_PROVIDER;
+            } else if (providers.contains(LocationManager.NETWORK_PROVIDER)) {
+                fallbackProvider = LocationManager.NETWORK_PROVIDER;
+            }
+            if (fallbackProvider != null) {
+                try {
+                    if (locationManager.isProviderEnabled(fallbackProvider)) {
+                        anyEnabled = true;
+                    }
+                    locationManager.requestLocationUpdates(
+                            fallbackProvider,
+                            1000L,
+                            0f,
+                            this,
+                            Looper.getMainLooper()
+                    );
+                } catch (SecurityException | IllegalArgumentException ignored) {
+                }
+            }
+            providerEnabled = anyEnabled;
         }
 
         if (sensorManager != null && pressureSensor != null) {
@@ -530,9 +569,24 @@ public class LiveTrackingService extends Service implements LocationListener, Se
         double lon = location.getLongitude();
         if (Double.isNaN(lat) || Double.isNaN(lon) || (lat == 0.0 && lon == 0.0)) return;
 
+        long now = System.currentTimeMillis();
+        boolean isGps = LocationManager.GPS_PROVIDER.equals(location.getProvider());
         float accuracy = location.hasAccuracy() ? location.getAccuracy() : 999f;
+
+        if (!isGps) {
+            // Defer to GPS whenever GPS has produced a fix recently.
+            if (now - lastGpsFixMs < GPS_PRIORITY_WINDOW_MS) {
+                return;
+            }
+            // Throttle fallback provider to ~1 Hz.
+            if (now - lastFallbackFixMs < 900L) {
+                return;
+            }
+        }
+
         lastAccuracyM = accuracy;
-        boolean hasLock = accuracy <= MAX_RECORD_ACCURACY_M;
+        float threshold = isGps ? MAX_GPS_ACCURACY_M : MAX_FALLBACK_ACCURACY_M;
+        boolean hasLock = accuracy <= threshold;
 
         Listener listener = activeListener;
         if (listener != null) {
@@ -544,7 +598,12 @@ public class LiveTrackingService extends Service implements LocationListener, Se
             return;
         }
 
-        long now = System.currentTimeMillis();
+        if (isGps) {
+            lastGpsFixMs = now;
+        } else {
+            lastFallbackFixMs = now;
+        }
+
         long fixTime = location.getTime();
         if (fixTime <= 0L || Math.abs(now - fixTime) > 120_000L) {
             fixTime = now;
@@ -787,7 +846,7 @@ public class LiveTrackingService extends Service implements LocationListener, Se
             providerEnabled = true;
             Listener listener = activeListener;
             if (listener != null) {
-                listener.onGpsStatus(lastAccuracyM, lastAccuracyM >= 0 && lastAccuracyM <= MAX_RECORD_ACCURACY_M, true);
+                listener.onGpsStatus(lastAccuracyM, lastAccuracyM >= 0 && lastAccuracyM <= MAX_GPS_ACCURACY_M, true);
             }
         }
     }

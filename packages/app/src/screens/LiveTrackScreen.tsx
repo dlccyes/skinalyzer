@@ -110,7 +110,7 @@ export function LiveTrackScreen() {
       if (st.providerEnabled != null) setProviderEnabled(st.providerEnabled);
       if (st.lastAccuracy != null) {
         setGpsAccuracy(st.lastAccuracy);
-        setHasGpsLock(st.lastAccuracy <= 50);
+        setHasGpsLock(st.lastAccuracy <= 100);
       }
       if (st.active || st.hasUnfinishedTrack) {
         if (st.activity) setActivity(st.activity);
@@ -166,7 +166,7 @@ export function LiveTrackScreen() {
         setBarometerActive(ev.barometerActive);
         if (ev.fix.accuracyH != null) {
           setGpsAccuracy(ev.fix.accuracyH);
-          setHasGpsLock(ev.fix.accuracyH <= 50);
+          setHasGpsLock(ev.fix.accuracyH <= 100);
         }
         const next = [...fixesRef.current, ev.fix];
         fixesRef.current = next;
@@ -425,7 +425,7 @@ export function LiveTrackScreen() {
           {status?.active && (
             <span className={`live-dot${status.paused ? " live-dot-paused" : ""}`} aria-hidden="true" />
           )}
-          <span>{detectedResort ? `Live · ${detectedResort}` : "Live Track"}</span>
+          <span>{detectedResort ? detectedResort : "Live"}</span>
         </span>
         <div className="header-actions">
           <UnitToggle value={units} onChange={handleUnitsChange} />
@@ -741,6 +741,11 @@ export function LiveTrackScreen() {
                 This will stop GPS tracking, generate a GPX 1.1 track ({fixes.length.toLocaleString()} points),
                 and automatically import it into your Skinalyzer logbook.
               </p>
+              {fixes.length < 2 && (
+                <div className="live-banner live-banner-warn" style={{ marginBottom: 12 }}>
+                  Need at least 2 GPS fixes to save a track (currently {fixes.length}). Wait a few seconds for a location lock or step near a window.
+                </div>
+              )}
               {liveSession && (
                 <div className="live-finish-summary">
                   <span><b>{liveSession.stats.runCount}</b> runs</span>
