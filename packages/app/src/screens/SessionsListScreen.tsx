@@ -7,6 +7,7 @@ import { recalcAll } from "../data/recalc";
 import { applyFilters } from "../data/filter";
 import { groupBreakdown } from "../data/breakdown";
 import { importRawTrackFiles } from "../data/importSession";
+import { clearDemoSessions, ensureDemoSeeded, loadDemoSession } from "../data/demo";
 import { getGitHubSyncState, pullFromGitHub } from "../data/github";
 import { checkForAppUpdate } from "../data/updater";
 import { getPlatform } from "../platform";
@@ -60,6 +61,7 @@ export function SessionsListScreen() {
   useEffect(() => {
     let cancelled = false;
     (async () => {
+      await ensureDemoSeeded();
       const [doc, cfg] = await Promise.all([loadDb(), getSettings()]);
       if (!cancelled) {
         setSessions([...doc.sessions]);
@@ -129,18 +131,20 @@ export function SessionsListScreen() {
   };
 
   const handleTrySample = async () => {
-    const loader = getPlatform().loadSampleTrack;
-    if (!loader) return;
+    if (!getPlatform().loadSampleTrack) return;
     setSampleLoading(true);
     try {
-      const file = await loader();
-      const res = await importRawTrackFiles([file]);
+      const id = await loadDemoSession();
       await reload();
-      const ok = res.find((r) => !r.error && !r.duplicate);
-      if (ok) navigate(`/session/${ok.id}`);
+      if (id) navigate(`/session/${id}`);
     } finally {
       setSampleLoading(false);
     }
+  };
+
+  const handleClearDemo = async () => {
+    await clearDemoSessions();
+    await reload();
   };
 
   const seasons = useMemo(
@@ -390,6 +394,21 @@ export function SessionsListScreen() {
             />
           </div>
         </details>
+
+        {sessions.length > 0 && sessions.every((s) => s.isDemo) && (
+          <div className="demo-banner" role="status">
+            <span>
+              Showing a demo ski day (Northstar). Import your own GPX or connect GitHub in{" "}
+              <button type="button" className="demo-banner-link" onClick={() => navigate("/settings")}>
+                Settings
+              </button>{" "}
+              to replace it.
+            </span>
+            <button type="button" className="btn btn-sm btn-ghost" onClick={handleClearDemo}>
+              Clear demo
+            </button>
+          </div>
+        )}
 
         <SessionsTable
           sessions={filtered}

@@ -1,5 +1,6 @@
 import { getPlatform } from "../platform";
 import { loadDb, onDbDirty, saveDb, saveSettings } from "./db";
+import { stripDemoSessionsFromDoc } from "./demo";
 import { readTrack, saveTrack } from "./trackStore";
 import { ANALYSIS_VERSION, type DbDocument, type Settings, type SkiSessionRecord } from "./model";
 
@@ -224,7 +225,7 @@ async function runPool<T, R>(
 
 export function hasPendingGitHubBackup(doc: DbDocument): boolean {
   if (!doc.settings.github?.connected) return false;
-  if (doc.sessions.length === 0) return false;
+  if (!doc.sessions.some((s) => !s.isDemo)) return false;
   const baseline = Math.max(
     doc.settings.github.lastBackupAt ?? 0,
     doc.settings.github.connectedAt ?? 0,
@@ -305,13 +306,15 @@ async function performGitHubBackup(onProgress?: (p: GitHubProgress) => void): Pr
   const {
     github: _g,
     lastModifiedAt: _lm,
+    demoSeeded: _ds,
     ...cleanSettings
   } = doc.settings;
 
+  const realSessions = doc.sessions.filter((s) => !s.isDemo);
   const localTracks: Array<{ id: string; ext: string; path: string; trackRef: string }> = [];
   const trackIndex: Record<string, { ext: string; path: string }> = {};
 
-  for (const rec of doc.sessions) {
+  for (const rec of realSessions) {
     if (!rec.manual && rec.trackRef) {
       const ext = (rec.trackRef.split(".").pop() ?? "gpx").toLowerCase();
       const path = `tracks/${rec.id}.${ext}`;
@@ -326,7 +329,7 @@ async function performGitHubBackup(onProgress?: (p: GitHubProgress) => void): Pr
     exportedAt: Date.now(),
     app: { name: "Skinalyzer", analysisVersion: ANALYSIS_VERSION },
     settings: cleanSettings,
-    sessions: doc.sessions,
+    sessions: realSessions,
     tracks: trackIndex,
   };
   const indexJson = JSON.stringify(indexPayload, null, 2);
@@ -427,7 +430,7 @@ async function performGitHubBackup(onProgress?: (p: GitHubProgress) => void): Pr
       },
     );
 
-    const parts: string[] = [`${doc.sessions.length} ski days`];
+    const parts: string[] = [`${realSessions.length} ski days`];
     if (uploadedTrackEntries.length > 0) parts.push(`+${uploadedTrackEntries.length} tracks`);
     if (tracksToDelete.length > 0) parts.push(`-${tracksToDelete.length} tracks`);
 
@@ -719,8 +722,12 @@ export async function restoreFromGitHub(
   const prevLastModifiedAt = doc.settings.lastModifiedAt;
 
   if (mode === "replace") {
+    await stripDemoSessionsFromDoc(doc);
     doc.sessions = [];
+  } else {
+    await stripDemoSessionsFromDoc(doc);
   }
+  doc.settings.demoSeeded = true;
 
   const existingIds = new Set(doc.sessions.map((s) => s.id));
   const toImport: SkiSessionRecord[] = [];
@@ -768,6 +775,7 @@ export async function restoreFromGitHub(
       ...index.settings,
       github: prevGithub,
       lastModifiedAt: prevLastModifiedAt,
+      demoSeeded: true,
     };
   }
 
@@ -865,6 +873,9 @@ export async function pullFromGitHub(): Promise<{ changed: boolean; message: str
       throw new Error("Repository index.json is not a Skinalyzer backup");
     }
 
+    await stripDemoSessionsFromDoc(doc);
+    doc.settings.demoSeeded = true;
+
     const localById = new Map(doc.sessions.map((s) => [s.id, s]));
     const cleanFastForward = Boolean(cfg.lastSyncedSha) && !localPending;
     const remoteNewer = (index.exportedAt ?? 0) > (doc.settings.lastModifiedAt ?? 0);
@@ -941,6 +952,7 @@ export async function pullFromGitHub(): Promise<{ changed: boolean; message: str
         ...index.settings,
         github: prevGithub,
         lastModifiedAt: Math.max(prevLastModifiedAt ?? 0, index.exportedAt ?? 0),
+        demoSeeded: true,
       };
     }
 

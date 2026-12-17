@@ -95,6 +95,8 @@ export interface Settings {
   mapBase: "topo" | "street" | "satellite";
   showPistes: boolean;
   lastModifiedAt?: number;
+  /** True once the bundled demo ski day has been seeded (or user cleared/imported data). */
+  demoSeeded?: boolean;
   github?: GitHubSettings;
 }
 

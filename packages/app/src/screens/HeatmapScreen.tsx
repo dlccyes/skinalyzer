@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { formatDate, makeFormatter, parseGPX } from "@skinalyzer/core";
 import { MultiDayHeatmap, type HeatmapTrackInput } from "@skinalyzer/ui";
 import { getSettings, loadDb } from "../data/db";
+import { ensureDemoSeeded } from "../data/demo";
 import { readTrack } from "../data/trackStore";
 import { analyzeWithSettings } from "../data/analyze";
 import { applyFilters } from "../data/filter";
@@ -21,6 +22,7 @@ export function HeatmapScreen() {
   useEffect(() => {
     let cancelled = false;
     (async () => {
+      await ensureDemoSeeded();
       const [doc, cfg] = await Promise.all([loadDb(), getSettings()]);
       if (cancelled) return;
       setSettings(cfg);

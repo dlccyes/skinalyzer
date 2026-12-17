@@ -10,6 +10,7 @@ import {
 import { deleteTrack, saveTrack } from "./trackStore";
 import { getPlatform, type PickedTrackFile } from "../platform";
 import { analyzeWithSettings } from "./analyze";
+import { clearDemoSessions } from "./demo";
 import { generateId } from "./id";
 import type { SkiSessionRecord } from "./model";
 
@@ -45,6 +46,9 @@ export async function importRawTrackFiles(
   files: PickedTrackFile[],
   onProgress?: (done: number, total: number) => void,
 ): Promise<ImportResult[]> {
+  if (files.length > 0) {
+    await clearDemoSessions();
+  }
   const settings = await getSettings();
   const results: ImportResult[] = [];
   let done = 0;

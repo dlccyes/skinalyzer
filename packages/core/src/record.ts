@@ -11,6 +11,8 @@ export interface SkiSessionRecord {
   analysisVersion: number;
   /** True for records logged manually without a GPX file. */
   manual?: boolean;
+  /** True for the bundled default demo ski day (excluded from backups, replaced by real data). */
+  isDemo?: boolean;
 
   startTime: number;
   tzOffsetMinutes?: number;

@@ -98,8 +98,18 @@ export function findSessionByStartTime(startTime: number): SkiSessionRecord | un
 
 export async function addSession(rec: SkiSessionRecord): Promise<void> {
   const doc = await loadDb();
+  if (!rec.isDemo) {
+    const demos = doc.sessions.filter((s) => s.isDemo);
+    for (const demo of demos) {
+      if (!demo.manual && demo.trackRef) {
+        await getPlatform().tracks.deleteTrack(demo.trackRef).catch(() => undefined);
+      }
+    }
+    doc.sessions = doc.sessions.filter((s) => !s.isDemo);
+    doc.settings.demoSeeded = true;
+  }
   doc.sessions.push(rec);
-  await saveDb(doc, { markDirty: true });
+  await saveDb(doc, { markDirty: !rec.isDemo });
 }
 
 export async function updateSession(id: string, patch: Partial<SkiSessionRecord>): Promise<void> {
@@ -111,8 +121,9 @@ export async function updateSession(id: string, patch: Partial<SkiSessionRecord>
 
 export async function deleteSession(id: string): Promise<void> {
   const doc = await loadDb();
+  const target = doc.sessions.find((s) => s.id === id);
   doc.sessions = doc.sessions.filter((s) => s.id !== id);
-  await saveDb(doc, { markDirty: true });
+  await saveDb(doc, { markDirty: !target?.isDemo });
 }
 
 export async function getSettings(): Promise<Settings> {
@@ -169,7 +180,7 @@ export async function clearAllData(): Promise<void> {
   cache = {
     schemaVersion: DB_SCHEMA_VERSION,
     sessions: [],
-    settings: { ...DEFAULT_SETTINGS, github: prev.github },
+    settings: { ...DEFAULT_SETTINGS, github: prev.github, demoSeeded: true },
   };
   await getPlatform().storage.writeRaw(JSON.stringify(cache));
   emitChanged();

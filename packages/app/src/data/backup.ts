@@ -1,4 +1,5 @@
 import { loadDb, saveDb } from "./db";
+import { stripDemoSessionsFromDoc } from "./demo";
 import { readTrack, saveTrack } from "./trackStore";
 import { getPlatform } from "../platform";
 import { ANALYSIS_VERSION, type Settings, type SkiSessionRecord } from "./model";
@@ -16,16 +17,17 @@ export async function createBackupJson(
   onProgress?: (done: number, total: number) => void,
 ): Promise<string> {
   const doc = await loadDb();
+  const realSessions = doc.sessions.filter((s) => !s.isDemo);
   const sessions: Array<SkiSessionRecord & { track: { ext: string; text: string } }> = [];
-  for (let i = 0; i < doc.sessions.length; i++) {
-    const rec = doc.sessions[i];
+  for (let i = 0; i < realSessions.length; i++) {
+    const rec = realSessions[i];
     const ext = rec.trackRef.split(".").pop() ?? "gpx";
     let text = "";
     if (!rec.manual && rec.trackRef) {
       try { text = await readTrack(rec.trackRef); } catch { /* skip */ }
     }
     sessions.push({ ...rec, track: { ext, text } });
-    onProgress?.(i + 1, doc.sessions.length);
+    onProgress?.(i + 1, realSessions.length);
   }
 
   const bundle: BackupBundle = {
@@ -63,7 +65,10 @@ export async function importBackup(
 
   if (mode === "replace") {
     doc.sessions = [];
+  } else if (bundle.sessions.length > 0) {
+    await stripDemoSessionsFromDoc(doc);
   }
+  doc.settings.demoSeeded = true;
 
   const existingIds = new Set(doc.sessions.map((s) => s.id));
   let imported = 0;

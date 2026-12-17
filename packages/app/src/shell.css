@@ -837,3 +837,30 @@ html, body, #root {
   background: linear-gradient(90deg, var(--clr-accent), #60a5fa);
   transition: width 160ms ease;
 }
+
+.demo-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 12px 12px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  background: rgba(56, 189, 248, 0.1);
+  color: var(--clr-text);
+  font-size: 13px;
+  line-height: 1.4;
+  flex-wrap: wrap;
+}
+
+.demo-banner-link {
+  border: none;
+  background: none;
+  padding: 0;
+  color: var(--clr-accent);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}
