@@ -392,7 +392,7 @@ export function LiveTrackScreen() {
     const ph = liveSession.fixPhase[liveSession.fixPhase.length - 1];
     if (ph === "run") return "Skiing";
     if (ph === "lift") return "On Lift";
-    return "Stopped";
+    return "Recording";
   })();
 
   const currentPhaseColor = (() => {
