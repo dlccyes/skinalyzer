@@ -12,10 +12,12 @@ import {
   webPickTrackFiles,
   webSaveBackupFile,
 } from "./platform/files";
+import { createWebLiveTracker } from "./platform/tracker";
 
 initPlatform({
   storage: webStorage,
   tracks: webTracks,
+  tracker: createWebLiveTracker(),
   pickTrackFiles: webPickTrackFiles,
   saveBackupFile: webSaveBackupFile,
   pickBackupFile: webPickBackupFile,

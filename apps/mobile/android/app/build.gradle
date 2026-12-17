@@ -12,7 +12,7 @@ android {
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode = (System.getenv("BUILD_NUMBER") ?: "1").toInteger()
         versionName "1.0"
-        buildConfigField "int", "NATIVE_VERSION", "1"
+        buildConfigField "int", "NATIVE_VERSION", "2"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.

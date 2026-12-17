@@ -66,11 +66,30 @@ function makeSyntheticSkiDay(): string {
   assert.ok(session.stats.maxSpeed > 8);
   assert.ok(session.stops.length >= 1);
 
-  // Round-trip GPX serialization
+  // Round-trip GPX serialization (also exercises live-tracking GPX export/import path)
   const roundTripped = parseGPXTracks(serializeTrackGPX(parsed), "roundtrip.gpx");
   assert.equal(roundTripped.length, 1);
   assert.equal(roundTripped[0].fixes.length, parsed.fixes.length);
-  console.log("Synthetic ski day test: PASS");
+
+  // Live-recorded fixes (with device Doppler speed & course) round-trip cleanly into GPX + RunPhase
+  const liveFixes = parsed.fixes.map((f, idx) => ({
+    ...f,
+    speed: session.derived.speed[idx],
+    course: session.derived.bearing[idx],
+    accuracyH: 4.2,
+  }));
+  const liveGpx = serializeTrackGPX({
+    meta: { ...parsed.meta, creator: "Skinalyzer" },
+    fixes: liveFixes,
+  });
+  const liveParsed = parseGPX(liveGpx, "2026-11-29 - Palisades Tahoe.gpx");
+  assert.equal(liveParsed.meta.creator, "Skinalyzer");
+  assert.equal(liveParsed.fixes.length, liveFixes.length);
+  assert.ok(liveParsed.fixes[10].speed != null && Number.isFinite(liveParsed.fixes[10].speed));
+  const liveAnalysed = analyzeTrack(liveParsed);
+  assert.equal(liveAnalysed.runs.length, 2);
+  assert.ok(liveAnalysed.runs[0].endIdx > liveAnalysed.runs[0].startIdx);
+  console.log("Synthetic ski day & live GPX round-trip test: PASS");
 }
 
 // 2. Sample GPX test if bundled sample exists

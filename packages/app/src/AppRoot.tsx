@@ -3,6 +3,7 @@ import { createHashRouter, RouterProvider } from "react-router-dom";
 import { SessionsListScreen } from "./screens/SessionsListScreen";
 import { SessionDetailScreen } from "./screens/SessionDetailScreen";
 import { HeatmapScreen } from "./screens/HeatmapScreen";
+import { LiveTrackScreen } from "./screens/LiveTrackScreen";
 import { ManualSessionScreen } from "./screens/ManualSessionScreen";
 import { SettingsScreen } from "./screens/SettingsScreen";
 import { ErrorBoundary } from "./components/ErrorBoundary";
@@ -53,6 +54,7 @@ export function AppRoot() {
     () =>
       createHashRouter([
         { path: "/", element: <SessionsListScreen /> },
+        { path: "/live", element: <LiveTrackScreen /> },
         { path: "/heatmap", element: <HeatmapScreen /> },
         { path: "/session/new", element: <ManualSessionScreen /> },
         { path: "/session/:id", element: <SessionDetailScreen /> },

@@ -13,6 +13,12 @@ export type {
   UpdateCheckResult,
   UpdateProgress,
   UpdaterAdapter,
+  LiveTrackerAdapter,
+  LiveTrackerStatus,
+  LiveTrackerPermissions,
+  LiveTrackerStartOptions,
+  LiveTrackerFixEvent,
+  LiveTrackerGpsStatusEvent,
   PickedTrackFile,
 } from "./platform";
 export { createBackupJson, importBackup } from "./data/backup";

@@ -4,6 +4,8 @@ export { SummaryPanel } from "./components/SummaryPanel";
 export { SkiMap } from "./components/SkiMap";
 export type { MapBase, MapColorMode } from "./components/SkiMap";
 export { ElevationProfile } from "./components/ElevationProfile";
+export { RunDetailPanel } from "./components/RunDetailPanel";
+export type { RunDetailPanelProps } from "./components/RunDetailPanel";
 export { RunsTable } from "./components/RunsTable";
 export { LiftsTable } from "./components/LiftsTable";
 export { StopsTable } from "./components/StopsTable";

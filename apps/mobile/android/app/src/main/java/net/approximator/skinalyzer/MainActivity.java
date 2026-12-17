@@ -12,6 +12,7 @@ public class MainActivity extends BridgeActivity {
     public void onCreate(Bundle savedInstanceState) {
         sanitizeOtaBeforeBridgeInit();
         registerPlugin(AppUpdaterPlugin.class);
+        registerPlugin(LiveTrackerPlugin.class);
         super.onCreate(savedInstanceState);
     }
 

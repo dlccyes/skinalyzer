@@ -37,7 +37,7 @@ export function RunsTable({ runs, fmt, tz, selected, onSelect, onHover }: Props)
       <div className="panel-title">
         <span>Ski Runs</span>
         <span className="count">{runs.length}</span>
-        <span className="panel-hint">Click a run to zoom on map &amp; profile</span>
+        <span className="panel-hint">Click a run for elevation &amp; speed graphs</span>
       </div>
       {runs.length === 0 ? (
         <div className="empty">No ski runs detected with current thresholds.</div>

@@ -1,3 +1,5 @@
+import type { ActivityType, Fix, UnitSystem } from "@skinalyzer/core";
+
 export interface StorageAdapter {
   readRaw(): Promise<string | null>;
   writeRaw(json: string): Promise<void>;
@@ -44,11 +46,73 @@ export interface UpdaterAdapter {
   notifyAppReady?(): Promise<void>;
 }
 
+export interface LiveTrackerStatus {
+  active: boolean;
+  paused: boolean;
+  startedAt: number;
+  pausedDurationMs: number;
+  activity: ActivityType;
+  gear: string;
+  units: UnitSystem;
+  fixCount: number;
+  barometerActive: boolean;
+  providerEnabled?: boolean;
+  hasUnfinishedTrack: boolean;
+  lastAccuracy?: number;
+  lastFix?: Fix;
+}
+
+export interface LiveTrackerPermissions {
+  location: string;
+  notifications: string;
+}
+
+export interface LiveTrackerStartOptions {
+  activity: ActivityType;
+  gear?: string;
+  units: UnitSystem;
+}
+
+export interface LiveTrackerFixEvent {
+  fix: Fix;
+  fixCount: number;
+  barometerActive: boolean;
+}
+
+export interface LiveTrackerGpsStatusEvent {
+  accuracyH: number;
+  hasLock: boolean;
+  providerEnabled: boolean;
+}
+
+export interface LiveTrackerAdapter {
+  /** True when backed by a native foreground service that survives screen-off. */
+  isBackgroundCapable: boolean;
+  checkPermissions(): Promise<LiveTrackerPermissions>;
+  requestPermissions(): Promise<LiveTrackerPermissions>;
+  getBatteryOptimizationStatus?(): Promise<{ ignoring: boolean }>;
+  requestIgnoreBatteryOptimizations?(): Promise<void>;
+  start(opts: LiveTrackerStartOptions): Promise<LiveTrackerStatus>;
+  pause(): Promise<LiveTrackerStatus>;
+  resume(): Promise<LiveTrackerStatus>;
+  stop(): Promise<LiveTrackerStatus>;
+  getStatus(): Promise<LiveTrackerStatus>;
+  getFixes(sinceIndex?: number): Promise<{ fixes: Fix[]; totalCount: number }>;
+  updateNotification?(opts: { title: string; text: string }): Promise<void>;
+  clearSession(): Promise<void>;
+  subscribe(handlers: {
+    onFix?: (ev: LiveTrackerFixEvent) => void;
+    onGpsStatus?: (ev: LiveTrackerGpsStatusEvent) => void;
+    onStateChange?: (status: LiveTrackerStatus) => void;
+  }): () => void;
+}
+
 export interface Platform {
   storage: StorageAdapter;
   tracks: TrackAdapter;
   secrets?: SecretAdapter;
   updater?: UpdaterAdapter;
+  tracker?: LiveTrackerAdapter;
   pickTrackFiles(): Promise<PickedTrackFile[]>;
   saveBackupFile(name: string, json: string): Promise<void>;
   pickBackupFile(): Promise<string | null>;

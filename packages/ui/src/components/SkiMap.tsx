@@ -30,6 +30,12 @@ interface Props {
   onMapBaseChange?: (base: MapBase) => void;
   showPistes?: boolean;
   onShowPistesChange?: (show: boolean) => void;
+  /** Current live GPS coordinates (renders a pulsing live marker instead of Finish). */
+  livePosition?: { lat: number; lon: number } | null;
+  /** Whether to re-fit bounds whenever session changes (default true; disable during live updates). */
+  autoFit?: boolean;
+  /** When true and livePosition is set, gently pans the map to keep livePosition centered. */
+  followLive?: boolean;
 }
 
 export function SkiMap({
@@ -42,6 +48,9 @@ export function SkiMap({
   onMapBaseChange,
   showPistes = true,
   onShowPistesChange,
+  livePosition = null,
+  autoFit = true,
+  followLive = false,
 }: Props) {
   const [colorMode, setColorMode] = useState<MapColorMode>("speed");
   const [heatDownhillOnly, setHeatDownhillOnly] = useState(true);
@@ -184,13 +193,30 @@ export function SkiMap({
         >
           <Tooltip>Start</Tooltip>
         </CircleMarker>
-        <CircleMarker
-          center={[endFix.lat, endFix.lon]}
-          radius={6}
-          pathOptions={{ color: "#7f1d1d", fillColor: "#ef4444", fillOpacity: 1, weight: 2 }}
-        >
-          <Tooltip>Finish</Tooltip>
-        </CircleMarker>
+        {livePosition ? (
+          <>
+            <CircleMarker
+              center={[livePosition.lat, livePosition.lon]}
+              radius={13}
+              pathOptions={{ color: "#38bdf8", fillColor: "#38bdf8", fillOpacity: 0.25, weight: 1.5 }}
+            />
+            <CircleMarker
+              center={[livePosition.lat, livePosition.lon]}
+              radius={6}
+              pathOptions={{ color: "#ffffff", fillColor: "#38bdf8", fillOpacity: 1, weight: 2.5 }}
+            >
+              <Tooltip>Current location</Tooltip>
+            </CircleMarker>
+          </>
+        ) : (
+          <CircleMarker
+            center={[endFix.lat, endFix.lon]}
+            radius={6}
+            pathOptions={{ color: "#7f1d1d", fillColor: "#ef4444", fillOpacity: 1, weight: 2 }}
+          >
+            <Tooltip>Finish</Tooltip>
+          </CircleMarker>
+        )}
 
         {hover && (
           <CircleMarker
@@ -200,7 +226,8 @@ export function SkiMap({
           />
         )}
 
-        <FitBounds bounds={bounds} />
+        {autoFit && <FitBounds bounds={bounds} />}
+        {followLive && livePosition && <FollowLivePoint point={livePosition} />}
         <FlyToSelection positions={zoomPositions} />
       </MapContainer>
 
@@ -352,6 +379,15 @@ function FitBounds({ bounds }: { bounds: L.LatLngBounds }) {
   useEffect(() => {
     map.fitBounds(bounds, { padding: [28, 28] });
   }, [map, bounds]);
+  return null;
+}
+
+function FollowLivePoint({ point }: { point: { lat: number; lon: number } }) {
+  const map = useMap();
+  useEffect(() => {
+    const z = Math.max(map.getZoom(), 15);
+    map.setView([point.lat, point.lon], z, { animate: true });
+  }, [map, point.lat, point.lon]);
   return null;
 }
 

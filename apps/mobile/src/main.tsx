@@ -18,6 +18,7 @@ import {
 import { mobileStorage } from "./platform/storage";
 import { mobileTracks } from "./platform/tracks";
 import { mobilePickBackupFile, mobilePickTrackFiles, mobileSaveBackupFile } from "./platform/files";
+import { createMobileLiveTracker } from "./platform/tracker";
 
 interface AppUpdaterNativePlugin {
   getInstalledInfo(): Promise<{ build: number; nativeVersion: number; isOta: boolean }>;
@@ -76,6 +77,7 @@ initPlatform({
   saveBackupFile: mobileSaveBackupFile,
   pickBackupFile: mobilePickBackupFile,
   openExternal: (url) => Browser.open({ url }),
+  tracker: createMobileLiveTracker(),
   apkUrl: import.meta.env.VITE_APK_URL as string | undefined,
   isNative,
 });

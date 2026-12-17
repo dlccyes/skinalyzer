@@ -4,6 +4,7 @@ import { makeFormatter } from "@skinalyzer/core";
 import { SummaryPanel } from "./components/SummaryPanel";
 import { SkiMap, type MapBase } from "./components/SkiMap";
 import { ElevationProfile } from "./components/ElevationProfile";
+import { RunDetailPanel } from "./components/RunDetailPanel";
 import { RunsTable } from "./components/RunsTable";
 import { LiftsTable } from "./components/LiftsTable";
 import { StopsTable } from "./components/StopsTable";
@@ -84,6 +85,17 @@ export function AnalysisView({
           onShowPistesChange={onShowPistesChange}
         />
       </div>
+
+      {selected?.kind === "run" && (
+        <RunDetailPanel
+          session={session}
+          run={selected}
+          fmt={fmt}
+          hoverIdx={hoverIdx}
+          onHoverIdx={setHoverIdx}
+          onSelectRun={setSelected}
+        />
+      )}
 
       <ElevationProfile
         session={session}

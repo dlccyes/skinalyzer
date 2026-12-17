@@ -10,7 +10,7 @@ import { importRawTrackFiles } from "../data/importSession";
 import { clearDemoSessions, ensureDemoSeeded, loadDemoSession } from "../data/demo";
 import { getGitHubSyncState, pullFromGitHub } from "../data/github";
 import { checkForAppUpdate } from "../data/updater";
-import { getPlatform } from "../platform";
+import { getPlatform, type LiveTrackerStatus } from "../platform";
 import { SessionsTable } from "../components/SessionsTable";
 import { ColumnConfigSheet } from "../components/ColumnConfigSheet";
 import { FilterBar } from "../components/FilterBar";
@@ -36,6 +36,7 @@ export function SessionsListScreen() {
   const [dragActive, setDragActive] = useState(false);
   const [dropBusy, setDropBusy] = useState(false);
   const [sampleLoading, setSampleLoading] = useState(false);
+  const [liveStatus, setLiveStatus] = useState<LiveTrackerStatus | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
 
@@ -80,6 +81,36 @@ export function SessionsListScreen() {
     return () => {
       cancelled = true;
       unsubDb();
+    };
+  }, []);
+
+  useEffect(() => {
+    const tracker = getPlatform().tracker;
+    if (!tracker) return;
+    let cancelled = false;
+    const refreshStatus = () => {
+      void tracker.getStatus().then((st) => {
+        if (!cancelled) setLiveStatus(st);
+      }).catch(() => undefined);
+    };
+    refreshStatus();
+    const unsub = tracker.subscribe({
+      onStateChange: (st) => {
+        if (!cancelled) setLiveStatus(st);
+      },
+    });
+    const onVis = () => {
+      if (typeof document !== "undefined" && !document.hidden) refreshStatus();
+    };
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", onVis);
+    }
+    return () => {
+      cancelled = true;
+      unsub();
+      if (typeof document !== "undefined") {
+        document.removeEventListener("visibilitychange", onVis);
+      }
     };
   }, []);
 
@@ -261,6 +292,17 @@ export function SessionsListScreen() {
             Columns
           </button>
           <DriveSyncPill />
+          {getPlatform().tracker && (
+            <button
+              type="button"
+              className={`btn btn-sm ${liveStatus?.active ? "btn-live-active" : "btn-ghost"}`}
+              onClick={() => navigate("/live")}
+              title="Live GPS tracking"
+            >
+              <span className={`live-dot${liveStatus?.active ? (liveStatus.paused ? " live-dot-paused" : "") : " live-dot-idle"}`} aria-hidden="true" />
+              {liveStatus?.active ? "Live" : "Record"}
+            </button>
+          )}
           <ImportButton onImported={reload} />
           <button
             type="button"
@@ -310,6 +352,24 @@ export function SessionsListScreen() {
       )}
       {dropBusy && (
         <div className="drop-banner">Importing dropped GPX files…</div>
+      )}
+
+      {(liveStatus?.active || liveStatus?.hasUnfinishedTrack) && (
+        <button
+          type="button"
+          className="live-active-bar"
+          onClick={() => navigate("/live")}
+        >
+          <span className={`live-dot${liveStatus.paused ? " live-dot-paused" : ""}`} aria-hidden="true" />
+          <span>
+            {liveStatus.active
+              ? liveStatus.paused
+                ? `Live recording paused (${liveStatus.fixCount.toLocaleString()} pts)`
+                : `Live recording in progress (${liveStatus.fixCount.toLocaleString()} pts)`
+              : `Unfinished recording saved (${liveStatus.fixCount.toLocaleString()} pts)`}
+          </span>
+          <span className="live-active-bar-cta">Open →</span>
+        </button>
       )}
 
       {showFilters && (
@@ -445,6 +505,11 @@ export function SessionsListScreen() {
               <button type="button" className="btn btn-sm btn-ghost" onClick={() => setShowOverflowMenu(false)}>✕</button>
             </div>
             <div className="overflow-menu-items">
+              {getPlatform().tracker && (
+                <button type="button" className="overflow-menu-item" onClick={() => { navigate("/live"); setShowOverflowMenu(false); }}>
+                  {liveStatus?.active ? "🔴 Return to Live Track" : "🔴 Live GPS Tracking"}
+                </button>
+              )}
               <button type="button" className="overflow-menu-item" onClick={() => { navigate("/heatmap"); setShowOverflowMenu(false); }}>
                 🗺️ Multi-day Heatmap
               </button>
