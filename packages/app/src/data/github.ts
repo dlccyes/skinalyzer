@@ -307,6 +307,7 @@ async function performGitHubBackup(onProgress?: (p: GitHubProgress) => void): Pr
     github: _g,
     lastModifiedAt: _lm,
     demoSeeded: _ds,
+    demoVersion: _dv,
     ...cleanSettings
   } = doc.settings;
 

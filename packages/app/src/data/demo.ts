@@ -7,6 +7,7 @@ import { getPlatform } from "../platform";
 import type { DbDocument } from "./model";
 
 let seedingPromise: Promise<boolean> | null = null;
+const DEMO_VERSION = 2;
 
 /** Remove any demo sessions (and their track blobs) from an in-memory DbDocument. */
 export async function stripDemoSessionsFromDoc(doc: DbDocument): Promise<boolean> {
@@ -46,6 +47,7 @@ async function importDemoIntoDb(): Promise<string | null> {
   const storedText = parsedTracks.length > 1 ? serializeTrackGPX(parsed) : file.text;
   const trackRef = await saveTrack(id, "gpx", storedText);
   const rec = buildSessionRecord(parsed, session, { id, trackRef });
+  if (!rec.resort) rec.resort = "Les 3 Vallees";
   rec.isDemo = true;
 
   await stripDemoSessionsFromDoc(doc);
@@ -54,6 +56,7 @@ async function importDemoIntoDb(): Promise<string | null> {
     doc.settings.resorts = [...doc.settings.resorts, rec.resort].sort();
   }
   doc.settings.demoSeeded = true;
+  doc.settings.demoVersion = DEMO_VERSION;
   await saveDb(doc, { markDirty: false });
   return id;
 }
@@ -67,9 +70,13 @@ export function ensureDemoSeeded(): Promise<boolean> {
   seedingPromise = (async () => {
     try {
       const doc = await loadDb();
-      if (doc.sessions.length > 0 || doc.settings.github?.connected || doc.settings.demoSeeded) {
-        return false;
-      }
+      if (doc.settings.github?.connected) return false;
+      const onlyStaleDemo =
+        doc.sessions.length > 0 &&
+        doc.sessions.every((s) => s.isDemo) &&
+        doc.settings.demoVersion !== DEMO_VERSION;
+      const needsFreshSeed = doc.sessions.length === 0 && !doc.settings.demoSeeded;
+      if (!onlyStaleDemo && !needsFreshSeed) return false;
       if (!getPlatform().loadSampleTrack) return false;
       const id = await importDemoIntoDb();
       return id !== null;

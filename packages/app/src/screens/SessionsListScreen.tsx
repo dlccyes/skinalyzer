@@ -398,7 +398,7 @@ export function SessionsListScreen() {
         {sessions.length > 0 && sessions.every((s) => s.isDemo) && (
           <div className="demo-banner" role="status">
             <span>
-              Showing a demo ski day (Northstar). Import your own GPX or connect GitHub in{" "}
+              Showing a demo ski day (Les 3 Vallees). Import your own GPX or connect GitHub in{" "}
               <button type="button" className="demo-banner-link" onClick={() => navigate("/settings")}>
                 Settings
               </button>{" "}

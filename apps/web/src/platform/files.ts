@@ -64,5 +64,5 @@ export async function webLoadSampleTrack(): Promise<PickedTrackFile> {
   const res = await fetch("./sample-day.gpx");
   if (!res.ok) throw new Error("Failed to fetch sample ski track");
   const text = await res.text();
-  return { name: "Jan 17, 2026 - Northstar California Resort.gpx", text };
+  return { name: "Day_36_2025-2026.gpx", text };
 }
