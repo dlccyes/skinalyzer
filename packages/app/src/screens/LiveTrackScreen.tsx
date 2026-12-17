@@ -48,7 +48,7 @@ export function LiveTrackScreen() {
 
   const [liveSession, setLiveSession] = useState<SkiSession | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
-  const [activeTab, setActiveTab] = useState<LiveTab>("map");
+  const [activeTab, setActiveTab] = useState<LiveTab | null>("map");
   const [followLive, setFollowLive] = useState(true);
   const [selectedPhase, setSelectedPhase] = useState<Phase | null>(null);
   const [hoveredPhase, setHoveredPhase] = useState<Phase | null>(null);
@@ -630,28 +630,28 @@ export function LiveTrackScreen() {
           ) : null}
         </div>
 
-        {/* Live Map / Elevation Profile / Runs tabs */}
+        {/* Live Map / Elevation Profile / Runs tabs (collapsible) */}
         {liveSession && (
           <div className="live-views">
             <div className="live-tab-bar">
               <button
                 type="button"
                 className={`metric-pill${activeTab === "map" ? " active" : ""}`}
-                onClick={() => setActiveTab("map")}
+                onClick={() => setActiveTab((t) => (t === "map" ? null : "map"))}
               >
                 Map
               </button>
               <button
                 type="button"
                 className={`metric-pill${activeTab === "profile" ? " active" : ""}`}
-                onClick={() => setActiveTab("profile")}
+                onClick={() => setActiveTab((t) => (t === "profile" ? null : "profile"))}
               >
                 Elevation
               </button>
               <button
                 type="button"
                 className={`metric-pill${activeTab === "runs" ? " active" : ""}`}
-                onClick={() => setActiveTab("runs")}
+                onClick={() => setActiveTab((t) => (t === "runs" ? null : "runs"))}
               >
                 Runs ({liveSession.runs.length})
               </button>
@@ -662,6 +662,16 @@ export function LiveTrackScreen() {
                   onClick={() => setFollowLive((v) => !v)}
                 >
                   {followLive ? "📍 Following" : "📍 Follow"}
+                </button>
+              )}
+              {activeTab !== null && (
+                <button
+                  type="button"
+                  className={`metric-pill${activeTab === "map" ? "" : " live-follow-pill"}`}
+                  onClick={() => setActiveTab(null)}
+                  title="Collapse view"
+                >
+                  ▾ Hide
                 </button>
               )}
             </div>

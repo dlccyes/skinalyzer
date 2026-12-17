@@ -931,6 +931,9 @@ html, body, #root {
   width: min(1100px, 100%);
   margin: 0 auto;
 }
+.live-body > * {
+  flex-shrink: 0;
+}
 
 .live-banner {
   display: flex;
@@ -1115,6 +1118,9 @@ html, body, #root {
   display: flex;
   flex-direction: column;
   gap: 12px;
+}
+.live-views .leaflet-map {
+  height: clamp(280px, 46vh, 460px);
 }
 .live-tab-bar {
   display: flex;
