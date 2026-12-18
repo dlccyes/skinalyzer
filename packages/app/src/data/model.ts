@@ -2,7 +2,7 @@ import type { AnalyzeOptions, SkiSessionRecord } from "@skinalyzer/core";
 export type { SkiSessionRecord };
 export { ANALYSIS_VERSION } from "@skinalyzer/core";
 
-export const DB_SCHEMA_VERSION = 2;
+export const DB_SCHEMA_VERSION = 3;
 
 export type FieldId =
   | "startTime" | "resort" | "season" | "activity" | "gear" | "creator"
@@ -174,7 +174,7 @@ export const DEFAULT_SETTINGS: Settings = {
 
 /** Upgrade legacy settings from older schema/analysis versions without overriding custom user choices. */
 export function migrateLegacySettings(settings: Settings, fromAnalysisVersion: number): Settings {
-  if (fromAnalysisVersion < 3 && settings.runBridgeGapSec === 120) {
+  if (fromAnalysisVersion < 5 && settings.runBridgeGapSec === 120) {
     return { ...settings, runBridgeGapSec: 0 };
   }
   return settings;

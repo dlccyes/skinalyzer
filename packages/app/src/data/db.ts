@@ -63,7 +63,7 @@ export async function loadDb(): Promise<DbDocument> {
       const doc = JSON.parse(raw) as DbDocument;
       const oldSchema = doc.schemaVersion ?? 1;
       let settings: Settings = { ...DEFAULT_SETTINGS, ...doc.settings };
-      if (oldSchema < 2) {
+      if (oldSchema < DB_SCHEMA_VERSION) {
         settings = migrateLegacySettings(settings, 2);
       }
       settings.columns = reconcileColumns(settings.columns);

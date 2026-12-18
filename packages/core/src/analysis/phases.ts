@@ -12,12 +12,16 @@ export const DEFAULT_ANALYZE_OPTIONS: Required<AnalyzeOptions> = {
 };
 
 const GAP_BREAK_SEC = 30;
+const UNRECORDED_LIFT_GAP_SEC = 60;
 const RUN_VARIO_THRESHOLD = -0.15;
 const RUN_MIN_SPEED_MS = 1.2;
+const MIN_SKI_PITCH_DEG = 1.5;
+const MAX_SKI_PITCH_DEG = 52;
 const LIFT_VARIO_THRESHOLD = 0.25;
-const MAX_LIFT_SPEED_MS = 12.0; // ~43 km/h (gondolas/express lifts are ~4-7 m/s)
+const MAX_LIFT_SPEED_MS = 15.0; // ~54 km/h (covers express chairs, gondolas, and fast aerial trams)
 const MAX_RUN_AVG_SPEED_MS = 40.0; // ~144 km/h (filters out highway drives)
 const OPPOSITE_EXCURSION_M = 20;
+const DEG_TO_RAD = Math.PI / 180;
 
 type RawLabel = "run" | "lift" | "idle" | "flat";
 
@@ -81,8 +85,6 @@ function extractMergedRunSegments(
   minLiftVertM: number,
 ): [number, number][] {
   const raw = extractRawSpans(labels, "run");
-  const climbSplitM = Math.max(minLiftVertM, 25);
-  const netClimbSplitM = Math.max(minLiftVertM * 0.85, 20);
   const merged: [number, number][] = [];
 
   for (const [s, e] of raw) {
@@ -91,29 +93,24 @@ function extractMergedRunSegments(
       const pe = prev[1];
       const gapT = d.t[s] - d.t[pe];
 
-      // bridgeGapSec <= 0 means unlimited (only split runs on lifts or meaningful uphill climbs)
+      // bridgeGapSec <= 0 means unlimited (strictly lift-bounded runs: at most one run between two lifts)
       const withinTime = bridgeGapSec <= 0 || gapT <= bridgeGapSec;
       if (withinTime) {
         const liftBetween = lifts.some((l) => l.startIdx < s && l.endIdx > pe);
-        let splitRun = liftBetween;
 
-        if (!splitRun) {
-          const netAltDelta = d.smoothAlt[s] - d.smoothAlt[pe];
-          if (netAltDelta >= netClimbSplitM) {
-            splitRun = true;
-          } else {
-            let runMin = d.smoothAlt[pe];
-            let maxClimb = 0;
-            for (let k = pe; k <= s; k++) {
-              const a = d.smoothAlt[k];
-              if (a < runMin) runMin = a;
-              if (a - runMin > maxClimb) maxClimb = a - runMin;
+        // Only split without a detected lift if an actual GPS recording dropout (>60s)
+        // hid a lift ride (net altitude gain >= minLiftVertM across the gap).
+        let unrecordedLiftGap = false;
+        if (!liftBetween && d.smoothAlt[s] - d.smoothAlt[pe] >= minLiftVertM) {
+          for (let k = pe + 1; k <= s; k++) {
+            if (d.dt[k] > UNRECORDED_LIFT_GAP_SEC) {
+              unrecordedLiftGap = true;
+              break;
             }
-            if (maxClimb >= climbSplitM) splitRun = true;
           }
         }
 
-        if (!splitRun) {
+        if (!liftBetween && !unrecordedLiftGap) {
           prev[1] = e;
           continue;
         }
@@ -175,9 +172,15 @@ export function detectPhases(
 
   const labels: RawLabel[] = new Array(n);
   for (let i = 0; i < n; i++) {
+    const horizSpeed = d.speed[i] * Math.cos(d.slopeDeg[i] * DEG_TO_RAD);
     if (d.dt[i] > GAP_BREAK_SEC || d.speed[i] < cfg.stopSpeedMs) {
       labels[i] = "idle";
-    } else if (d.verticalSpeed[i] < RUN_VARIO_THRESHOLD && d.speed[i] >= RUN_MIN_SPEED_MS) {
+    } else if (
+      d.verticalSpeed[i] < RUN_VARIO_THRESHOLD &&
+      horizSpeed >= RUN_MIN_SPEED_MS &&
+      d.slopeDeg[i] >= MIN_SKI_PITCH_DEG &&
+      d.slopeDeg[i] <= MAX_SKI_PITCH_DEG
+    ) {
       labels[i] = "run";
     } else if (
       d.verticalSpeed[i] > LIFT_VARIO_THRESHOLD &&

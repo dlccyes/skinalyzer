@@ -168,6 +168,47 @@ function makeSyntheticSkiDay(): string {
   console.log("Gentle lead-in and runout included in run test: PASS");
 }
 
+// 1d. Mid-run altitude bounce (+45m up/down glitch) between 2 lifts must stay ONE run,
+//     and stationary/slow-walking vertical bounces at base must NOT create fake runs
+{
+  const pts: string[] = [];
+  let t = Date.parse("2026-12-18T12:00:00-08:00");
+  let lat = 39.196;
+  let lon = -120.236;
+  let alt = 2000;
+  const push = (dtSec: number, dLat: number, dLon: number, dAlt: number) => {
+    t += dtSec * 1000;
+    lat += dLat;
+    lon += dLon;
+    alt += dAlt;
+    const d = new Date(t - 8 * 3600_000);
+    const pad = (n: number) => String(n).padStart(2, "0");
+    const iso = `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}T${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}-08:00`;
+    pts.push(`<trkpt lat="${lat.toFixed(6)}" lon="${lon.toFixed(6)}"><ele>${alt.toFixed(1)}</ele><time>${iso}</time></trkpt>`);
+  };
+
+  // Lift 1: +400m
+  for (let i = 0; i < 120; i++) push(2, 0.00007, 0.00001, 400 / 120);
+  // Ski upper half: -200m
+  for (let i = 0; i < 40; i++) push(2, -0.00015, 0, -200 / 40);
+  // Brief +45m/-45m altitude glitch/roller while paused (NOT a lift)
+  for (let i = 0; i < 10; i++) push(2, 0, 0, 4.5);
+  for (let i = 0; i < 10; i++) push(2, 0, 0, -4.5);
+  // Ski lower half: -200m
+  for (let i = 0; i < 40; i++) push(2, -0.00015, 0, -200 / 40);
+  // Slow walking at base (0.6 m/s) with wild +/-45m GPS altitude bounce (must NOT become a run)
+  for (let i = 0; i < 15; i++) push(2, 0.00001, 0, 3.0);
+  for (let i = 0; i < 15; i++) push(2, 0.00001, 0, -3.0);
+  // Lift 2: +400m
+  for (let i = 0; i < 120; i++) push(2, 0.00007, 0.00001, 400 / 120);
+
+  const gpx = `<?xml version="1.0" encoding="UTF-8"?><gpx version="1.1" creator="Skinalyzer" xmlns="http://www.topografix.com/GPX/1/1"><trk><name>Bounce test</name><trkseg>${pts.join("")}</trkseg></trk></gpx>`;
+  const analysed = analyzeTrack(parseGPX(gpx, "bounce.gpx"));
+  assert.equal(analysed.lifts.length, 2, `Expected 2 lifts, got ${analysed.lifts.length}`);
+  assert.equal(analysed.runs.length, 1, `Expected 1 run between 2 lifts despite altitude bounce, got ${analysed.runs.length}`);
+  console.log("Strict lift-bounded run & altitude bounce filter test: PASS");
+}
+
 // 2. Sample GPX test if bundled sample exists
 const samplePath = resolve(import.meta.dirname ?? ".", "../../../apps/web/public/sample-day.gpx");
 if (existsSync(samplePath)) {

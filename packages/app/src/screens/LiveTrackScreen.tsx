@@ -136,6 +136,7 @@ export function LiveTrackScreen() {
       await loadDb();
       const cfg = await getSettings();
       if (cancelled) return;
+      settingsRef.current = cfg;
       setSettings(cfg);
       setUnits(cfg.units);
       setMapBase(cfg.mapBase ?? "topo");
