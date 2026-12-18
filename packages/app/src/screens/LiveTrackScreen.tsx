@@ -719,6 +719,7 @@ export function LiveTrackScreen() {
                 )}
                 <RunsTable
                   runs={liveSession.runs}
+                  lifts={liveSession.lifts}
                   fmt={fmt}
                   tz={tz}
                   selected={selectedPhase}

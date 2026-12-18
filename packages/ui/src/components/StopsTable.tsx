@@ -26,7 +26,7 @@ export function StopsTable({ stops, fmt, tz, selected, onSelect, onHover }: Prop
   const { sorted, toggle, indicator } = useSortableRows(stops, columns);
 
   return (
-    <div className="card table-card">
+    <div className="card table-card wide">
       <div className="panel-title">
         <span>Stops &amp; Breaks</span>
         <span className="count">{stops.length}</span>

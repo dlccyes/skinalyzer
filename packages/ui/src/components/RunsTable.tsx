@@ -1,11 +1,15 @@
-import { useMemo } from "react";
-import type { Phase, RunPhase, UnitFormatter } from "@skinalyzer/core";
+import { useMemo, useState } from "react";
+import type { LiftPhase, Phase, RunPhase, UnitFormatter } from "@skinalyzer/core";
 import { compassName, formatClockHM, formatDuration } from "@skinalyzer/core";
 import { Arrow } from "./Arrow";
 import { useSortableRows } from "./useSortableRows";
 
+type TimelineItem = RunPhase | LiftPhase;
+type FilterMode = "all" | "runs" | "lifts";
+
 interface Props {
   runs: RunPhase[];
+  lifts?: LiftPhase[];
   fmt: UnitFormatter;
   tz: number;
   selected: Phase | null;
@@ -13,40 +17,76 @@ interface Props {
   onHover: (p: Phase | null) => void;
 }
 
-export function RunsTable({ runs, fmt, tz, selected, onSelect, onHover }: Props) {
+export function RunsTable({ runs, lifts = [], fmt, tz, selected, onSelect, onHover }: Props) {
+  const [filter, setFilter] = useState<FilterMode>("all");
+  const hasLifts = lifts.length > 0;
+
+  const items = useMemo<TimelineItem[]>(() => {
+    if (!hasLifts || filter === "runs") return runs;
+    if (filter === "lifts") return lifts;
+    return [...runs, ...lifts].sort((a, b) => a.startIdx - b.startIdx || a.startTime - b.startTime);
+  }, [runs, lifts, hasLifts, filter]);
+
   const columns = useMemo(
     () => [
-      { key: "index", accessor: (r: RunPhase) => r.index },
-      { key: "start", accessor: (r: RunPhase) => r.startTime },
-      { key: "duration", accessor: (r: RunPhase) => r.movingDuration },
-      { key: "vert", accessor: (r: RunPhase) => r.verticalDrop },
-      { key: "dist", accessor: (r: RunPhase) => r.distance },
-      { key: "maxSpeed", accessor: (r: RunPhase) => r.maxSpeed },
-      { key: "avgSpeed", accessor: (r: RunPhase) => r.avgSpeed },
-      { key: "maxPitch", accessor: (r: RunPhase) => r.maxPitchDeg },
-      { key: "avgPitch", accessor: (r: RunPhase) => r.avgPitchDeg },
-      { key: "topAlt", accessor: (r: RunPhase) => r.startAlt },
+      { key: "start", accessor: (p: TimelineItem) => p.startTime },
+      { key: "kind", accessor: (p: TimelineItem) => (p.kind === "run" ? p.index : 10000 + p.index) },
+      { key: "duration", accessor: (p: TimelineItem) => (p.kind === "run" ? p.movingDuration : p.duration) },
+      { key: "vert", accessor: (p: TimelineItem) => (p.kind === "run" ? -p.verticalDrop : p.verticalGain) },
+      { key: "dist", accessor: (p: TimelineItem) => p.distance },
+      { key: "maxSpeed", accessor: (p: TimelineItem) => (p.kind === "run" ? p.maxSpeed : -1) },
+      { key: "avgSpeed", accessor: (p: TimelineItem) => p.avgSpeed },
+      { key: "maxPitch", accessor: (p: TimelineItem) => (p.kind === "run" ? p.maxPitchDeg : -1) },
+      { key: "avgPitch", accessor: (p: TimelineItem) => (p.kind === "run" ? p.avgPitchDeg : -1) },
+      { key: "alt", accessor: (p: TimelineItem) => p.startAlt },
     ],
     [],
   );
 
-  const { sorted, toggle, indicator } = useSortableRows(runs, columns);
+  const { sorted, toggle, indicator } = useSortableRows(items, columns);
 
   return (
     <div className="card table-card wide">
-      <div className="panel-title">
-        <span>Ski Runs</span>
-        <span className="count">{runs.length}</span>
+      <div className="panel-title runs-panel-title">
+        <span>{hasLifts ? "Runs & Lifts" : "Ski Runs"}</span>
+        <span className="count">
+          {hasLifts ? `${runs.length} runs · ${lifts.length} lifts` : runs.length}
+        </span>
+        {hasLifts && (
+          <div className="run-axis-toggle" role="group" aria-label="Filter timeline">
+            <button
+              type="button"
+              className={filter === "all" ? "active" : ""}
+              onClick={() => setFilter("all")}
+            >
+              All
+            </button>
+            <button
+              type="button"
+              className={filter === "runs" ? "active" : ""}
+              onClick={() => setFilter("runs")}
+            >
+              Runs
+            </button>
+            <button
+              type="button"
+              className={filter === "lifts" ? "active" : ""}
+              onClick={() => setFilter("lifts")}
+            >
+              Lifts
+            </button>
+          </div>
+        )}
         <span className="panel-hint">Click a run for elevation &amp; speed graphs</span>
       </div>
-      {runs.length === 0 ? (
-        <div className="empty">No ski runs detected with current thresholds.</div>
+      {items.length === 0 ? (
+        <div className="empty">No ski runs or lifts detected with current thresholds.</div>
       ) : (
         <div className="table-scroll">
           <table>
             <thead>
               <tr>
-                <th className="sortable" onClick={() => toggle("index")}>#{indicator("index")}</th>
+                <th className="sortable" onClick={() => toggle("kind")}>Phase{indicator("kind")}</th>
                 <th className="sortable" onClick={() => toggle("start")}>Start{indicator("start")}</th>
                 <th className="sortable" onClick={() => toggle("duration")}>Time{indicator("duration")}</th>
                 <th className="sortable" onClick={() => toggle("vert")}>Vertical{indicator("vert")}</th>
@@ -55,39 +95,63 @@ export function RunsTable({ runs, fmt, tz, selected, onSelect, onHover }: Props)
                 <th className="sortable" onClick={() => toggle("avgSpeed")}>Avg spd{indicator("avgSpeed")}</th>
                 <th className="sortable" onClick={() => toggle("maxPitch")}>Max pitch{indicator("maxPitch")}</th>
                 <th className="sortable" onClick={() => toggle("avgPitch")}>Avg pitch{indicator("avgPitch")}</th>
-                <th className="sortable" onClick={() => toggle("topAlt")}>Top → Base{indicator("topAlt")}</th>
-                <th>Aspect</th>
+                <th className="sortable" onClick={() => toggle("alt")}>Start → End{indicator("alt")}</th>
+                <th>Aspect / Rate</th>
               </tr>
             </thead>
             <tbody>
-              {sorted.map((r) => (
-                <tr
-                  key={r.index}
-                  className={selected === r ? "row-selected" : ""}
-                  onClick={() => onSelect(selected === r ? null : r)}
-                  onMouseEnter={() => onHover(r)}
-                  onMouseLeave={() => onHover(null)}
-                >
-                  <td className="dim">{r.index}</td>
-                  <td>{formatClockHM(r.startTime, tz)}</td>
-                  <td>{formatDuration(r.movingDuration)}</td>
-                  <td className="run-val">−{fmt.vertical(r.verticalDrop)}</td>
-                  <td>{fmt.distance(r.distance, 2)}</td>
-                  <td className="fast-val">{fmt.speed(r.maxSpeed)}</td>
-                  <td>{fmt.speed(r.avgSpeed)}</td>
-                  <td>{fmt.pitch(r.maxPitchDeg)}</td>
-                  <td className="dim">{fmt.pitch(r.avgPitchDeg)}</td>
-                  <td className="dim">
-                    {fmt.altitude(r.startAlt)} → {fmt.altitude(r.endAlt)}
-                  </td>
-                  <td>
-                    <span className="course-badge">
-                      <Arrow deg={r.bearing} size={12} />
-                      {compassName(r.bearing)}
-                    </span>
-                  </td>
-                </tr>
-              ))}
+              {sorted.map((item) => {
+                const isRun = item.kind === "run";
+                const rowClass = [
+                  selected === item ? "row-selected" : "",
+                  !isRun ? "row-lift" : "",
+                ].filter(Boolean).join(" ");
+
+                return (
+                  <tr
+                    key={`${item.kind}-${item.index}`}
+                    className={rowClass}
+                    onClick={() => onSelect(selected === item ? null : item)}
+                    onMouseEnter={() => onHover(item)}
+                    onMouseLeave={() => onHover(null)}
+                  >
+                    <td>
+                      <span className={`phase-badge ${isRun ? "phase-badge-run" : "phase-badge-lift"}`}>
+                        {isRun ? `Run ${item.index}` : `Lift ${item.index}`}
+                      </span>
+                    </td>
+                    <td>{formatClockHM(item.startTime, tz)}</td>
+                    <td>{formatDuration(isRun ? item.movingDuration : item.duration)}</td>
+                    <td className={isRun ? "run-val" : "lift-val"}>
+                      {isRun ? `−${fmt.vertical(item.verticalDrop)}` : `+${fmt.vertical(item.verticalGain)}`}
+                    </td>
+                    <td>{fmt.distance(item.distance, 2)}</td>
+                    <td className={isRun ? "fast-val" : "dim"}>
+                      {isRun ? fmt.speed(item.maxSpeed) : "—"}
+                    </td>
+                    <td>{fmt.speed(item.avgSpeed)}</td>
+                    <td className={isRun ? "" : "dim"}>
+                      {isRun ? fmt.pitch(item.maxPitchDeg) : "—"}
+                    </td>
+                    <td className="dim">
+                      {isRun ? fmt.pitch(item.avgPitchDeg) : "—"}
+                    </td>
+                    <td className="dim">
+                      {fmt.altitude(item.startAlt)} → {fmt.altitude(item.endAlt)}
+                    </td>
+                    <td>
+                      {isRun ? (
+                        <span className="course-badge">
+                          <Arrow deg={item.bearing} size={12} />
+                          {compassName(item.bearing)}
+                        </span>
+                      ) : (
+                        <span className="dim">↑ {fmt.verticalRate(item.climbRate)}</span>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>

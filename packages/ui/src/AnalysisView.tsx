@@ -6,7 +6,6 @@ import { SkiMap, type MapBase } from "./components/SkiMap";
 import { ElevationProfile } from "./components/ElevationProfile";
 import { RunDetailPanel } from "./components/RunDetailPanel";
 import { RunsTable } from "./components/RunsTable";
-import { LiftsTable } from "./components/LiftsTable";
 import { StopsTable } from "./components/StopsTable";
 import { UnitToggle } from "./components/UnitToggle";
 
@@ -110,13 +109,6 @@ export function AnalysisView({
       <div className="tables">
         <RunsTable
           runs={session.runs}
-          fmt={fmt}
-          tz={tz}
-          selected={selected}
-          onSelect={setSelected}
-          onHover={setHovered}
-        />
-        <LiftsTable
           lifts={session.lifts}
           fmt={fmt}
           tz={tz}
