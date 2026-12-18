@@ -4,7 +4,8 @@ import { bearing, haversine } from "./geo";
 export const DEFAULT_ANALYZE_OPTIONS: Required<AnalyzeOptions> = {
   minRunVertM: 30,
   minLiftVertM: 30,
-  runBridgeGapSec: 120,
+  /** Max pause (s) bridged inside a single run; 0 = unlimited (only split on lifts/climbs). */
+  runBridgeGapSec: 0,
   liftBridgeGapSec: 90,
   stopSpeedMs: 1.0,
   minStopDurationSec: 120,
@@ -19,12 +20,7 @@ const OPPOSITE_EXCURSION_M = 20;
 
 type RawLabel = "run" | "lift" | "idle" | "flat";
 
-function extractMergedSegments(
-  labels: RawLabel[],
-  d: Derived,
-  kind: "run" | "lift",
-  bridgeGapSec: number,
-): [number, number][] {
+function extractRawSpans(labels: RawLabel[], kind: "run" | "lift"): [number, number][] {
   const n = labels.length;
   const raw: [number, number][] = [];
   let i = 0;
@@ -35,7 +31,15 @@ function extractMergedSegments(
     raw.push([i, j]);
     i = j + 1;
   }
+  return raw;
+}
 
+function extractMergedLiftSegments(
+  labels: RawLabel[],
+  d: Derived,
+  bridgeGapSec: number,
+): [number, number][] {
+  const raw = extractRawSpans(labels, "lift");
   const merged: [number, number][] = [];
   for (const [s, e] of raw) {
     if (merged.length > 0) {
@@ -44,10 +48,59 @@ function extractMergedSegments(
       const gapT = d.t[s] - d.t[pe];
       if (gapT <= bridgeGapSec) {
         const netAltDelta = d.smoothAlt[s] - d.smoothAlt[pe];
-        let oppositeMove = kind === "run" ? netAltDelta > 15 : netAltDelta < -15;
+        let oppositeMove = netAltDelta < -15;
 
         if (!oppositeMove) {
-          if (kind === "run") {
+          let runMax = d.smoothAlt[pe];
+          let maxDrop = 0;
+          for (let k = pe; k <= s; k++) {
+            const a = d.smoothAlt[k];
+            if (a > runMax) runMax = a;
+            if (runMax - a > maxDrop) maxDrop = runMax - a;
+          }
+          if (maxDrop > OPPOSITE_EXCURSION_M) oppositeMove = true;
+        }
+
+        if (!oppositeMove) {
+          prev[1] = e;
+          continue;
+        }
+      }
+    }
+    merged.push([s, e]);
+  }
+  return merged;
+}
+
+function extractMergedRunSegments(
+  labels: RawLabel[],
+  d: Derived,
+  lifts: LiftPhase[],
+  bridgeGapSec: number,
+  minLiftVertM: number,
+): [number, number][] {
+  const raw = extractRawSpans(labels, "run");
+  const climbSplitM = Math.max(minLiftVertM, 25);
+  const netClimbSplitM = Math.max(minLiftVertM * 0.85, 20);
+  const merged: [number, number][] = [];
+
+  for (const [s, e] of raw) {
+    if (merged.length > 0) {
+      const prev = merged[merged.length - 1];
+      const pe = prev[1];
+      const gapT = d.t[s] - d.t[pe];
+
+      // bridgeGapSec <= 0 means unlimited (only split runs on lifts or meaningful uphill climbs)
+      const withinTime = bridgeGapSec <= 0 || gapT <= bridgeGapSec;
+      if (withinTime) {
+        const liftBetween = lifts.some((l) => l.startIdx < s && l.endIdx > pe);
+        let splitRun = liftBetween;
+
+        if (!splitRun) {
+          const netAltDelta = d.smoothAlt[s] - d.smoothAlt[pe];
+          if (netAltDelta >= netClimbSplitM) {
+            splitRun = true;
+          } else {
             let runMin = d.smoothAlt[pe];
             let maxClimb = 0;
             for (let k = pe; k <= s; k++) {
@@ -55,20 +108,11 @@ function extractMergedSegments(
               if (a < runMin) runMin = a;
               if (a - runMin > maxClimb) maxClimb = a - runMin;
             }
-            if (maxClimb > OPPOSITE_EXCURSION_M) oppositeMove = true;
-          } else {
-            let runMax = d.smoothAlt[pe];
-            let maxDrop = 0;
-            for (let k = pe; k <= s; k++) {
-              const a = d.smoothAlt[k];
-              if (a > runMax) runMax = a;
-              if (runMax - a > maxDrop) maxDrop = runMax - a;
-            }
-            if (maxDrop > OPPOSITE_EXCURSION_M) oppositeMove = true;
+            if (maxClimb >= climbSplitM) splitRun = true;
           }
         }
 
-        if (!oppositeMove) {
+        if (!splitRun) {
           prev[1] = e;
           continue;
         }
@@ -145,19 +189,48 @@ export function detectPhases(
     }
   }
 
-  const rawRuns = extractMergedSegments(labels, d, "run", cfg.runBridgeGapSec);
-  const rawLifts = extractMergedSegments(labels, d, "lift", cfg.liftBridgeGapSec);
+  // Detect lifts first so runs stay unified across mid-run stops unless separated by a lift/climb
+  const rawLifts = extractMergedLiftSegments(labels, d, cfg.liftBridgeGapSec);
+  const lifts: LiftPhase[] = [];
+  for (const [s, e] of rawLifts) {
+    const duration = d.t[e] - d.t[s];
+    const startAlt = d.smoothAlt[s];
+    const endAlt = d.smoothAlt[e];
+    const verticalGain = endAlt - startAlt;
+    const distance = d.cumDist[e] - d.cumDist[s];
+    const avgSpeed = duration > 0 ? distance / duration : 0;
+    if (duration < 30 || verticalGain < cfg.minLiftVertM || avgSpeed > MAX_LIFT_SPEED_MS) continue;
 
+    const straightDistance = haversine(fixes[s].lat, fixes[s].lon, fixes[e].lat, fixes[e].lon);
+    lifts.push({
+      kind: "lift",
+      index: lifts.length + 1,
+      startIdx: s,
+      endIdx: e,
+      startTime: fixes[s].time,
+      endTime: fixes[e].time,
+      duration,
+      startAlt,
+      endAlt,
+      verticalGain,
+      distance,
+      straightDistance,
+      avgSpeed,
+      climbRate: duration > 0 ? verticalGain / duration : 0,
+    });
+  }
+
+  const rawRuns = extractMergedRunSegments(labels, d, lifts, cfg.runBridgeGapSec, cfg.minLiftVertM);
   const runs: RunPhase[] = [];
   for (const [s, e] of rawRuns) {
     const duration = d.t[e] - d.t[s];
     const startAlt = d.smoothAlt[s];
     const endAlt = d.smoothAlt[e];
     const verticalDrop = startAlt - endAlt;
-    const distance = d.cumDist[e] - d.cumDist[s];
-    if (duration < 15 || verticalDrop < cfg.minRunVertM || distance < 40) continue;
+    if (duration < 15 || verticalDrop < cfg.minRunVertM) continue;
 
     let movingDuration = 0;
+    let movingDistance = 0;
     let maxAlt = -Infinity;
     let minAlt = Infinity;
     let peakSpeed = 0;
@@ -168,8 +241,11 @@ export function detectPhases(
       if (d.speed[k] > peakSpeed) peakSpeed = d.speed[k];
       if (k > s && d.dt[k] <= GAP_BREAK_SEC && d.speed[k] >= cfg.stopSpeedMs) {
         movingDuration += d.dt[k];
+        movingDistance += d.cumDist[k] - d.cumDist[k - 1];
       }
     }
+    const distance = movingDistance > 0 ? movingDistance : d.cumDist[e] - d.cumDist[s];
+    if (distance < 40) continue;
     if (movingDuration < 10) movingDuration = duration;
     const avgSpeed = distance / movingDuration;
     if (avgSpeed > MAX_RUN_AVG_SPEED_MS) continue;
@@ -210,35 +286,6 @@ export function detectPhases(
       avgPitchDeg,
       maxPitchDeg,
       bearing: brg,
-    });
-  }
-
-  const lifts: LiftPhase[] = [];
-  for (const [s, e] of rawLifts) {
-    const duration = d.t[e] - d.t[s];
-    const startAlt = d.smoothAlt[s];
-    const endAlt = d.smoothAlt[e];
-    const verticalGain = endAlt - startAlt;
-    const distance = d.cumDist[e] - d.cumDist[s];
-    const avgSpeed = duration > 0 ? distance / duration : 0;
-    if (duration < 30 || verticalGain < cfg.minLiftVertM || avgSpeed > MAX_LIFT_SPEED_MS) continue;
-
-    const straightDistance = haversine(fixes[s].lat, fixes[s].lon, fixes[e].lat, fixes[e].lon);
-    lifts.push({
-      kind: "lift",
-      index: lifts.length + 1,
-      startIdx: s,
-      endIdx: e,
-      startTime: fixes[s].time,
-      endTime: fixes[e].time,
-      duration,
-      startAlt,
-      endAlt,
-      verticalGain,
-      distance,
-      straightDistance,
-      avgSpeed,
-      climbRate: duration > 0 ? verticalGain / duration : 0,
     });
   }
 

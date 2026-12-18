@@ -92,6 +92,43 @@ function makeSyntheticSkiDay(): string {
   console.log("Synthetic ski day & live GPX round-trip test: PASS");
 }
 
+// 1b. Lift -> ski -> 5-min mid-run stop -> ski must stay ONE run (not split into 2)
+{
+  const pts: string[] = [];
+  let t = Date.parse("2026-12-18T10:00:00-08:00");
+  let lat = 39.196;
+  let lon = -120.236;
+  let alt = 1900;
+  const push = (dtSec: number, dLat: number, dLon: number, dAlt: number) => {
+    t += dtSec * 1000;
+    lat += dLat;
+    lon += dLon;
+    alt += dAlt;
+    const d = new Date(t - 8 * 3600_000);
+    const pad = (n: number) => String(n).padStart(2, "0");
+    const iso = `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}T${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}-08:00`;
+    pts.push(`<trkpt lat="${lat.toFixed(6)}" lon="${lon.toFixed(6)}"><ele>${alt.toFixed(1)}</ele><time>${iso}</time></trkpt>`);
+  };
+
+  // Lift up: +500m
+  for (let i = 0; i < 150; i++) push(2, 0.000072, 0.00001, 500 / 150);
+  // Ski first half: -250m (70s)
+  for (let i = 0; i < 35; i++) push(2, -0.000155, -0.00002, -250 / 35);
+  // Mid-run stop: 5 minutes (300s) stationary
+  for (let i = 0; i < 150; i++) push(2, 0, 0, 0);
+  // Ski second half: -250m (70s)
+  for (let i = 0; i < 35; i++) push(2, -0.000155, -0.00002, -250 / 35);
+
+  const gpx = `<?xml version="1.0" encoding="UTF-8"?><gpx version="1.1" creator="Skinalyzer" xmlns="http://www.topografix.com/GPX/1/1"><trk><name>Mid-run stop</name><trkseg>${pts.join("")}</trkseg></trk></gpx>`;
+  const analysed = analyzeTrack(parseGPX(gpx, "mid-run-stop.gpx"));
+  assert.equal(analysed.lifts.length, 1, `Expected 1 lift, got ${analysed.lifts.length}`);
+  assert.equal(analysed.runs.length, 1, `Expected 1 run across 5-min mid-run stop, got ${analysed.runs.length}`);
+  assert.ok(analysed.runs[0].verticalDrop > 470 && analysed.runs[0].verticalDrop < 530);
+  assert.ok(analysed.runs[0].movingDuration < 200, `Expected movingDuration to exclude 300s pause, got ${analysed.runs[0].movingDuration}`);
+  assert.ok(analysed.runs[0].duration >= 400);
+  console.log("Mid-run stop stays 1 run test: PASS");
+}
+
 // 2. Sample GPX test if bundled sample exists
 const samplePath = resolve(import.meta.dirname ?? ".", "../../../apps/web/public/sample-day.gpx");
 if (existsSync(samplePath)) {

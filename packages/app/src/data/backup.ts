@@ -2,7 +2,7 @@ import { loadDb, saveDb } from "./db";
 import { stripDemoSessionsFromDoc } from "./demo";
 import { readTrack, saveTrack } from "./trackStore";
 import { getPlatform } from "../platform";
-import { ANALYSIS_VERSION, type Settings, type SkiSessionRecord } from "./model";
+import { ANALYSIS_VERSION, migrateLegacySettings, type Settings, type SkiSessionRecord } from "./model";
 
 export interface BackupBundle {
   format: "skinalyzer-backup";
@@ -94,12 +94,13 @@ export async function importBackup(
   }
 
   if (bundle.settings) {
-    doc.settings = {
+    const merged: Settings = {
       ...doc.settings,
       ...bundle.settings,
       github: prevGithub ?? bundle.settings.github,
       lastModifiedAt: prevLastModifiedAt,
     };
+    doc.settings = migrateLegacySettings(merged, bundle.app?.analysisVersion ?? 0);
   }
 
   await saveDb(doc, { markDirty: imported > 0 });

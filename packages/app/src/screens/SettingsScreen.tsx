@@ -301,18 +301,18 @@ export function SettingsScreen() {
           </div>
 
           <div className="settings-field-row">
-            <label htmlFor="run-bridge">Run pause bridge gap</label>
+            <label htmlFor="run-bridge">Max mid-run pause (0 = lifts only)</label>
             <div className="settings-input-group">
               <input
                 id="run-bridge"
                 type="number"
                 min={0}
-                max={300}
-                step={10}
+                max={3600}
+                step={30}
                 value={settings.runBridgeGapSec}
                 onChange={(e) => {
                   const n = Math.round(Number(e.target.value));
-                  if (Number.isFinite(n)) persistAndRecalc({ ...settings, runBridgeGapSec: Math.max(0, Math.min(300, n)) });
+                  if (Number.isFinite(n)) persistAndRecalc({ ...settings, runBridgeGapSec: Math.max(0, Math.min(3600, n)) });
                 }}
               />
               <span className="settings-input-unit">s</span>
@@ -358,8 +358,8 @@ export function SettingsScreen() {
           </div>
 
           <p className="settings-note">
-            Downhill pauses shorter than the bridge gap (without riding a lift) stay grouped into one run,
-            while moving time still excludes the pause. Changing thresholds recalculates stored GPX sessions automatically.
+            With max mid-run pause at 0, stopping mid-run keeps your descent as one run until you ride a lift or climb back up,
+            while moving time and distance exclude the pause. Changing thresholds recalculates stored GPX sessions automatically.
           </p>
         </section>
 

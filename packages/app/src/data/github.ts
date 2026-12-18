@@ -2,7 +2,7 @@ import { getPlatform } from "../platform";
 import { loadDb, onDbDirty, saveDb, saveSettings } from "./db";
 import { stripDemoSessionsFromDoc } from "./demo";
 import { readTrack, saveTrack } from "./trackStore";
-import { ANALYSIS_VERSION, type DbDocument, type Settings, type SkiSessionRecord } from "./model";
+import { ANALYSIS_VERSION, migrateLegacySettings, type DbDocument, type Settings, type SkiSessionRecord } from "./model";
 
 export const DEFAULT_GITHUB_REPO = "dlccyes/skinalyzer-data";
 export const DEFAULT_GITHUB_BRANCH = "main";
@@ -771,13 +771,14 @@ export async function restoreFromGitHub(
   }
 
   if (index.settings) {
-    doc.settings = {
+    const merged: Settings = {
       ...doc.settings,
       ...index.settings,
       github: prevGithub,
       lastModifiedAt: prevLastModifiedAt,
       demoSeeded: true,
     };
+    doc.settings = migrateLegacySettings(merged, index.app?.analysisVersion ?? 0);
   }
 
   if (doc.settings.github) {
@@ -948,13 +949,14 @@ export async function pullFromGitHub(): Promise<{ changed: boolean; message: str
     const prevGithub = doc.settings.github;
     const prevLastModifiedAt = doc.settings.lastModifiedAt;
     if (index.settings && (cleanFastForward || (!localPending && remoteNewer))) {
-      doc.settings = {
+      const merged: Settings = {
         ...doc.settings,
         ...index.settings,
         github: prevGithub,
         lastModifiedAt: Math.max(prevLastModifiedAt ?? 0, index.exportedAt ?? 0),
         demoSeeded: true,
       };
+      doc.settings = migrateLegacySettings(merged, index.app?.analysisVersion ?? 0);
     }
 
     const syncedAt = Math.max(prevGithub?.lastBackupAt ?? 0, index.exportedAt ?? Date.now());

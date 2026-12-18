@@ -1,5 +1,11 @@
 import type { ColumnConfig, DbDocument, Settings, SkiSessionRecord } from "./model";
-import { ALL_FIELDS, DB_SCHEMA_VERSION, DEFAULT_SETTINGS, DEFAULT_VISIBLE } from "./model";
+import {
+  ALL_FIELDS,
+  DB_SCHEMA_VERSION,
+  DEFAULT_SETTINGS,
+  DEFAULT_VISIBLE,
+  migrateLegacySettings,
+} from "./model";
 import { getPlatform } from "../platform";
 
 let cache: DbDocument | null = null;
@@ -55,13 +61,20 @@ export async function loadDb(): Promise<DbDocument> {
   if (raw) {
     try {
       const doc = JSON.parse(raw) as DbDocument;
-      const settings: Settings = { ...DEFAULT_SETTINGS, ...doc.settings };
+      const oldSchema = doc.schemaVersion ?? 1;
+      let settings: Settings = { ...DEFAULT_SETTINGS, ...doc.settings };
+      if (oldSchema < 2) {
+        settings = migrateLegacySettings(settings, 2);
+      }
       settings.columns = reconcileColumns(settings.columns);
       cache = {
-        schemaVersion: doc.schemaVersion ?? DB_SCHEMA_VERSION,
+        schemaVersion: DB_SCHEMA_VERSION,
         sessions: Array.isArray(doc.sessions) ? doc.sessions : [],
         settings,
       };
+      if (oldSchema < DB_SCHEMA_VERSION) {
+        await saveDb(cache, { markDirty: false });
+      }
       return cache;
     } catch {
       // fall through to fresh db
