@@ -691,6 +691,7 @@ export function LiveTrackScreen() {
                 livePosition={lastFix ? { lat: lastFix.lat, lon: lastFix.lon } : null}
                 autoFit={false}
                 followLive={followLive && !selectedPhase}
+                onUserMove={() => setFollowLive(false)}
               />
             )}
 

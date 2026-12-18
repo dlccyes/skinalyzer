@@ -36,6 +36,8 @@ interface Props {
   autoFit?: boolean;
   /** When true and livePosition is set, gently pans the map to keep livePosition centered. */
   followLive?: boolean;
+  /** Called when the user manually pans/drags the map (e.g. to disengage follow mode). */
+  onUserMove?: () => void;
 }
 
 export function SkiMap({
@@ -51,6 +53,7 @@ export function SkiMap({
   livePosition = null,
   autoFit = true,
   followLive = false,
+  onUserMove,
 }: Props) {
   const [colorMode, setColorMode] = useState<MapColorMode>("speed");
   const [heatDownhillOnly, setHeatDownhillOnly] = useState(true);
@@ -232,6 +235,7 @@ export function SkiMap({
 
         {autoFit && <FitBounds bounds={bounds} />}
         {followLive && livePosition && <FollowLivePoint point={livePosition} />}
+        {onUserMove && <UserMoveListener onUserMove={onUserMove} />}
         <FlyToSelection positions={zoomPositions} />
       </MapContainer>
 
@@ -392,6 +396,20 @@ function FollowLivePoint({ point }: { point: { lat: number; lon: number } }) {
     const z = Math.max(map.getZoom(), 15);
     map.setView([point.lat, point.lon], z, { animate: true });
   }, [map, point.lat, point.lon]);
+  return null;
+}
+
+function UserMoveListener({ onUserMove }: { onUserMove: () => void }) {
+  const map = useMap();
+  const cbRef = useRef(onUserMove);
+  useEffect(() => { cbRef.current = onUserMove; }, [onUserMove]);
+  useEffect(() => {
+    const handler = () => cbRef.current();
+    map.on("dragstart", handler);
+    return () => {
+      map.off("dragstart", handler);
+    };
+  }, [map]);
   return null;
 }
 
