@@ -39,7 +39,7 @@ export function StopsTable({ stops, fmt, tz, selected, onSelect, onHover }: Prop
             <thead>
               <tr>
                 <th className="sortable" onClick={() => toggle("index")}>#{indicator("index")}</th>
-                <th className="sortable" onClick={() => toggle("start")}>Start{indicator("start")}</th>
+                <th className="sortable" onClick={() => toggle("start")}>Start – End{indicator("start")}</th>
                 <th className="sortable" onClick={() => toggle("duration")}>Duration{indicator("duration")}</th>
                 <th className="sortable" onClick={() => toggle("alt")}>Elevation{indicator("alt")}</th>
               </tr>
@@ -54,7 +54,7 @@ export function StopsTable({ stops, fmt, tz, selected, onSelect, onHover }: Prop
                   onMouseLeave={() => onHover(null)}
                 >
                   <td className="dim">{st.index}</td>
-                  <td>{formatClockHM(st.startTime, tz)}</td>
+                  <td>{formatClockHM(st.startTime, tz)}–{formatClockHM(st.endTime, tz)}</td>
                   <td>{formatDuration(st.duration)}</td>
                   <td className="dim">{fmt.altitude(st.avgAlt)}</td>
                 </tr>

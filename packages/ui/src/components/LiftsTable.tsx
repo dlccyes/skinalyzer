@@ -41,7 +41,7 @@ export function LiftsTable({ lifts, fmt, tz, selected, onSelect, onHover }: Prop
             <thead>
               <tr>
                 <th className="sortable" onClick={() => toggle("index")}>#{indicator("index")}</th>
-                <th className="sortable" onClick={() => toggle("start")}>Start{indicator("start")}</th>
+                <th className="sortable" onClick={() => toggle("start")}>Start – End{indicator("start")}</th>
                 <th className="sortable" onClick={() => toggle("duration")}>Time{indicator("duration")}</th>
                 <th className="sortable" onClick={() => toggle("gain")}>Gain{indicator("gain")}</th>
                 <th className="sortable" onClick={() => toggle("dist")}>Dist{indicator("dist")}</th>
@@ -59,7 +59,7 @@ export function LiftsTable({ lifts, fmt, tz, selected, onSelect, onHover }: Prop
                   onMouseLeave={() => onHover(null)}
                 >
                   <td className="dim">{l.index}</td>
-                  <td>{formatClockHM(l.startTime, tz)}</td>
+                  <td>{formatClockHM(l.startTime, tz)}–{formatClockHM(l.endTime, tz)}</td>
                   <td>{formatDuration(l.duration)}</td>
                   <td className="lift-val">+{fmt.vertical(l.verticalGain)}</td>
                   <td>{fmt.distance(l.distance, 2)}</td>

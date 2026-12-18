@@ -87,7 +87,7 @@ export function RunsTable({ runs, lifts = [], fmt, tz, selected, onSelect, onHov
             <thead>
               <tr>
                 <th className="sortable" onClick={() => toggle("kind")}>Phase{indicator("kind")}</th>
-                <th className="sortable" onClick={() => toggle("start")}>Start{indicator("start")}</th>
+                <th className="sortable" onClick={() => toggle("start")}>Start – End{indicator("start")}</th>
                 <th className="sortable" onClick={() => toggle("duration")}>Time{indicator("duration")}</th>
                 <th className="sortable" onClick={() => toggle("vert")}>Vertical{indicator("vert")}</th>
                 <th className="sortable" onClick={() => toggle("dist")}>Distance{indicator("dist")}</th>
@@ -121,7 +121,9 @@ export function RunsTable({ runs, lifts = [], fmt, tz, selected, onSelect, onHov
                         {isRun ? `Run ${item.index}` : `Lift ${item.index}`}
                       </span>
                     </td>
-                    <td>{formatClockHM(item.startTime, tz)}</td>
+                    <td>
+                      {formatClockHM(item.startTime, tz)}–{formatClockHM(item.endTime, tz)}
+                    </td>
                     <td>{formatDuration(isRun ? item.movingDuration : item.duration)}</td>
                     <td className={isRun ? "run-val" : "lift-val"}>
                       {isRun ? `−${fmt.vertical(item.verticalDrop)}` : `+${fmt.vertical(item.verticalGain)}`}
