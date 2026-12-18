@@ -6,7 +6,6 @@ import { SkiMap, type MapBase } from "./components/SkiMap";
 import { ElevationProfile } from "./components/ElevationProfile";
 import { RunDetailPanel } from "./components/RunDetailPanel";
 import { RunsTable } from "./components/RunsTable";
-import { StopsTable } from "./components/StopsTable";
 import { UnitToggle } from "./components/UnitToggle";
 
 export interface AnalysisViewProps {
@@ -110,13 +109,6 @@ export function AnalysisView({
         <RunsTable
           runs={session.runs}
           lifts={session.lifts}
-          fmt={fmt}
-          tz={tz}
-          selected={selected}
-          onSelect={setSelected}
-          onHover={setHovered}
-        />
-        <StopsTable
           stops={session.stops}
           fmt={fmt}
           tz={tz}
@@ -130,7 +122,7 @@ export function AnalysisView({
         {session.meta.fileName ?? session.meta.trackName ?? "GPX"} ·{" "}
         {session.fixes.length.toLocaleString()} fixes ·{" "}
         {session.meta.creator ? `${session.meta.creator} · ` : ""}
-        click a run/lift row or the elevation profile to focus
+        click a segment row or the elevation profile to focus
       </footer>
     </div>
   );

@@ -654,7 +654,7 @@ export function LiveTrackScreen() {
                 className={`metric-pill${activeTab === "runs" ? " active" : ""}`}
                 onClick={() => setActiveTab((t) => (t === "runs" ? null : "runs"))}
               >
-                Runs ({liveSession.runs.length})
+                Segments ({liveSession.phases.length})
               </button>
               {activeTab === "map" && (
                 <button
@@ -722,6 +722,7 @@ export function LiveTrackScreen() {
                 <RunsTable
                   runs={liveSession.runs}
                   lifts={liveSession.lifts}
+                  stops={liveSession.stops}
                   fmt={fmt}
                   tz={tz}
                   selected={selectedPhase}

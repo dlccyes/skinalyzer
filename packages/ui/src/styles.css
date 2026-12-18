@@ -491,7 +491,9 @@ tbody tr { cursor: pointer; transition: background 0.12s; }
 tbody tr:hover { background: var(--card-2); }
 tbody tr.row-lift { background: rgba(245, 158, 11, 0.055); }
 tbody tr.row-lift:hover { background: rgba(245, 158, 11, 0.11); }
-tbody tr.row-selected, tbody tr.row-lift.row-selected { background: rgba(56, 189, 248, 0.15); }
+tbody tr.row-stop { background: rgba(148, 163, 184, 0.045); }
+tbody tr.row-stop:hover { background: rgba(148, 163, 184, 0.1); }
+tbody tr.row-selected, tbody tr.row-lift.row-selected, tbody tr.row-stop.row-selected { background: rgba(56, 189, 248, 0.15); }
 .runs-panel-title { flex-wrap: wrap; }
 .phase-badge {
   display: inline-flex;
@@ -512,6 +514,11 @@ tbody tr.row-selected, tbody tr.row-lift.row-selected { background: rgba(56, 189
   background: rgba(245, 158, 11, 0.14);
   color: var(--lift);
   border: 1px solid rgba(245, 158, 11, 0.35);
+}
+.phase-badge-stop {
+  background: rgba(148, 163, 184, 0.14);
+  color: var(--stop);
+  border: 1px solid rgba(148, 163, 184, 0.35);
 }
 td.dim, .dim { color: var(--muted); }
 td.run-val, .run-val { color: var(--run); font-weight: 600; }
