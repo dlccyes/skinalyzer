@@ -126,6 +126,7 @@ export function SkiMap({
             attribution='Map data: &copy; <a href="https://www.openstreetmap.org/copyright">OSM</a>, SRTM | Style: &copy; <a href="https://opentopomap.org">OpenTopoMap</a>'
             url="https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png"
             maxZoom={17}
+            zIndex={1}
           />
         )}
         {mapBase === "street" && (
@@ -134,6 +135,7 @@ export function SkiMap({
             attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
             url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
             maxZoom={19}
+            zIndex={1}
           />
         )}
         {mapBase === "satellite" && (
@@ -143,6 +145,7 @@ export function SkiMap({
             url="https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"
             maxZoom={19}
             maxNativeZoom={17}
+            zIndex={1}
           />
         )}
 
@@ -153,6 +156,7 @@ export function SkiMap({
             url="https://tiles.opensnowmap.org/pistes/{z}/{x}/{y}.png"
             maxZoom={18}
             opacity={0.85}
+            zIndex={10}
           />
         )}
 

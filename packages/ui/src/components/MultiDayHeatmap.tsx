@@ -127,6 +127,7 @@ export function MultiDayHeatmap({
         attribution: "&copy; OpenSnowMap contributors",
         maxZoom: 18,
         opacity: 0.85,
+        zIndex: 10,
       }).addTo(map);
       pisteLayerRef.current = piste;
     }
