@@ -129,6 +129,45 @@ function makeSyntheticSkiDay(): string {
   console.log("Mid-run stop stays 1 run test: PASS");
 }
 
+// 1c. Gentle catwalk lead-in and gentle green runout are included in the run (not left idle/grey)
+{
+  const pts: string[] = [];
+  let t = Date.parse("2026-12-18T11:00:00-08:00");
+  let lat = 39.196;
+  let lon = -120.236;
+  let alt = 2000;
+  const push = (dtSec: number, dLat: number, dLon: number, dAlt: number) => {
+    t += dtSec * 1000;
+    lat += dLat;
+    lon += dLon;
+    alt += dAlt;
+    const d = new Date(t - 8 * 3600_000);
+    const pad = (n: number) => String(n).padStart(2, "0");
+    const iso = `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}T${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}-08:00`;
+    pts.push(`<trkpt lat="${lat.toFixed(6)}" lon="${lon.toFixed(6)}"><ele>${alt.toFixed(1)}</ele><time>${iso}</time></trkpt>`);
+  };
+
+  // Lift up: +300m
+  for (let i = 0; i < 100; i++) push(2, 0.00007, 0.00001, 300 / 100);
+  // Gentle catwalk lead-in: 40s, -8m (-0.20 m/s, ~4 m/s horizontal)
+  for (let i = 0; i < 20; i++) push(2, -0.00007, 0, -8 / 20);
+  // Main steep pitch: 60s, -220m
+  for (let i = 0; i < 30; i++) push(2, -0.00015, 0, -220 / 30);
+  // Gentle green runout: 60s, -10m (-0.17 m/s, ~3 m/s horizontal)
+  for (let i = 0; i < 30; i++) push(2, -0.00006, 0, -10 / 30);
+  // Flat glide to lift line: 30s, -2m (-0.07 m/s, ~2.5 m/s horizontal)
+  for (let i = 0; i < 15; i++) push(2, -0.00005, 0, -2 / 15);
+  // Stop in lift line: 60s
+  for (let i = 0; i < 30; i++) push(2, 0, 0, 0);
+
+  const gpx = `<?xml version="1.0" encoding="UTF-8"?><gpx version="1.1" creator="Skinalyzer" xmlns="http://www.topografix.com/GPX/1/1"><trk><name>Gentle runout</name><trkseg>${pts.join("")}</trkseg></trk></gpx>`;
+  const analysed = analyzeTrack(parseGPX(gpx, "gentle-runout.gpx"));
+  assert.equal(analysed.runs.length, 1);
+  // Full run should capture virtually the entire 240m drop including gentle catwalk and runout
+  assert.ok(analysed.runs[0].verticalDrop >= 230, `Expected >=230m drop including gentle sections, got ${analysed.runs[0].verticalDrop}`);
+  console.log("Gentle lead-in and runout included in run test: PASS");
+}
+
 // 2. Sample GPX test if bundled sample exists
 const samplePath = resolve(import.meta.dirname ?? ".", "../../../apps/web/public/sample-day.gpx");
 if (existsSync(samplePath)) {

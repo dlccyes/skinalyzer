@@ -12,7 +12,8 @@ export const DEFAULT_ANALYZE_OPTIONS: Required<AnalyzeOptions> = {
 };
 
 const GAP_BREAK_SEC = 30;
-const RUN_VARIO_THRESHOLD = -0.25;
+const RUN_VARIO_THRESHOLD = -0.15;
+const RUN_MIN_SPEED_MS = 1.2;
 const LIFT_VARIO_THRESHOLD = 0.25;
 const MAX_LIFT_SPEED_MS = 12.0; // ~43 km/h (gondolas/express lifts are ~4-7 m/s)
 const MAX_RUN_AVG_SPEED_MS = 40.0; // ~144 km/h (filters out highway drives)
@@ -176,7 +177,7 @@ export function detectPhases(
   for (let i = 0; i < n; i++) {
     if (d.dt[i] > GAP_BREAK_SEC || d.speed[i] < cfg.stopSpeedMs) {
       labels[i] = "idle";
-    } else if (d.verticalSpeed[i] < RUN_VARIO_THRESHOLD && d.speed[i] >= 1.5) {
+    } else if (d.verticalSpeed[i] < RUN_VARIO_THRESHOLD && d.speed[i] >= RUN_MIN_SPEED_MS) {
       labels[i] = "run";
     } else if (
       d.verticalSpeed[i] > LIFT_VARIO_THRESHOLD &&
@@ -221,6 +222,39 @@ export function detectPhases(
   }
 
   const rawRuns = extractMergedRunSegments(labels, d, lifts, cfg.runBridgeGapSec, cfg.minLiftVertM);
+
+  // Mark lift indices so run boundary expansion never encroaches on a lift
+  const isLiftIdx = new Uint8Array(n);
+  for (const l of lifts) {
+    for (let k = l.startIdx; k <= l.endIdx; k++) isLiftIdx[k] = 1;
+  }
+
+  // Expand each run outward over contiguous moving gentle/flat ski lead-ins and runouts
+  // (e.g. catwalks from lift top or gentle runouts to the lift queue) without crossing lifts or stops.
+  for (let rIdx = 0; rIdx < rawRuns.length; rIdx++) {
+    let [s, e] = rawRuns[rIdx];
+    const prevEnd = rIdx > 0 ? rawRuns[rIdx - 1][1] : -1;
+    const nextStart = rIdx + 1 < rawRuns.length ? rawRuns[rIdx + 1][0] : n;
+
+    while (s > prevEnd + 1 && !isLiftIdx[s - 1]) {
+      if (d.dt[s] > GAP_BREAK_SEC) break;
+      if (d.speed[s - 1] < cfg.stopSpeedMs) break;
+      if (d.verticalSpeed[s - 1] > 0.15) break;
+      if (d.smoothAlt[s - 1] < d.smoothAlt[s] - 5) break;
+      s--;
+    }
+
+    while (e + 1 < nextStart && !isLiftIdx[e + 1]) {
+      if (d.dt[e + 1] > GAP_BREAK_SEC) break;
+      if (d.speed[e + 1] < cfg.stopSpeedMs) break;
+      if (d.verticalSpeed[e + 1] > 0.15) break;
+      if (d.smoothAlt[e + 1] > d.smoothAlt[e] + 5) break;
+      e++;
+    }
+
+    rawRuns[rIdx] = [s, e];
+  }
+
   const runs: RunPhase[] = [];
   for (const [s, e] of rawRuns) {
     const duration = d.t[e] - d.t[s];

@@ -1,6 +1,6 @@
 import type { ActivityType, ParsedTrack, SkiSession } from "./types";
 
-export const ANALYSIS_VERSION = 3;
+export const ANALYSIS_VERSION = 4;
 
 export interface SkiSessionRecord {
   id: string;
