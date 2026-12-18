@@ -2,7 +2,7 @@ import type { AnalyzeOptions, SkiSessionRecord } from "@skinalyzer/core";
 export type { SkiSessionRecord };
 export { ANALYSIS_VERSION } from "@skinalyzer/core";
 
-export const DB_SCHEMA_VERSION = 3;
+export const DB_SCHEMA_VERSION = 4;
 
 export type FieldId =
   | "startTime" | "resort" | "season" | "activity" | "gear" | "creator"
@@ -164,7 +164,7 @@ export const DEFAULT_SETTINGS: Settings = {
   resorts: [],
   minRunVertM: 30,
   minLiftVertM: 30,
-  runBridgeGapSec: 0,
+  runBridgeGapSec: 600,
   liftBridgeGapSec: 90,
   stopSpeedMs: 1.0,
   minStopDurationSec: 120,
@@ -174,8 +174,8 @@ export const DEFAULT_SETTINGS: Settings = {
 
 /** Upgrade legacy settings from older schema/analysis versions without overriding custom user choices. */
 export function migrateLegacySettings(settings: Settings, fromAnalysisVersion: number): Settings {
-  if (fromAnalysisVersion < 5 && settings.runBridgeGapSec === 120) {
-    return { ...settings, runBridgeGapSec: 0 };
+  if (fromAnalysisVersion < 6 && (settings.runBridgeGapSec === 120 || settings.runBridgeGapSec === 0)) {
+    return { ...settings, runBridgeGapSec: 600 };
   }
   return settings;
 }

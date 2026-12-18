@@ -209,6 +209,43 @@ function makeSyntheticSkiDay(): string {
   console.log("Strict lift-bounded run & altitude bounce filter test: PASS");
 }
 
+// 1e. 1-hour mid-mountain lodge break is NOT counted in any run or lift (becomes a Stop)
+{
+  const pts: string[] = [];
+  let t = Date.parse("2026-12-18T11:30:00-08:00");
+  let lat = 39.196;
+  let lon = -120.236;
+  let alt = 2000;
+  const push = (dtSec: number, dLat: number, dLon: number, dAlt: number) => {
+    t += dtSec * 1000;
+    lat += dLat;
+    lon += dLon;
+    alt += dAlt;
+    const d = new Date(t - 8 * 3600_000);
+    const pad = (n: number) => String(n).padStart(2, "0");
+    const iso = `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}T${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}-08:00`;
+    pts.push(`<trkpt lat="${lat.toFixed(6)}" lon="${lon.toFixed(6)}"><ele>${alt.toFixed(1)}</ele><time>${iso}</time></trkpt>`);
+  };
+
+  // Lift up: +500m
+  for (let i = 0; i < 150; i++) push(2, 0.00007, 0.00001, 500 / 150);
+  // Ski to mid-mountain lodge: -250m
+  for (let i = 0; i < 40; i++) push(2, -0.00015, 0, -250 / 40);
+  // 1-hour lunch in mid-mountain lodge (3600s stationary)
+  for (let i = 0; i < 180; i++) push(20, 0, 0, 0);
+  // Ski down from lodge to base: -250m
+  for (let i = 0; i < 40; i++) push(2, -0.00015, 0, -250 / 40);
+
+  const gpx = `<?xml version="1.0" encoding="UTF-8"?><gpx version="1.1" creator="Skinalyzer" xmlns="http://www.topografix.com/GPX/1/1"><trk><name>Lodge break</name><trkseg>${pts.join("")}</trkseg></trk></gpx>`;
+  const analysed = analyzeTrack(parseGPX(gpx, "lodge-break.gpx"));
+  assert.equal(analysed.lifts.length, 1);
+  assert.equal(analysed.runs.length, 2, `Expected 1-hour lodge break to separate runs, got ${analysed.runs.length}`);
+  assert.equal(analysed.stops.length, 1, `Expected 1 lodge stop, got ${analysed.stops.length}`);
+  assert.ok(analysed.stops[0].duration >= 3500, `Expected ~3600s lodge stop, got ${analysed.stops[0].duration}`);
+  assert.ok(analysed.stats.timeIdle >= 3500);
+  console.log("1-hour mid-mountain lodge break excluded from runs/lifts test: PASS");
+}
+
 // 2. Sample GPX test if bundled sample exists
 const samplePath = resolve(import.meta.dirname ?? ".", "../../../apps/web/public/sample-day.gpx");
 if (existsSync(samplePath)) {

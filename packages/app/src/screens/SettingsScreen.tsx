@@ -301,7 +301,7 @@ export function SettingsScreen() {
           </div>
 
           <div className="settings-field-row">
-            <label htmlFor="run-bridge">Max mid-run pause (0 = lifts only)</label>
+            <label htmlFor="run-bridge">Max mid-run pause (split longer breaks)</label>
             <div className="settings-input-group">
               <input
                 id="run-bridge"
@@ -358,8 +358,8 @@ export function SettingsScreen() {
           </div>
 
           <p className="settings-note">
-            With max mid-run pause at 0, stopping mid-run keeps your descent as one run until you ride a lift or climb back up,
-            while moving time and distance exclude the pause. Changing thresholds recalculates stored GPX sessions automatically.
+            Mid-run pauses shorter than this limit (default 600s / 10 min, without riding a lift) stay in one run while moving time excludes the pause.
+            Longer mid-mountain lodge breaks become Stops and are excluded from runs and lifts.
           </p>
         </section>
 

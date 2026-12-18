@@ -4,8 +4,8 @@ import { bearing, haversine } from "./geo";
 export const DEFAULT_ANALYZE_OPTIONS: Required<AnalyzeOptions> = {
   minRunVertM: 30,
   minLiftVertM: 30,
-  /** Max pause (s) bridged inside a single run; 0 = unlimited (only split on lifts/climbs). */
-  runBridgeGapSec: 0,
+  /** Max mid-run pause (s) bridged into one run (default 10 min; longer lodge breaks split into a stop). */
+  runBridgeGapSec: 600,
   liftBridgeGapSec: 90,
   stopSpeedMs: 1.0,
   minStopDurationSec: 120,
