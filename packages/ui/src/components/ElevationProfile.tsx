@@ -58,9 +58,11 @@ export function ElevationProfile({
   const { fixes, derived, phases, fixPhase } = session;
   const tz = session.meta.tzOffsetMinutes ?? 0;
 
+  const sessionKey = `${session.meta.fileName ?? ""}|${session.fixes[0]?.time ?? 0}`;
+
   useEffect(() => { viewRef.current = view; }, [view]);
   useEffect(() => { onHoverIdxRef.current = onHoverIdx; }, [onHoverIdx]);
-  useEffect(() => { setView(null); }, [session]);
+  useEffect(() => { setView(null); }, [sessionKey]);
 
   useEffect(() => {
     const el = containerRef.current;
@@ -378,6 +380,9 @@ export function ElevationProfile({
             <div>{fmt.speed(derived.speed[hover.idx])}</div>
             {fixPhase[hover.idx] === "run" && (
               <div className="muted">Pitch {fmt.pitch(Math.max(0, derived.slopeDeg[hover.idx]))}</div>
+            )}
+            {fixPhase[hover.idx] === "lift" && (
+              <div className="muted">Pitch {fmt.pitch(Math.max(0, -derived.slopeDeg[hover.idx]))}</div>
             )}
             <div className="muted" style={{ textTransform: "capitalize" }}>
               {fixPhase[hover.idx]} · {formatClock(hover.fix.time, tz)}

@@ -36,8 +36,8 @@ export function RunsTable({ runs, lifts = [], fmt, tz, selected, onSelect, onHov
       { key: "dist", accessor: (p: TimelineItem) => p.distance },
       { key: "maxSpeed", accessor: (p: TimelineItem) => (p.kind === "run" ? p.maxSpeed : -1) },
       { key: "avgSpeed", accessor: (p: TimelineItem) => p.avgSpeed },
-      { key: "maxPitch", accessor: (p: TimelineItem) => (p.kind === "run" ? p.maxPitchDeg : -1) },
-      { key: "avgPitch", accessor: (p: TimelineItem) => (p.kind === "run" ? p.avgPitchDeg : -1) },
+      { key: "maxPitch", accessor: (p: TimelineItem) => p.maxPitchDeg },
+      { key: "avgPitch", accessor: (p: TimelineItem) => p.avgPitchDeg },
       { key: "alt", accessor: (p: TimelineItem) => p.startAlt },
     ],
     [],
@@ -102,8 +102,9 @@ export function RunsTable({ runs, lifts = [], fmt, tz, selected, onSelect, onHov
             <tbody>
               {sorted.map((item) => {
                 const isRun = item.kind === "run";
+                const isSelected = selected != null && selected.kind === item.kind && selected.index === item.index;
                 const rowClass = [
-                  selected === item ? "row-selected" : "",
+                  isSelected ? "row-selected" : "",
                   !isRun ? "row-lift" : "",
                 ].filter(Boolean).join(" ");
 
@@ -111,7 +112,7 @@ export function RunsTable({ runs, lifts = [], fmt, tz, selected, onSelect, onHov
                   <tr
                     key={`${item.kind}-${item.index}`}
                     className={rowClass}
-                    onClick={() => onSelect(selected === item ? null : item)}
+                    onClick={() => onSelect(isSelected ? null : item)}
                     onMouseEnter={() => onHover(item)}
                     onMouseLeave={() => onHover(null)}
                   >
@@ -130,12 +131,8 @@ export function RunsTable({ runs, lifts = [], fmt, tz, selected, onSelect, onHov
                       {isRun ? fmt.speed(item.maxSpeed) : "—"}
                     </td>
                     <td>{fmt.speed(item.avgSpeed)}</td>
-                    <td className={isRun ? "" : "dim"}>
-                      {isRun ? fmt.pitch(item.maxPitchDeg) : "—"}
-                    </td>
-                    <td className="dim">
-                      {isRun ? fmt.pitch(item.avgPitchDeg) : "—"}
-                    </td>
+                    <td>{fmt.pitch(item.maxPitchDeg)}</td>
+                    <td className="dim">{fmt.pitch(item.avgPitchDeg)}</td>
                     <td className="dim">
                       {fmt.altitude(item.startAlt)} → {fmt.altitude(item.endAlt)}
                     </td>

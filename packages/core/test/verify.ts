@@ -246,6 +246,40 @@ function makeSyntheticSkiDay(): string {
   console.log("1-hour mid-mountain lodge break excluded from runs/lifts test: PASS");
 }
 
+// 1f. Bogus device speed=0 while moving (Android Fused/weak GPS) falls back to position speed,
+//     and lifts compute valid avg/max climb pitch angles
+{
+  const pts: string[] = [];
+  let t = Date.parse("2026-12-18T13:00:00-08:00");
+  let lat = 39.196;
+  let lon = -120.236;
+  let alt = 2000;
+  const pushZeroSpd = (dtSec: number, dLat: number, dLon: number, dAlt: number) => {
+    t += dtSec * 1000;
+    lat += dLat;
+    lon += dLon;
+    alt += dAlt;
+    const d = new Date(t - 8 * 3600_000);
+    const pad = (n: number) => String(n).padStart(2, "0");
+    const iso = `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}T${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}-08:00`;
+    pts.push(
+      `<trkpt lat="${lat.toFixed(6)}" lon="${lon.toFixed(6)}"><ele>${alt.toFixed(1)}</ele><time>${iso}</time>` +
+      `<extensions><gpxtpx:TrackPointExtension><gpxtpx:speed>0.000</gpxtpx:speed></gpxtpx:TrackPointExtension></extensions></trkpt>`,
+    );
+  };
+
+  for (let i = 0; i < 120; i++) pushZeroSpd(2, 0.00007, 0.00001, 400 / 120);
+  for (let i = 0; i < 60; i++) pushZeroSpd(2, -0.00015, 0, -400 / 60);
+
+  const gpx = `<?xml version="1.0" encoding="UTF-8"?><gpx version="1.1" creator="Skinalyzer" xmlns="http://www.topografix.com/GPX/1/1" xmlns:gpxtpx="http://www.garmin.com/xmlschemas/TrackPointExtension/v2"><trk><name>Zero speed fallback</name><trkseg>${pts.join("")}</trkseg></trk></gpx>`;
+  const analysed = analyzeTrack(parseGPX(gpx, "zero-speed.gpx"));
+  assert.equal(analysed.lifts.length, 1);
+  assert.equal(analysed.runs.length, 1);
+  assert.ok(analysed.lifts[0].avgPitchDeg > 10 && analysed.lifts[0].maxPitchDeg >= analysed.lifts[0].avgPitchDeg);
+  assert.ok(analysed.runs[0].maxSpeed > 6);
+  console.log("Zero device speed fallback & lift pitch test: PASS");
+}
+
 // 2. Sample GPX test if bundled sample exists
 const samplePath = resolve(import.meta.dirname ?? ".", "../../../apps/web/public/sample-day.gpx");
 if (existsSync(samplePath)) {

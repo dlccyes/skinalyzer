@@ -195,6 +195,7 @@ export function detectPhases(
 
   // Detect lifts first so runs stay unified across mid-run stops unless separated by a lift/climb
   const rawLifts = extractMergedLiftSegments(labels, d, cfg.liftBridgeGapSec);
+  const uphillPitch = d.slopeDeg.map((deg) => Math.max(0, -deg));
   const lifts: LiftPhase[] = [];
   for (const [s, e] of rawLifts) {
     const duration = d.t[e] - d.t[s];
@@ -205,6 +206,8 @@ export function detectPhases(
     const avgSpeed = duration > 0 ? distance / duration : 0;
     if (duration < 30 || verticalGain < cfg.minLiftVertM || avgSpeed > MAX_LIFT_SPEED_MS) continue;
 
+    const avgPitchDeg = Math.asin(Math.min(1, verticalGain / Math.max(distance, verticalGain, 1))) * (180 / Math.PI);
+    const maxPitchDeg = Math.max(avgPitchDeg, sustainedMax(d, uphillPitch, s, e, 5));
     const straightDistance = haversine(fixes[s].lat, fixes[s].lon, fixes[e].lat, fixes[e].lon);
     lifts.push({
       kind: "lift",
@@ -221,6 +224,8 @@ export function detectPhases(
       straightDistance,
       avgSpeed,
       climbRate: duration > 0 ? verticalGain / duration : 0,
+      avgPitchDeg,
+      maxPitchDeg,
     });
   }
 

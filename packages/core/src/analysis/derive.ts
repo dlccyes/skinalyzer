@@ -37,8 +37,13 @@ export function computeDerived(fixes: Fix[]): Derived {
       stepDist2D[i] = d;
       const calcSpeed = d / dt[i];
       const devSpeed = fixes[i].speed;
-      // Prefer device Doppler speed when available (Slopes provides gpxtpx:speed)
-      const chosen = devSpeed != null && Number.isFinite(devSpeed) ? devSpeed : calcSpeed;
+      // Prefer device Doppler speed when available, but fall back to position-derived
+      // speed when the device reports ~0 m/s while clearly moving (e.g. Android Fused/weak GPS).
+      const useDev =
+        devSpeed != null &&
+        Number.isFinite(devSpeed) &&
+        (devSpeed > 0.2 || calcSpeed < 1.2);
+      const chosen = useDev ? devSpeed : calcSpeed;
       rawHorizSpeed[i] = Math.min(Math.max(chosen, 0), MAX_PLAUSIBLE_SPEED_MS);
     }
 

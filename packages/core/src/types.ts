@@ -115,6 +115,10 @@ export interface LiftPhase extends PhaseBase {
   avgSpeed: number;
   /** Average vertical climb rate, m/s. */
   climbRate: number;
+  /** Average uphill pitch angle in degrees. */
+  avgPitchDeg: number;
+  /** Steepest sustained (~5 s) uphill pitch angle in degrees. */
+  maxPitchDeg: number;
 }
 
 export interface StopPhase extends PhaseBase {
