@@ -1,7 +1,8 @@
-import { buildSessionRecord, parseGPX } from "@skinalyzer/core";
+import { buildSessionRecord, matchSessionToTrailMap, parseGPX } from "@skinalyzer/core";
 import { getSettings, listSessions, updateSession } from "./db";
 import { analyzeWithSettings } from "./analyze";
 import { readTrack } from "./trackStore";
+import { loadCachedTrailMapForSession } from "./trailMap";
 
 export interface RecalcResult {
   updated: number;
@@ -26,6 +27,12 @@ export async function recalcAll(
       const text = await readTrack(rec.trackRef);
       const parsed = parseGPX(text, rec.fileName ?? "session.gpx");
       const analysed = await analyzeWithSettings(parsed, settings);
+      // Recompute trail analysis immediately if this resort's trail map is already cached locally
+      const cachedMap = await loadCachedTrailMapForSession(analysed);
+      const trailAnalysis =
+        cachedMap && (cachedMap.trails.length > 0 || cachedMap.lifts.length > 0)
+          ? matchSessionToTrailMap(analysed, cachedMap)
+          : rec.trailAnalysis;
       const recomputed = buildSessionRecord(parsed, analysed, {
         id: rec.id,
         trackRef: rec.trackRef,
@@ -35,6 +42,7 @@ export async function recalcAll(
         activity: rec.activity,
         gear: rec.gear,
         note: rec.note,
+        trailAnalysis,
       });
       await updateSession(rec.id, recomputed);
       updated++;

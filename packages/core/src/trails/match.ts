@@ -20,7 +20,7 @@ const MOVING_SPEED_MS = 1.0;
 const LIFT_MAX_AVG_DIST_M = 75;
 const TRAIL_STRICT_DIST_M = 55;
 const TRAIL_SOFT_BOWL_DIST_M = 90;
-const OFF_PISTE_LABEL = "Off-piste";
+const UNMAPPED_LABEL = "Unmapped";
 
 export const DIFFICULTY_META: Record<
   TrailDifficulty,
@@ -28,9 +28,9 @@ export const DIFFICULTY_META: Record<
 > = {
   easy: { label: "Easy (Green)", shortLabel: "Green", symbol: "●", color: "#22c55e" },
   intermediate: { label: "Intermediate (Blue)", shortLabel: "Blue", symbol: "■", color: "#3b82f6" },
-  advanced: { label: "Advanced (Black)", shortLabel: "Black", symbol: "◆", color: "#e2e8f0" },
-  expert: { label: "Expert (Double Black)", shortLabel: "Double Black", symbol: "◆◆", color: "#f43f5e" },
-  unmapped: { label: "Off-piste / Unmapped", shortLabel: "Off-piste", symbol: "◌", color: "#64748b" },
+  advanced: { label: "Advanced (Black)", shortLabel: "Black", symbol: "◆", color: "#05070b" },
+  expert: { label: "Expert (Double Black)", shortLabel: "Double Black", symbol: "◆◆", color: "#05070b" },
+  unmapped: { label: "Unmapped", shortLabel: "Unmapped", symbol: "◌", color: "#64748b" },
 };
 
 export function normalizeOsmDifficulty(raw?: string | null): TrailDifficulty {
@@ -318,7 +318,7 @@ export function matchSessionToTrailMap(
       const hit = findNearestTrail(fx.lat, fx.lon, indexedTrails);
 
       const difficulty: TrailDifficulty = hit ? hit.trail.difficulty : "unmapped";
-      const name = hit ? (hit.trail.name || `Unnamed ${DIFFICULTY_META[difficulty].shortLabel}`) : OFF_PISTE_LABEL;
+      const name = hit ? (hit.trail.name || `Unnamed ${DIFFICULTY_META[difficulty].shortLabel}`) : UNMAPPED_LABEL;
 
       totalSkiMovingTimeSec += dt;
       runTimeTotal += dt;
@@ -349,13 +349,13 @@ export function matchSessionToTrailMap(
 
     const effective = significant.length > 0 ? significant : allRunTrails.sort((a, b) => b.timeSec - a.timeSec).slice(0, 1);
 
-    // Pick primary trail (prefer longest named trail unless off-piste dominates >= 70%)
-    const namedOnly = effective.filter((t) => t.name !== OFF_PISTE_LABEL);
-    const offPisteTime = effective
-      .filter((t) => t.name === OFF_PISTE_LABEL)
+    // Pick primary trail (prefer longest named trail unless unmapped dominates >= 70%)
+    const namedOnly = effective.filter((t) => t.name !== UNMAPPED_LABEL);
+    const unmappedTime = effective
+      .filter((t) => t.name === UNMAPPED_LABEL)
       .reduce((s, t) => s + t.timeSec, 0);
     const primaryPool =
-      namedOnly.length > 0 && (runTimeTotal === 0 || offPisteTime / runTimeTotal < 0.7)
+      namedOnly.length > 0 && (runTimeTotal === 0 || unmappedTime / runTimeTotal < 0.7)
         ? namedOnly
         : effective;
     const primary = [...primaryPool].sort((a, b) => b.timeSec - a.timeSec)[0];
@@ -378,7 +378,7 @@ export function matchSessionToTrailMap(
 
     // Accumulate global named trail stats (count 1 visit per run for significant trails)
     for (const t of allRunTrails) {
-      if (t.name === OFF_PISTE_LABEL) continue;
+      if (t.name === UNMAPPED_LABEL) continue;
       const key = `${t.name}|${t.difficulty}`;
       const g = globalTrailStats.get(key) ?? {
         name: t.name,
@@ -423,6 +423,124 @@ export function matchSessionToTrailMap(
   return {
     runs: runMatches,
     lifts: liftMatches,
+    difficultyBreakdown,
+    topTrails,
+    topLifts,
+    totalMatchedTimeSec,
+    totalSkiMovingTimeSec,
+  };
+}
+
+/**
+ * Aggregate per-session trail analyses across multiple ski days (e.g. a season or all-time).
+ * Difficulty breakdown and top trails remain strictly weighted by total moving skiing time.
+ */
+export function aggregateTrailAnalyses(
+  items: { trailAnalysis?: SessionTrailAnalysis; resort?: string }[],
+): SessionTrailAnalysis {
+  const diffTotals = new Map<TrailDifficulty, { timeSec: number; distanceM: number; verticalDropM: number }>();
+  const trailMap = new Map<string, NamedTrailStat>();
+  const liftMap = new Map<string, NamedLiftStat>();
+  let totalSkiMovingTimeSec = 0;
+  let totalMatchedTimeSec = 0;
+
+  for (const item of items) {
+    const ta = item.trailAnalysis;
+    if (!ta) continue;
+    totalSkiMovingTimeSec += ta.totalSkiMovingTimeSec;
+    totalMatchedTimeSec += ta.totalMatchedTimeSec;
+
+    for (const d of ta.difficultyBreakdown) {
+      const cur = diffTotals.get(d.difficulty) ?? { timeSec: 0, distanceM: 0, verticalDropM: 0 };
+      cur.timeSec += d.timeSec;
+      cur.distanceM += d.distanceM;
+      cur.verticalDropM += d.verticalDropM;
+      diffTotals.set(d.difficulty, cur);
+    }
+
+    for (const t of ta.topTrails) {
+      const label = item.resort ? `${t.name} (${item.resort})` : t.name;
+      const key = `${label}|${t.difficulty}`;
+      const cur = trailMap.get(key) ?? {
+        name: t.name,
+        difficulty: t.difficulty,
+        timeSec: 0,
+        visits: 0,
+        distanceM: 0,
+        verticalDropM: 0,
+      };
+      cur.timeSec += t.timeSec;
+      cur.visits += t.visits;
+      cur.distanceM += t.distanceM;
+      cur.verticalDropM += t.verticalDropM;
+      trailMap.set(key, cur);
+    }
+
+    for (const l of ta.topLifts) {
+      const key = item.resort ? `${l.name}|${item.resort}` : l.name;
+      const cur = liftMap.get(key) ?? {
+        name: l.name,
+        aerialway: l.aerialway,
+        rides: 0,
+        timeSec: 0,
+        verticalGainM: 0,
+      };
+      cur.rides += l.rides;
+      cur.timeSec += l.timeSec;
+      cur.verticalGainM += l.verticalGainM;
+      liftMap.set(key, cur);
+    }
+  }
+
+  // Merge duplicate display names only if from the same resort; if multiple resorts share
+  // an identical trail/lift name, keep resort suffix only on colliding names.
+  const trailNameCounts = new Map<string, number>();
+  for (const [key] of trailMap) {
+    const base = key.split("|")[0].replace(/\s+\([^)]+\)$/, "");
+    trailNameCounts.set(base, (trailNameCounts.get(base) ?? 0) + 1);
+  }
+  const topTrails: NamedTrailStat[] = [];
+  for (const [key, stat] of trailMap) {
+    const displayWithResort = key.split("|")[0];
+    const base = stat.name;
+    topTrails.push({
+      ...stat,
+      name: (trailNameCounts.get(base) ?? 0) > 1 ? displayWithResort : base,
+    });
+  }
+  topTrails.sort((a, b) => b.timeSec - a.timeSec);
+
+  const liftNameCounts = new Map<string, number>();
+  for (const [key] of liftMap) {
+    const base = key.split("|")[0];
+    liftNameCounts.set(base, (liftNameCounts.get(base) ?? 0) + 1);
+  }
+  const topLifts: NamedLiftStat[] = [];
+  for (const [key, stat] of liftMap) {
+    const [base, resort] = key.split("|");
+    topLifts.push({
+      ...stat,
+      name: resort && (liftNameCounts.get(base) ?? 0) > 1 ? `${base} (${resort})` : base,
+    });
+  }
+  topLifts.sort((a, b) => b.rides - a.rides || b.timeSec - a.timeSec);
+
+  const difficultyBreakdown: DifficultyBreakdownItem[] = [];
+  for (const diff of DIFFICULTY_ORDER) {
+    const acc = diffTotals.get(diff);
+    if (!acc || acc.timeSec <= 0) continue;
+    difficultyBreakdown.push({
+      difficulty: diff,
+      timeSec: acc.timeSec,
+      fraction: totalSkiMovingTimeSec > 0 ? acc.timeSec / totalSkiMovingTimeSec : 0,
+      distanceM: acc.distanceM,
+      verticalDropM: acc.verticalDropM,
+    });
+  }
+
+  return {
+    runs: {},
+    lifts: {},
     difficultyBreakdown,
     topTrails,
     topLifts,

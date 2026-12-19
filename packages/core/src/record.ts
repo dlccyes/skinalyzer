@@ -1,4 +1,5 @@
 import type { ActivityType, ParsedTrack, SkiSession } from "./types";
+import type { SessionTrailAnalysis } from "./trails/types";
 
 export const ANALYSIS_VERSION = 11;
 
@@ -49,6 +50,9 @@ export interface SkiSessionRecord {
   longestRunVert: number;
   longestRunDist: number;
 
+  /** Cached OpenStreetMap trail & lift matching summary (persisted & synced with GitHub). */
+  trailAnalysis?: SessionTrailAnalysis;
+
   note: string;
 }
 
@@ -64,6 +68,7 @@ export function buildSessionRecord(
     activity?: ActivityType;
     gear?: string;
     note?: string;
+    trailAnalysis?: SessionTrailAnalysis;
   },
 ): SkiSessionRecord {
   const { meta } = parsed;
@@ -111,6 +116,8 @@ export function buildSessionRecord(
     maxPitchDeg: stats.maxPitchDeg,
     longestRunVert: stats.longestRunVert,
     longestRunDist: stats.longestRunDist,
+
+    ...(opts.trailAnalysis ? { trailAnalysis: opts.trailAnalysis } : {}),
 
     note: opts.note ?? "",
   };

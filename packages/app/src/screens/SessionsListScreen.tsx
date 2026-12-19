@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import { useNavigate } from "react-router-dom";
+import { aggregateTrailAnalyses, makeFormatter } from "@skinalyzer/core";
 import { deleteSession, getSettings, loadDb, onDbChanged, saveSettings } from "../data/db";
 import { deleteTrack } from "../data/trackStore";
 import { ANALYSIS_VERSION, type FilterRule, type Settings, type SkiSessionRecord } from "../data/model";
@@ -10,6 +11,7 @@ import { importRawTrackFiles } from "../data/importSession";
 import { clearDemoSessions, ensureDemoSeeded, loadDemoSession } from "../data/demo";
 import { getGitHubSyncState, pullFromGitHub } from "../data/github";
 import { checkForAppUpdate } from "../data/updater";
+import { backfillMissingTrailAnalyses } from "../data/trailMap";
 import { getPlatform, type LiveTrackerStatus } from "../platform";
 import { SessionsTable } from "../components/SessionsTable";
 import { ColumnConfigSheet } from "../components/ColumnConfigSheet";
@@ -20,6 +22,7 @@ import { PullToRefresh } from "../components/PullToRefresh";
 import {
   ResortBreakdownChart,
   TimeBreakdownChart,
+  TrailBreakdownPanel,
   type BreakdownDimension,
   type ResortMetric,
 } from "@skinalyzer/ui";
@@ -37,6 +40,7 @@ export function SessionsListScreen() {
   const [dropBusy, setDropBusy] = useState(false);
   const [sampleLoading, setSampleLoading] = useState(false);
   const [liveStatus, setLiveStatus] = useState<LiveTrackerStatus | null>(null);
+  const [trailMatchBusy, setTrailMatchBusy] = useState<{ done: number; total: number } | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
 
@@ -219,6 +223,36 @@ export function SessionsListScreen() {
     () => groupBreakdown(filtered, resortMetric, breakdownDim),
     [filtered, resortMetric, breakdownDim],
   );
+
+  const gpxFiltered = useMemo(() => filtered.filter((s) => !s.manual), [filtered]);
+  const matchedTrailDays = useMemo(
+    () => gpxFiltered.filter((s) => !!s.trailAnalysis),
+    [gpxFiltered],
+  );
+  const unmatchedTrailCount = gpxFiltered.length - matchedTrailDays.length;
+  const globalTrailAnalysis = useMemo(
+    () => (matchedTrailDays.length > 0 ? aggregateTrailAnalyses(matchedTrailDays) : null),
+    [matchedTrailDays],
+  );
+  const fmt = useMemo(() => makeFormatter(settings?.units ?? "imperial"), [settings?.units]);
+
+  const handleBackfillTrails = async () => {
+    if (trailMatchBusy || unmatchedTrailCount <= 0) return;
+    setTrailMatchBusy({ done: 0, total: unmatchedTrailCount });
+    try {
+      const res = await backfillMissingTrailAnalyses(gpxFiltered, (done, total) => {
+        setTrailMatchBusy({ done, total });
+      });
+      await reload();
+      if (res.matched > 0) {
+        showToast(`Matched trails for ${res.matched} ski day${res.matched === 1 ? "" : "s"}`);
+      } else if (res.failed > 0) {
+        showToast("Could not reach OpenStreetMap; try again when online");
+      }
+    } finally {
+      setTrailMatchBusy(null);
+    }
+  };
 
   const activeDimFilter = settings?.filters.find(
     (f) => f.field === breakdownDim && f.op === "equals",
@@ -453,6 +487,33 @@ export function SessionsListScreen() {
               onSegmentClick={toggleDimensionFilter}
             />
           </div>
+          {gpxFiltered.length > 0 && (
+            <TrailBreakdownPanel
+              flat
+              analysis={globalTrailAnalysis}
+              status={trailMatchBusy ? "loading" : globalTrailAnalysis ? "ready" : "idle"}
+              fmt={fmt}
+              subtitle={
+                matchedTrailDays.length > 0
+                  ? `${matchedTrailDays.length}/${gpxFiltered.length} days matched · by skiing time`
+                  : "Match GPX days to OpenStreetMap trails"
+              }
+              actionSlot={
+                unmatchedTrailCount > 0 ? (
+                  <button
+                    type="button"
+                    className="btn btn-xs btn-ghost trail-refresh-btn"
+                    disabled={!!trailMatchBusy}
+                    onClick={handleBackfillTrails}
+                  >
+                    {trailMatchBusy
+                      ? `Matching ${trailMatchBusy.done}/${trailMatchBusy.total}…`
+                      : `Match ${unmatchedTrailCount} day${unmatchedTrailCount === 1 ? "" : "s"}`}
+                  </button>
+                ) : undefined
+              }
+            />
+          )}
         </details>
 
         {sessions.length > 0 && sessions.every((s) => s.isDemo) && (

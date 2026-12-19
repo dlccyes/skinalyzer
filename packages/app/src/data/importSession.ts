@@ -12,6 +12,7 @@ import { getPlatform, type PickedTrackFile } from "../platform";
 import { analyzeWithSettings } from "./analyze";
 import { clearDemoSessions } from "./demo";
 import { generateId } from "./id";
+import { computeAndPersistSessionTrails } from "./trailMap";
 import type { SkiSessionRecord } from "./model";
 
 export interface DuplicateInfo {
@@ -80,6 +81,8 @@ export async function importRawTrackFiles(
           } else {
             const trackRef = await saveTrack(id, "gpx", storedText);
             await addSession({ ...rec, trackRef });
+            // Best-effort background trail matching so newly imported / live tracks persist trail stats
+            void computeAndPersistSessionTrails(id, session, false).catch(() => {});
             results.push({ id });
           }
         } catch (err) {

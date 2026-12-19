@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync, existsSync } from "node:fs";
 import { resolve } from "node:path";
 import {
+  aggregateTrailAnalyses,
   analyzeTrack,
   matchSessionToTrailMap,
   parseGPX,
@@ -542,7 +543,19 @@ function makeSyntheticSkiDay(): string {
   assert.ok(easy && easy.fraction < 0.12, `Expected time-weighted Green < 12%, got ${easy?.fraction}`);
   const sumFrac = matched.difficultyBreakdown.reduce((s, b) => s + b.fraction, 0);
   assert.ok(Math.abs(sumFrac - 1) < 1e-6, `Expected difficulty fractions to sum to 1, got ${sumFrac}`);
-  console.log("OSM trail/lift matching & time-weighted difficulty test: PASS");
+
+  // Also test global multi-day time-weighted aggregation
+  const globalAgg = aggregateTrailAnalyses([
+    { resort: "Palisades Tahoe", trailAnalysis: matched },
+    { resort: "Palisades Tahoe", trailAnalysis: matched },
+  ]);
+  assert.equal(globalAgg.topLifts[0]?.name, "Granite Chief");
+  assert.equal(globalAgg.topLifts[0]?.rides, 2);
+  assert.equal(globalAgg.topTrails[0]?.name, "Granite Glades");
+  assert.equal(globalAgg.topTrails[0]?.visits, 2);
+  const globalAdv = globalAgg.difficultyBreakdown.find((b) => b.difficulty === "advanced");
+  assert.ok(globalAdv && Math.abs(globalAdv.fraction - adv.fraction) < 1e-6);
+  console.log("OSM trail/lift matching & global time-weighted difficulty test: PASS");
 }
 
 // 2. Sample GPX test if bundled sample exists

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import type { SessionTrailAnalysis, UnitFormatter } from "@skinalyzer/core";
 import { DIFFICULTY_META, formatDuration, formatDurationHM } from "@skinalyzer/core";
 
@@ -7,6 +7,12 @@ export interface TrailBreakdownPanelProps {
   status?: "idle" | "loading" | "ready" | "error";
   fmt: UnitFormatter;
   onRefresh?: () => void;
+  /** Optional subtitle next to the title (defaults to "Weighted by skiing time"). */
+  subtitle?: string;
+  /** Optional action button/element placed on the right of the header. */
+  actionSlot?: ReactNode;
+  /** Omit outer card wrapper when embedded inside an existing dashboard panel. */
+  flat?: boolean;
 }
 
 export function TrailBreakdownPanel({
@@ -14,21 +20,31 @@ export function TrailBreakdownPanel({
   status = "idle",
   fmt,
   onRefresh,
+  subtitle = "Weighted by skiing time",
+  actionSlot,
+  flat = false,
 }: TrailBreakdownPanelProps) {
   const [showAllTrails, setShowAllTrails] = useState(false);
 
-  if (status === "idle" && !analysis) return null;
+  if (status === "idle" && !analysis && !actionSlot) return null;
 
-  if (!analysis) {
+  const wrapperClass = flat ? "trail-panel trail-panel-flat" : "card trail-panel";
+
+  if (!analysis || (analysis.difficultyBreakdown.length === 0 && analysis.topTrails.length === 0 && analysis.topLifts.length === 0)) {
     return (
-      <div className="card trail-panel">
+      <div className={wrapperClass}>
         <div className="panel-title">
           <span>Trails &amp; Difficulty</span>
           <span className="panel-hint">
-            {status === "loading" ? "Loading OpenStreetMap trails…" : "Trail map unavailable offline"}
+            {status === "loading"
+              ? "Loading OpenStreetMap trails…"
+              : status === "error"
+                ? "Trail map unavailable offline"
+                : subtitle}
           </span>
+          {actionSlot}
           {status === "error" && onRefresh && (
-            <button type="button" className="btn btn-xs btn-ghost" onClick={onRefresh}>
+            <button type="button" className="btn btn-xs btn-ghost trail-refresh-btn" onClick={onRefresh}>
               Retry
             </button>
           )}
@@ -41,10 +57,11 @@ export function TrailBreakdownPanel({
   const visibleTrails = showAllTrails ? topTrails : topTrails.slice(0, 8);
 
   return (
-    <div className="card trail-panel">
+    <div className={wrapperClass}>
       <div className="panel-title">
         <span>Trails &amp; Difficulty</span>
-        <span className="count">Weighted by skiing time</span>
+        <span className="count">{subtitle}</span>
+        {actionSlot}
         {onRefresh && (
           <button
             type="button"
