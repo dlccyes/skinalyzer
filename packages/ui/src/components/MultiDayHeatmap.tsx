@@ -18,12 +18,14 @@ interface Props {
   tracks: HeatmapTrackInput[];
   initialBase?: HeatmapBase;
   initialShowPistes?: boolean;
+  emptyMessage?: string;
 }
 
 export function MultiDayHeatmap({
   tracks,
   initialBase = "topo",
   initialShowPistes = true,
+  emptyMessage = "Import GPX ski days to render your multi-day heatmap.",
 }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
@@ -252,7 +254,7 @@ export function MultiDayHeatmap({
       <div className="multi-heatmap-stage">
         {tracks.length === 0 && (
           <div className="heatmap-empty-overlay">
-            Import GPX ski days to render your multi-day heatmap.
+            {emptyMessage}
           </div>
         )}
         <div ref={containerRef} className="multi-heatmap-canvas" />

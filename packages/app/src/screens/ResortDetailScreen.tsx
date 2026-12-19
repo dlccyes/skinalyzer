@@ -8,8 +8,9 @@ import {
   makeFormatter,
   normalizeResortName,
 } from "@skinalyzer/core";
-import { TimeBreakdownChart, TrailBreakdownPanel } from "@skinalyzer/ui";
+import { MultiDayHeatmap, TimeBreakdownChart, TrailBreakdownPanel, type HeatmapTrackInput } from "@skinalyzer/ui";
 import { getSettings, loadDb, onDbChanged, saveSettings } from "../data/db";
+import { loadHeatmapTracks } from "../data/heatmapTracks";
 import { backfillMissingTrailAnalyses, needsTrailBackfill } from "../data/trailMap";
 import type { Settings, SkiSessionRecord } from "../data/model";
 import { DriveSyncPill } from "../components/DriveSyncPill";
@@ -28,6 +29,9 @@ export function ResortDetailScreen() {
   const [editingAlias, setEditingAlias] = useState(false);
   const [aliasSaving, setAliasSaving] = useState(false);
   const [trailMatchBusy, setTrailMatchBusy] = useState<{ done: number; total: number } | null>(null);
+  const [heatmapSeason, setHeatmapSeason] = useState<string>("");
+  const [heatmapTracks, setHeatmapTracks] = useState<HeatmapTrackInput[]>([]);
+  const [heatmapProgress, setHeatmapProgress] = useState<{ done: number; total: number } | null>(null);
 
   const reload = async () => {
     const [doc, cfg] = await Promise.all([loadDb(), getSettings()]);
@@ -135,7 +139,46 @@ export function ResortDetailScreen() {
     return [...map.values()].sort((a, b) => b.season.localeCompare(a.season));
   }, [resortSessions]);
 
-  const gpxSessions = useMemo(() => resortSessions.filter((s) => !s.manual), [resortSessions]);
+  const gpxSessions = useMemo(() => resortSessions.filter((s) => !s.manual && !!s.trackRef), [resortSessions]);
+  const gpxSeasons = useMemo(
+    () => [...new Set(gpxSessions.map((s) => s.season).filter((v): v is string => !!v))].sort().reverse(),
+    [gpxSessions],
+  );
+  const heatmapSessions = useMemo(
+    () => (heatmapSeason ? gpxSessions.filter((s) => s.season === heatmapSeason) : gpxSessions),
+    [gpxSessions, heatmapSeason],
+  );
+
+  useEffect(() => {
+    setHeatmapSeason("");
+  }, [officialName]);
+
+  useEffect(() => {
+    if (!settings || heatmapSessions.length === 0) {
+      setHeatmapTracks([]);
+      setHeatmapProgress(null);
+      return;
+    }
+    const signal = { cancelled: false };
+    setHeatmapProgress({ done: 0, total: heatmapSessions.length });
+    void loadHeatmapTracks(
+      heatmapSessions,
+      settings,
+      (loaded, done, total) => {
+        if (signal.cancelled) return;
+        setHeatmapTracks(loaded);
+        setHeatmapProgress(done < total ? { done, total } : null);
+      },
+      signal,
+    ).then((loaded) => {
+      if (!signal.cancelled) {
+        setHeatmapTracks(loaded);
+        setHeatmapProgress(null);
+      }
+    });
+    return () => { signal.cancelled = true; };
+  }, [heatmapSessions, settings]);
+
   const matchedDays = useMemo(() => gpxSessions.filter((s) => !!s.trailAnalysis), [gpxSessions]);
   const backfillCount = useMemo(() => gpxSessions.filter(needsTrailBackfill).length, [gpxSessions]);
   const unmatchedCount = gpxSessions.length - matchedDays.length;
@@ -336,6 +379,54 @@ export function ResortDetailScreen() {
                 )}
               </div>
             </div>
+
+            {/* Resort Heatmap */}
+            {gpxSessions.length > 0 && (
+              <div className="card resort-heatmap-card">
+                <div className="panel-title resort-heatmap-head">
+                  <span>Heatmap</span>
+                  <span className="count">
+                    {heatmapProgress
+                      ? `Loading ${heatmapProgress.done}/${heatmapProgress.total} days…`
+                      : `${heatmapTracks.length} ${heatmapTracks.length === 1 ? "day" : "days"}`}
+                  </span>
+                  <div className="resort-heatmap-actions">
+                    {gpxSeasons.length > 1 && (
+                      <select
+                        className="site-select resort-heatmap-season"
+                        value={heatmapSeason}
+                        onChange={(e) => setHeatmapSeason(e.target.value)}
+                        aria-label="Filter heatmap by season"
+                      >
+                        <option value="">All seasons</option>
+                        {gpxSeasons.map((s) => (
+                          <option key={s} value={s}>{s}</option>
+                        ))}
+                      </select>
+                    )}
+                    <button
+                      type="button"
+                      className="btn btn-xs btn-ghost"
+                      onClick={() => navigate(`/heatmap?resort=${encodeURIComponent(officialName)}`)}
+                    >
+                      Full screen ↗
+                    </button>
+                  </div>
+                </div>
+                <div className="resort-heatmap-body">
+                  <MultiDayHeatmap
+                    tracks={heatmapTracks}
+                    initialBase={settings?.mapBase ?? "topo"}
+                    initialShowPistes={settings?.showPistes ?? true}
+                    emptyMessage={
+                      heatmapProgress
+                        ? `Loading ${heatmapProgress.done}/${heatmapProgress.total} GPS tracks…`
+                        : "No GPS points available for this resort."
+                    }
+                  />
+                </div>
+              </div>
+            )}
 
             {/* Time breakdown */}
             <div className="card">

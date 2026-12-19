@@ -196,24 +196,27 @@ export function ResortsScreen() {
 
       <div className="tab-screen-body">
         <div className="resorts-toolbar">
-          <div className="metric-pills" role="group" aria-label="Sort resorts">
-            {(
-              [
-                ["days", "Days"],
-                ["vertical", "Vertical"],
-                ["recent", "Recent"],
-                ["name", "Name"],
-              ] as const
-            ).map(([k, label]) => (
-              <button
-                key={k}
-                type="button"
-                className={`metric-pill${sortBy === k ? " active" : ""}`}
-                onClick={() => setSortBy(k)}
-              >
-                {label}
-              </button>
-            ))}
+          <div className="resorts-sort-group">
+            <span className="resorts-toolbar-label">Sort by</span>
+            <div className="metric-pills" role="group" aria-label="Sort resorts">
+              {(
+                [
+                  ["days", "Days"],
+                  ["vertical", "Vertical"],
+                  ["recent", "Recent"],
+                  ["name", "Name"],
+                ] as const
+              ).map(([k, label]) => (
+                <button
+                  key={k}
+                  type="button"
+                  className={`metric-pill${sortBy === k ? " active" : ""}`}
+                  onClick={() => setSortBy(k)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
           </div>
 
           {seasons.length > 1 && (
@@ -253,6 +256,7 @@ export function ResortsScreen() {
           <>
             <div className="card resorts-chart-card">
               <div className="dashboard-controls" role="toolbar" aria-label="Resort breakdown metric">
+                <span className="resorts-toolbar-label">Chart</span>
                 <div className="metric-pills">
                   {(
                     [

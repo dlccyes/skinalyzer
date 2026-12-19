@@ -1,22 +1,26 @@
 import { useEffect, useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
-import { formatDate, makeFormatter, parseGPX } from "@skinalyzer/core";
+import { useNavigate, useSearchParams } from "react-router-dom";
+import { formatDate, formatResortName, makeFormatter, normalizeResortName } from "@skinalyzer/core";
 import { MultiDayHeatmap, type HeatmapTrackInput } from "@skinalyzer/ui";
 import { getSettings, loadDb } from "../data/db";
 import { ensureDemoSeeded } from "../data/demo";
-import { readTrack } from "../data/trackStore";
-import { analyzeWithSettings } from "../data/analyze";
+import { loadHeatmapTracks } from "../data/heatmapTracks";
 import { applyFilters } from "../data/filter";
 import type { Settings, SkiSessionRecord } from "../data/model";
 
 export function HeatmapScreen() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const initialResort = useMemo(() => {
+    const q = searchParams.get("resort");
+    return q ? normalizeResortName(q) : "";
+  }, [searchParams]);
   const [sessions, setSessions] = useState<SkiSessionRecord[]>([]);
   const [settings, setSettings] = useState<Settings | null>(null);
-  const [resortFilter, setResortFilter] = useState<string>("");
+  const [resortFilter, setResortFilter] = useState<string>(initialResort);
   const [seasonFilter, setSeasonFilter] = useState<string>("");
   const [excludedIds, setExcludedIds] = useState<Set<string>>(new Set());
-  const [loadedTracks, setLoadedTracks] = useState<Map<string, HeatmapTrackInput>>(new Map());
+  const [activeTracks, setActiveTracks] = useState<HeatmapTrackInput[]>([]);
   const [loadingCount, setLoadingCount] = useState(0);
 
   useEffect(() => {
@@ -26,15 +30,17 @@ export function HeatmapScreen() {
       const [doc, cfg] = await Promise.all([loadDb(), getSettings()]);
       if (cancelled) return;
       setSettings(cfg);
-      // Start from non-manual GPX sessions matching current list filters (or all if user clears)
-      const gpxSessions = applyFilters(doc.sessions, cfg.filters).filter((s) => !s.manual && s.trackRef);
+      // When deep-linked to a specific resort, include all its GPX days regardless of list filters
+      const base = initialResort ? doc.sessions : applyFilters(doc.sessions, cfg.filters);
+      const gpxSessions = base.filter((s) => !s.manual && s.trackRef);
       setSessions(gpxSessions.sort((a, b) => b.startTime - a.startTime));
     })();
     return () => { cancelled = true; };
-  }, []);
+  }, [initialResort]);
 
   const resorts = useMemo(
-    () => [...new Set(sessions.map((s) => s.resort).filter((v): v is string => !!v))].sort(),
+    () =>
+      [...new Set(sessions.map((s) => (s.resort ? normalizeResortName(s.resort) : "")).filter(Boolean))].sort(),
     [sessions],
   );
   const seasons = useMemo(
@@ -45,7 +51,7 @@ export function HeatmapScreen() {
   const visibleSessions = useMemo(
     () =>
       sessions.filter((s) => {
-        if (resortFilter && s.resort !== resortFilter) return false;
+        if (resortFilter && (!s.resort || normalizeResortName(s.resort) !== resortFilter)) return false;
         if (seasonFilter && s.season !== seasonFilter) return false;
         return true;
       }),
@@ -60,60 +66,32 @@ export function HeatmapScreen() {
   // Lazily parse & cache track coordinates for active sessions
   useEffect(() => {
     if (!settings) return;
-    const toLoad = activeSessions.filter((s) => !loadedTracks.has(s.id));
-    if (toLoad.length === 0) return;
+    if (activeSessions.length === 0) {
+      setActiveTracks([]);
+      setLoadingCount(0);
+      return;
+    }
 
-    let cancelled = false;
-    setLoadingCount(toLoad.length);
-
-    (async () => {
-      const nextEntries: [string, HeatmapTrackInput][] = [];
-      for (const rec of toLoad) {
-        try {
-          const text = await readTrack(rec.trackRef);
-          const parsed = parseGPX(text, rec.fileName ?? "session.gpx");
-          const analysed = await analyzeWithSettings(parsed, settings);
-          const allPoints: [number, number][] = [];
-          const downhillPoints: [number, number][] = [];
-          for (let i = 0; i < analysed.fixes.length; i++) {
-            const pt: [number, number] = [analysed.fixes[i].lat, analysed.fixes[i].lon];
-            allPoints.push(pt);
-            if (analysed.fixPhase[i] === "run") downhillPoints.push(pt);
-          }
-          nextEntries.push([
-            rec.id,
-            {
-              id: rec.id,
-              label: `${formatDate(rec.startTime, rec.tzOffsetMinutes ?? 0, settings.dateFormat)} ${rec.resort ?? ""}`.trim(),
-              resort: rec.resort,
-              allPoints,
-              downhillPoints,
-            },
-          ]);
-        } catch {
-          // skip unreadable track
-        }
-      }
-      if (!cancelled) {
-        setLoadedTracks((prev) => {
-          const merged = new Map(prev);
-          for (const [k, v] of nextEntries) merged.set(k, v);
-          return merged;
-        });
+    const signal = { cancelled: false };
+    setLoadingCount(activeSessions.length);
+    void loadHeatmapTracks(
+      activeSessions,
+      settings,
+      (loaded, done, total) => {
+        if (signal.cancelled) return;
+        setActiveTracks(loaded);
+        setLoadingCount(Math.max(0, total - done));
+      },
+      signal,
+    ).then((loaded) => {
+      if (!signal.cancelled) {
+        setActiveTracks(loaded);
         setLoadingCount(0);
       }
-    })();
+    });
 
-    return () => { cancelled = true; };
-  }, [activeSessions, loadedTracks, settings]);
-
-  const activeTracks = useMemo(
-    () =>
-      activeSessions
-        .map((s) => loadedTracks.get(s.id))
-        .filter((t): t is HeatmapTrackInput => t != null),
-    [activeSessions, loadedTracks],
-  );
+    return () => { signal.cancelled = true; };
+  }, [activeSessions, settings]);
 
   const fmt = makeFormatter(settings?.units ?? "imperial");
   const totalVert = activeSessions.reduce((s, r) => s + r.totalVerticalDrop, 0);
@@ -132,7 +110,13 @@ export function HeatmapScreen() {
   return (
     <div className="screen">
       <header className="app-header">
-        <button type="button" className="btn btn-sm btn-ghost" onClick={() => navigate("/")}>← Back</button>
+        <button
+          type="button"
+          className="btn btn-sm btn-ghost"
+          onClick={() => (initialResort ? navigate(`/resorts/${encodeURIComponent(initialResort)}`) : navigate("/"))}
+        >
+          ← Back
+        </button>
         <span className="app-title">🗺️ Multi-Day Ski Heatmap</span>
         <div className="header-actions">
           {resorts.length > 0 && (
@@ -143,7 +127,9 @@ export function HeatmapScreen() {
               aria-label="Filter by resort"
             >
               <option value="">All resorts ({resorts.length})</option>
-              {resorts.map((r) => <option key={r} value={r}>{r}</option>)}
+              {resorts.map((r) => (
+                <option key={r} value={r}>{formatResortName(r, settings?.resortAliases)}</option>
+              ))}
             </select>
           )}
           {seasons.length > 0 && (
