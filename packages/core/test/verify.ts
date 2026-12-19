@@ -351,6 +351,54 @@ function makeSyntheticSkiDay(): string {
   console.log("Sparse 7s fixed-grip lift verticalSpeed test: PASS");
 }
 
+// 1i. Total ski/lift/stop time must equal the exact sum of runs/lifts/stops durations
+//     and sum to totalDuration, while trimming flat lift-corral noise lead-ins
+{
+  const pts: string[] = [];
+  let t = Date.parse("2026-12-18T16:00:00-08:00");
+  let lat = 39.196;
+  let lon = -120.236;
+  let alt = 2000;
+  const push = (dtSec: number, dLat: number, dLon: number, nextAlt: number) => {
+    t += dtSec * 1000;
+    lat += dLat;
+    lon += dLon;
+    alt = nextAlt;
+    const d = new Date(t - 8 * 3600_000);
+    const pad = (n: number) => String(n).padStart(2, "0");
+    const iso = `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}T${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}-08:00`;
+    pts.push(`<trkpt lat="${lat.toFixed(6)}" lon="${lon.toFixed(6)}"><ele>${alt.toFixed(1)}</ele><time>${iso}</time></trkpt>`);
+  };
+
+  // Run 1 down (2300 -> 2000)
+  for (let i = 1; i <= 60; i++) push(2, -0.00016, 0, 2300 - (300 * i) / 60);
+  // 2s altitude wobble in flat lift corral (+2m) followed by 60s flat waiting before boarding
+  for (let i = 1; i <= 3; i++) push(1, 0.00002, 0, 2000 + i);
+  for (let i = 1; i <= 60; i++) push(1, 0, 0, 2000);
+  // Real Lift 1 up (2000 -> 2300 over 240s)
+  for (let i = 1; i <= 120; i++) push(2, 0.00007, 0.00001, 2000 + (300 * i) / 120);
+  // 4 min lunch/rest stop at summit (240s)
+  for (let i = 1; i <= 120; i++) push(2, 0, 0, 2300);
+  // Run 2 down (2300 -> 2000)
+  for (let i = 1; i <= 60; i++) push(2, -0.00016, 0, 2300 - (300 * i) / 60);
+
+  const gpx = `<?xml version="1.0" encoding="UTF-8"?><gpx version="1.1" creator="Skinalyzer" xmlns="http://www.topografix.com/GPX/1/1"><trk><name>Partition &amp; corral trim</name><trkseg>${pts.join("")}</trkseg></trk></gpx>`;
+  const analysed = analyzeTrack(parseGPX(gpx, "partition.gpx"));
+  assert.equal(analysed.runs.length, 2);
+  assert.equal(analysed.lifts.length, 1);
+  assert.equal(analysed.stops.length, 1);
+  // Lift should NOT include the 60s flat corral wait (~240s, not ~300s)
+  assert.ok(analysed.lifts[0].duration < 260, `Expected flat corral lead-in trimmed, got lift dur ${analysed.lifts[0].duration}s`);
+  const sumRuns = analysed.runs.reduce((s, r) => s + r.duration, 0);
+  const sumLifts = analysed.lifts.reduce((s, l) => s + l.duration, 0);
+  const sumStops = analysed.stops.reduce((s, st) => s + st.duration, 0);
+  assert.equal(analysed.stats.timeSkiing, sumRuns);
+  assert.equal(analysed.stats.timeOnLift, sumLifts);
+  assert.equal(analysed.stats.timeIdle, sumStops);
+  assert.ok(Math.abs((sumRuns + sumLifts + sumStops) - analysed.stats.totalDuration) < 1e-6);
+  console.log("Exact segment duration sum & corral lead-in trim test: PASS");
+}
+
 // 2. Sample GPX test if bundled sample exists
 const samplePath = resolve(import.meta.dirname ?? ".", "../../../apps/web/public/sample-day.gpx");
 if (existsSync(samplePath)) {
@@ -364,4 +412,11 @@ if (existsSync(samplePath)) {
   );
   assert.ok(session.runs.length >= 1);
   assert.ok(session.lifts.length >= 1);
+  const sumRuns = session.runs.reduce((s, r) => s + r.duration, 0);
+  const sumLifts = session.lifts.reduce((s, l) => s + l.duration, 0);
+  const sumStops = session.stops.reduce((s, st) => s + st.duration, 0);
+  assert.equal(session.stats.timeSkiing, sumRuns);
+  assert.equal(session.stats.timeOnLift, sumLifts);
+  assert.equal(session.stats.timeIdle, sumStops);
+  assert.ok(Math.abs((sumRuns + sumLifts + sumStops) - session.stats.totalDuration) < 1e-6);
 }

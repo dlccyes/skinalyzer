@@ -36,7 +36,7 @@ export function RunsTable({ runs, lifts = [], stops = [], fmt, tz, selected, onS
         accessor: (p: Phase) =>
           (p.kind === "run" ? 0 : p.kind === "lift" ? 10000 : 20000) + p.index,
       },
-      { key: "duration", accessor: (p: Phase) => (p.kind === "run" ? p.movingDuration : p.duration) },
+      { key: "duration", accessor: (p: Phase) => p.duration },
       {
         key: "vert",
         accessor: (p: Phase) =>
@@ -159,7 +159,7 @@ export function RunsTable({ runs, lifts = [], stops = [], fmt, tz, selected, onS
                     <td>
                       {formatClockHM(item.startTime, tz)}–{formatClockHM(item.endTime, tz)}
                     </td>
-                    <td>{formatDuration(isRun ? item.movingDuration : item.duration)}</td>
+                    <td>{formatDuration(item.duration)}</td>
                     <td className={isRun ? "run-val" : isLift ? "lift-val" : "dim"}>
                       {isRun
                         ? `−${fmt.vertical(item.verticalDrop)}`

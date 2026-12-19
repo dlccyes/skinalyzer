@@ -13,9 +13,12 @@ export function computeStats(
   const end = fixes[endIdx].time;
   const totalDuration = Math.max(0, d.t[endIdx] - d.t[startIdx]);
 
-  const timeSkiing = runs.reduce((s, r) => s + r.movingDuration, 0);
+  const timeSkiing = runs.reduce((s, r) => s + r.duration, 0);
   const timeOnLift = lifts.reduce((s, l) => s + l.duration, 0);
-  const timeIdle = Math.max(0, totalDuration - timeSkiing - timeOnLift);
+  const timeIdle =
+    runs.length > 0 || lifts.length > 0 || stops.length > 0
+      ? stops.reduce((s, st) => s + st.duration, 0)
+      : totalDuration;
 
   const totalVerticalDrop = runs.reduce((s, r) => s + r.verticalDrop, 0);
   const totalVerticalGain = lifts.reduce((s, l) => s + l.verticalGain, 0);
@@ -34,7 +37,8 @@ export function computeStats(
   if (!Number.isFinite(maxAlt)) { maxAlt = 0; minAlt = 0; }
 
   const maxSpeed = runs.reduce((m, r) => Math.max(m, r.maxSpeed), 0);
-  const avgSkiSpeed = timeSkiing > 0 ? skiDistance / timeSkiing : 0;
+  const totalMovingSkiTime = runs.reduce((s, r) => s + r.movingDuration, 0);
+  const avgSkiSpeed = totalMovingSkiTime > 0 ? skiDistance / totalMovingSkiTime : 0;
   const maxPitchDeg = runs.reduce((m, r) => Math.max(m, r.maxPitchDeg), 0);
   const longestRunVert = runs.reduce((m, r) => Math.max(m, r.verticalDrop), 0);
   const longestRunDist = runs.reduce((m, r) => Math.max(m, r.distance), 0);

@@ -381,10 +381,10 @@ export function RunDetailPanel({
           <div className="run-stat-sub">3D slope</div>
         </div>
         <div className="run-stat">
-          <div className="run-stat-val">{formatDuration(run.movingDuration)}</div>
-          <div className="run-stat-label">Skiing time</div>
+          <div className="run-stat-val">{formatDuration(run.duration)}</div>
+          <div className="run-stat-label">Duration</div>
           <div className="run-stat-sub">
-            {pausedSec >= 5 ? `+${formatDuration(pausedSec)} paused` : "Non-stop"}
+            {pausedSec >= 5 ? `${formatDuration(run.movingDuration)} moving` : "Non-stop"}
           </div>
         </div>
         <div className="run-stat">
