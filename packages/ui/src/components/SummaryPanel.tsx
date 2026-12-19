@@ -61,7 +61,7 @@ export function SummaryPanel({ session, fmt, dateFormat = "ymd", children }: Pro
           {stat("Vertical drop", fmt.vertical(stats.totalVerticalDrop), `${stats.runCount} run${stats.runCount === 1 ? "" : "s"}`)}
           {stat("Ski distance", fmt.distance(stats.skiDistance), `total ${fmt.distance(stats.totalDistance)}`)}
           {stat("Max speed", fmt.speed(stats.maxSpeed), `avg ${fmt.speed(stats.avgSkiSpeed)}`)}
-          {stat("Max pitch", fmt.pitch(stats.maxPitchDeg), "steepest 30 m")}
+          {stat("Max pitch", fmt.pitch(stats.maxPitchDeg), "steepest 15 m")}
           {stat("Total time", formatDuration(stats.totalDuration, true))}
           {stat("Skiing time", formatDurationHM(stats.timeSkiing), pct(stats.timeSkiing))}
           {stat("Lift time", formatDurationHM(stats.timeOnLift), `${stats.liftCount} lift${stats.liftCount === 1 ? "" : "s"}`)}

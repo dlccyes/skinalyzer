@@ -583,10 +583,10 @@ function makeSyntheticSkiDay(): string {
     pts.push(`<trkpt lat="${lat.toFixed(6)}" lon="${lon.toFixed(6)}"><ele>${alt.toFixed(1)}</ele><time>${iso}</time></trkpt>`);
   };
 
-  // Slowly side-stepping a 45° pitch: 0.5 m/s horizontal (~0.0000045 deg lat/s) & -0.5 m/s vertical for 80 s (40 m horiz, 40 m drop)
-  for (let i = 1; i <= 80; i++) push(1, -0.0000045, 2600 - 0.5 * i);
+  // Slowly side-stepping a short 18 m 45° pitch: 0.5 m/s horizontal (~0.0000045 deg lat/s) & -0.5 m/s vertical for 36 s (18 m horiz, 18 m drop)
+  for (let i = 1; i <= 36; i++) push(1, -0.0000045, 2600 - 0.5 * i);
   // Then ski normally down a 15° apron for 40 s (~8 m/s horiz, ~2.1 m/s vert)
-  for (let i = 1; i <= 40; i++) push(1, -0.000072, 2560 - 2.1 * i);
+  for (let i = 1; i <= 40; i++) push(1, -0.000072, 2582 - 2.1 * i);
 
   const gpx = `<?xml version="1.0" encoding="UTF-8"?><gpx version="1.1" creator="Skinalyzer" xmlns="http://www.topografix.com/GPX/1/1"><trk><name>Slow 45 deg side-step</name><trkseg>${pts.join("")}</trkseg></trk></gpx>`;
   const analysed = analyzeTrack(parseGPX(gpx, "sidestep-45.gpx"));

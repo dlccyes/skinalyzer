@@ -209,9 +209,11 @@ function extractMergedRunSegments(
 
 /**
  * Compute true geometric maximum slope angle (degrees) over a sliding horizontal distance
- * window (`minHorizM`, default 30 m) inside `[startIdx, endIdx]`.
- * Unlike `atan2(-vs, hs)` from mismatched speed/alt time windows, geometric `atan2(dz, dh)`
- * has zero braking artifacts AND accurately measures a 45° pitch even when side-stepping slowly.
+ * window (`minHorizM`, default 15 m / ~50 ft) inside `[startIdx, endIdx]`.
+ * Uses a monotonic altitude envelope (`monoAlt`: running min for runs, running max for lifts)
+ * plus a straight-line displacement floor (`>= 0.5 * minHorizM`) so upward GPS bounces in
+ * flat lift corrals or stationary jitter never create fake cliffs, while real short 15 m
+ * steep pitches (even side-stepped slowly at 1 mph) report their true angle.
  */
 function maxGeometricPitchDeg(
   fixes: Fix[],
@@ -219,16 +221,20 @@ function maxGeometricPitchDeg(
   startIdx: number,
   endIdx: number,
   sign: 1 | -1, // 1 for downhill run (startAlt - endAlt), -1 for uphill lift (endAlt - startAlt)
-  minHorizM = 30,
+  minHorizM = 15,
 ): number {
   const len = endIdx - startIdx + 1;
   if (len < 2) return 0;
 
   const cum2D = new Float64Array(len);
+  const monoAlt = new Float64Array(len);
   const segId = new Int32Array(len);
+  monoAlt[0] = d.smoothAlt[startIdx];
   let curSeg = 0;
   for (let k = 1; k < len; k++) {
     const idx = startIdx + k;
+    const alt = d.smoothAlt[idx];
+    monoAlt[k] = sign === 1 ? Math.min(monoAlt[k - 1], alt) : Math.max(monoAlt[k - 1], alt);
     if (d.dt[idx] > GAP_BREAK_SEC) {
       curSeg++;
       cum2D[k] = cum2D[k - 1];
@@ -249,9 +255,14 @@ function maxGeometricPitchDeg(
     const dh = cum2D[j] - cum2D[i];
     const dtSpan = d.t[startIdx + j] - d.t[startIdx + i];
     if (dh >= minHorizM && dtSpan > 0 && dtSpan <= 180) {
-      const dz = sign === 1
-        ? d.smoothAlt[startIdx + i] - d.smoothAlt[startIdx + j]
-        : d.smoothAlt[startIdx + j] - d.smoothAlt[startIdx + i];
+      const straight = haversine(
+        fixes[startIdx + i].lat,
+        fixes[startIdx + i].lon,
+        fixes[startIdx + j].lat,
+        fixes[startIdx + j].lon,
+      );
+      if (straight < minHorizM * 0.5) continue;
+      const dz = sign === 1 ? monoAlt[i] - monoAlt[j] : monoAlt[j] - monoAlt[i];
       if (dz > 0) {
         const deg = Math.min(60, Math.atan2(dz, dh) * (180 / Math.PI));
         if (deg > best) best = deg;
@@ -323,7 +334,7 @@ export function detectPhases(
     if (duration < 30 || verticalGain < cfg.minLiftVertM || avgSpeed > MAX_LIFT_SPEED_MS) continue;
 
     const avgPitchDeg = Math.asin(Math.min(1, verticalGain / Math.max(distance, verticalGain, 1))) * (180 / Math.PI);
-    const maxPitchDeg = Math.max(avgPitchDeg, maxGeometricPitchDeg(fixes, d, s, e, -1, 30));
+    const maxPitchDeg = Math.max(avgPitchDeg, maxGeometricPitchDeg(fixes, d, s, e, -1, 15));
     const straightDistance = haversine(fixes[s].lat, fixes[s].lon, fixes[e].lat, fixes[e].lon);
     lifts.push({
       kind: "lift",
@@ -421,7 +432,7 @@ export function detectPhases(
     const maxSpeed = Math.max(avgSpeed, peakSpeed);
     // distance is 3D slope distance (hypotenuse), so sin(pitch) = verticalDrop / distance
     const avgPitchDeg = Math.asin(Math.min(1, verticalDrop / Math.max(distance, verticalDrop, 1))) * (180 / Math.PI);
-    const maxPitchDeg = Math.max(avgPitchDeg, maxGeometricPitchDeg(fixes, d, s, e, 1, 30));
+    const maxPitchDeg = Math.max(avgPitchDeg, maxGeometricPitchDeg(fixes, d, s, e, 1, 15));
 
     // Reject highway/vehicle driving recorded when the tracker wasn't stopped:
     // road descents combine shallow pitch with high sustained speed.
