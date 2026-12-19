@@ -433,6 +433,11 @@ export function LiveTrackScreen() {
   ).toFixed(1);
 
   const detectedResort = liveSession?.meta.resort;
+  const selectPhase = (phase: Phase | null) => {
+    setSelectedPhase(phase);
+    setHoveredPhase(null);
+    setHoverIdx(null);
+  };
   const activePhase = hoveredPhase ?? selectedPhase;
   const tz = liveSession?.meta.tzOffsetMinutes ?? -new Date().getTimezoneOffset();
 
@@ -697,6 +702,7 @@ export function LiveTrackScreen() {
                 units={units}
                 highlight={activePhase}
                 zoomTo={selectedPhase}
+                onDeselect={() => selectPhase(null)}
                 hoverIdx={hoverIdx}
                 mapBase={mapBase}
                 onMapBaseChange={handleMapBaseChange}
@@ -717,7 +723,7 @@ export function LiveTrackScreen() {
                 selected={selectedPhase}
                 hoverIdx={hoverIdx}
                 onHoverIdx={setHoverIdx}
-                onSelect={setSelectedPhase}
+                onSelect={selectPhase}
               />
             )}
 
@@ -730,17 +736,18 @@ export function LiveTrackScreen() {
                     fmt={fmt}
                     hoverIdx={hoverIdx}
                     onHoverIdx={setHoverIdx}
-                    onSelectRun={setSelectedPhase}
+                    onSelectRun={selectPhase}
                   />
                 )}
                 <RunsTable
                   runs={liveSession.runs}
                   lifts={liveSession.lifts}
+                  hikes={liveSession.hikes}
                   stops={liveSession.stops}
                   fmt={fmt}
                   tz={tz}
                   selected={selectedPhase}
-                  onSelect={setSelectedPhase}
+                  onSelect={selectPhase}
                   onHover={setHoveredPhase}
                 />
               </>

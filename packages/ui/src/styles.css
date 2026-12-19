@@ -306,21 +306,43 @@ body {
   color: #04131e;
   font-weight: 600;
 }
-.map-heat-controls {
-  position: absolute;
-  bottom: 10px;
-  left: 10px;
-  z-index: 500;
+.map-top-controls > * { min-height: 32px; }
+.map-deselect {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text);
+  font-weight: 600;
+  background: rgba(12, 16, 23, 0.96);
+  border-color: var(--accent);
+}
+.map-deselect span {
+  text-transform: capitalize;
+  color: var(--accent);
+  border-right: 1px solid var(--border);
+  padding-right: 8px;
+}
+@media (max-width: 380px) {
+  .map-top-controls .map-layer-toggle button { padding-inline: 6px; }
+}
+.map-heat-controls,
+.vario-legend {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
-  background: rgba(12, 16, 23, 0.88);
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  padding: 7px 12px;
+  justify-content: center;
+  gap: 6px 12px;
+  padding: 9px 10px;
+  border-top: 1px solid var(--border);
   font-size: 12px;
   color: var(--text-dim);
+}
+@media (max-width: 500px) {
+  .vario-legend { font-size: 11px; gap: 6px 10px; }
+  .pitch-legend {
+    display: grid;
+    grid-template-columns: repeat(4, max-content);
+  }
 }
 .heat-check {
   display: inline-flex;
@@ -340,23 +362,6 @@ body {
 .heat-slider input[type="range"] {
   width: 82px;
   accent-color: var(--accent);
-}
-.vario-legend {
-  position: absolute;
-  bottom: 10px;
-  right: 10px;
-  z-index: 500;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 7px;
-  background: rgba(12, 16, 23, 0.86);
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  padding: 6px 9px;
-  font-size: 11px;
-  color: var(--text-dim);
-  max-width: 72%;
 }
 .legend-item { display: inline-flex; align-items: center; gap: 4px; }
 .legend-item i { width: 11px; height: 11px; border-radius: 3px; display: inline-block; }

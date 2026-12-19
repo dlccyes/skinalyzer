@@ -12,19 +12,25 @@ import { createHeatLayer } from "../heatLayer";
 import type { Phase, SkiSession, UnitSystem } from "@skinalyzer/core";
 import {
   buildTrackSegments,
+  MAP_LIFT_COLOR,
   PHASE_COLORS,
+  PITCH_LEGEND,
   SPEED_LEGEND_IMPERIAL,
   SPEED_LEGEND_METRIC,
 } from "@skinalyzer/core";
 
 export type MapBase = "topo" | "street" | "satellite";
-export type MapColorMode = "speed" | "phase" | "heatmap";
+const COLOR_MODES = [
+  ["speed", "Speed"], ["pitch", "Pitch"], ["phase", "Runs / Lifts"], ["heatmap", "Heatmap"],
+] as const;
+export type MapColorMode = (typeof COLOR_MODES)[number][0];
 
 interface Props {
   session: SkiSession;
   units: UnitSystem;
   highlight: Phase | null;
   zoomTo: Phase | null;
+  onDeselect: () => void;
   hoverIdx: number | null;
   mapBase?: MapBase;
   onMapBaseChange?: (base: MapBase) => void;
@@ -45,6 +51,7 @@ export function SkiMap({
   units,
   highlight,
   zoomTo,
+  onDeselect,
   hoverIdx,
   mapBase = "topo",
   onMapBaseChange,
@@ -91,14 +98,18 @@ export function SkiMap({
     return L.latLngBounds([minLat, minLon], [maxLat, maxLon]);
   }, [session, s, e]);
 
-  const highlightPositions = useMemo<[number, number][] | null>(() => {
+  // Redraw a focused run over the white outline so the pitch bands remain
+  // visible, even where other runs cross it. Preserve recording gaps.
+  const focus = useMemo(() => {
     if (!highlight) return null;
-    const pts: [number, number][] = [];
-    for (let i = highlight.startIdx; i <= highlight.endIdx; i++) {
-      pts.push([session.fixes[i].lat, session.fixes[i].lon]);
-    }
-    return pts;
-  }, [highlight, session]);
+    const showPitch = colorMode === "pitch" && highlight.kind === "run";
+    const lines = buildTrackSegments(session, showPitch ? "pitch" : "phase", highlight);
+    return {
+      outline: lines.map(line => line.positions),
+      lines: showPitch ? lines : null,
+      color: colorMode === "pitch" && highlight.kind === "lift" ? MAP_LIFT_COLOR : PHASE_COLORS[highlight.kind],
+    };
+  }, [highlight, session, colorMode]);
 
   const zoomPositions = useMemo<[number, number][] | null>(() => {
     if (!zoomTo) return null;
@@ -112,7 +123,8 @@ export function SkiMap({
   }, [zoomTo, session]);
 
   const hover = hoverIdx != null ? session.fixes[hoverIdx] : null;
-  const speedLegend = units === "metric" ? SPEED_LEGEND_METRIC : SPEED_LEGEND_IMPERIAL;
+  const legend = colorMode === "pitch" ? PITCH_LEGEND
+    : units === "metric" ? SPEED_LEGEND_METRIC : SPEED_LEGEND_IMPERIAL;
 
   return (
     <div className="map-wrap card">
@@ -180,16 +192,22 @@ export function SkiMap({
           ))
         )}
 
-        {highlightPositions && (
+        {focus && (
           <>
             <Polyline
-              positions={highlightPositions}
-              pathOptions={{ color: "#ffffff", weight: 8, opacity: 0.65 }}
+              key={`outline-${colorMode}`}
+              positions={focus.outline}
+              pathOptions={{ color: "#ffffff", weight: 8, opacity: 0.75 }}
             />
-            <Polyline
-              positions={highlightPositions}
-              pathOptions={{ color: PHASE_COLORS[highlight!.kind], weight: 4, opacity: 1 }}
-            />
+            {focus.lines ? focus.lines.map((line, i) => (
+              <Polyline key={i} positions={line.positions} pathOptions={{ color: line.color, weight: 4.5 }} />
+            )) : (
+              <Polyline
+                key={`highlight-${colorMode}`}
+                positions={focus.outline}
+                pathOptions={{ color: focus.color, weight: 4, opacity: 1 }}
+              />
+            )}
           </>
         )}
 
@@ -233,22 +251,22 @@ export function SkiMap({
           />
         )}
 
-        {autoFit && <FitBounds bounds={bounds} />}
+        <TrackViewport bounds={bounds} positions={zoomPositions} autoFit={autoFit} followLive={followLive} />
         {followLive && livePosition && <FollowLivePoint point={livePosition} />}
         {onUserMove && <UserMoveListener onUserMove={onUserMove} />}
-        <FlyToSelection positions={zoomPositions} />
       </MapContainer>
 
       <div className="map-top-controls">
-        <div className="map-layer-toggle">
-          {(["speed", "phase", "heatmap"] as const).map((m) => (
+        <div className="map-layer-toggle" role="group" aria-label="Color track by">
+          {COLOR_MODES.map(([m, label]) => (
             <button
               key={m}
               type="button"
               className={colorMode === m ? "active" : ""}
+              aria-pressed={colorMode === m}
               onClick={() => setColorMode(m)}
             >
-              {m === "speed" ? "Speed" : m === "phase" ? "Runs / Lifts" : "Heatmap"}
+              {label}
             </button>
           ))}
         </div>
@@ -276,6 +294,13 @@ export function SkiMap({
             title="Toggle OpenSnowMap ski trails & lifts"
           >
             Ski runs
+          </button>
+        )}
+
+        {zoomTo && (
+          <button type="button" className="map-chip map-deselect" onClick={onDeselect}>
+            <span>{zoomTo.kind} {zoomTo.index}</span>
+            ✕ Deselect
           </button>
         )}
       </div>
@@ -315,17 +340,18 @@ export function SkiMap({
         </div>
       )}
 
-      {colorMode === "speed" && (
-        <div className="vario-legend">
-          {speedLegend.map((l) => (
+      {(colorMode === "speed" || colorMode === "pitch") && (
+        <div className={colorMode === "pitch" ? "vario-legend pitch-legend" : "vario-legend"}>
+          {legend.map((l) => (
             <span key={l.label} className="legend-item">
               <i style={{ background: l.color }} /> {l.label}
             </span>
           ))}
-          <span className="legend-unit">{units === "metric" ? "km/h" : "mph"}</span>
-          <span className="legend-item">
-            <i style={{ background: "#a855f7" }} /> Lift
-          </span>
+          {colorMode === "speed" && <span className="legend-unit">{units === "metric" ? "km/h" : "mph"}</span>}
+          <span className="legend-item"><i style={{ background: MAP_LIFT_COLOR }} /> Lift</span>
+          {session.hikes.length > 0 && (
+            <span className="legend-item"><i style={{ background: PHASE_COLORS.hike }} /> Hike</span>
+          )}
         </div>
       )}
 
@@ -385,11 +411,31 @@ function HeatOverlay({ points, opacity }: { points: [number, number, number][]; 
   return null;
 }
 
-function FitBounds({ bounds }: { bounds: L.LatLngBounds }) {
+function TrackViewport({ bounds, positions, autoFit, followLive }: {
+  bounds: L.LatLngBounds;
+  positions: [number, number][] | null;
+  autoFit: boolean;
+  followLive: boolean;
+}) {
   const map = useMap();
+  const hadSelection = useRef(false);
   useEffect(() => {
-    map.fitBounds(bounds, { padding: [28, 28] });
-  }, [map, bounds]);
+    if (positions && positions.length >= 2) {
+      map.flyToBounds(L.latLngBounds(positions), {
+        paddingTopLeft: [36, map.getSize().x < 520 ? 132 : 92],
+        paddingBottomRight: [36, 44],
+        maxZoom: 16,
+        duration: 0.55,
+      });
+    } else if (autoFit || (hadSelection.current && !followLive)) {
+      map.stop();
+      map.fitBounds(bounds, {
+        paddingTopLeft: [28, map.getSize().x < 600 ? 92 : 54],
+        paddingBottomRight: [28, 40],
+      });
+    }
+    hadSelection.current = !!positions;
+  }, [map, bounds, positions, autoFit, followLive]);
   return null;
 }
 
@@ -413,14 +459,5 @@ function UserMoveListener({ onUserMove }: { onUserMove: () => void }) {
       map.off("dragstart", handler);
     };
   }, [map]);
-  return null;
-}
-
-function FlyToSelection({ positions }: { positions: [number, number][] | null }) {
-  const map = useMap();
-  useEffect(() => {
-    if (!positions || positions.length < 2) return;
-    map.flyToBounds(L.latLngBounds(positions), { padding: [54, 54], maxZoom: 16, duration: 0.55 });
-  }, [map, positions]);
   return null;
 }

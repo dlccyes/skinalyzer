@@ -134,7 +134,13 @@ export function RunsTable({
             )}
           </div>
         )}
-        <span className="panel-hint">Click a run for elevation &amp; speed graphs</span>
+        {selected ? (
+          <button type="button" className="btn btn-xs btn-ghost" onClick={() => onSelect(null)}>
+            ✕ Deselect
+          </button>
+        ) : (
+          <span className="panel-hint">Click a run for elevation &amp; speed graphs</span>
+        )}
       </div>
       {items.length === 0 ? (
         <div className="empty">No segments detected with current thresholds.</div>

@@ -1,4 +1,4 @@
-import type { SkiSession } from "./types";
+import type { Phase, SkiSession } from "./types";
 
 export const PHASE_COLORS = {
   run: "#38bdf8",
@@ -50,16 +50,34 @@ export const SPEED_LEGEND_IMPERIAL = [
   { label: ">40", color: "#ef4444" },
 ];
 
+// Downhill angles in degrees, matching the pitch trace in run details.
+export const PITCH_LEGEND = [
+  { below: 5, label: "<5°", color: "#94a3b8" },
+  { below: 10, label: "5–10°", color: "#38bdf8" },
+  { below: 20, label: "10–20°", color: "#22c55e" },
+  { below: 30, label: "20–30°", color: "#facc15" },
+  { below: 40, label: "30–40°", color: "#f97316" },
+  { below: Infinity, label: "40°+", color: "#ef4444" },
+] as const;
+
+export function pitchColor(degrees: number): string {
+  for (const band of PITCH_LEGEND) if (degrees < band.below) return band.color;
+  return PHASE_COLORS.idle;
+}
+
+export const MAP_LIFT_COLOR = "#a855f7";
+
 export interface ColoredSegment {
   color: string;
   phase: "run" | "lift" | "hike" | "idle";
   positions: [number, number][];
 }
 
-/** Build contiguous polyline segments coloured by speed or phase, breaking across recording gaps (>60s). */
+/** Build contiguous polyline segments coloured by speed, pitch or phase, breaking across recording gaps (>60s). */
 export function buildTrackSegments(
   session: SkiSession,
-  mode: "speed" | "phase",
+  mode: "speed" | "pitch" | "phase",
+  range?: Pick<Phase, "startIdx" | "endIdx">,
 ): ColoredSegment[] {
   const { fixes, derived, fixPhase } = session;
   const segments: ColoredSegment[] = [];
@@ -67,16 +85,16 @@ export function buildTrackSegments(
   let currentColor = "";
   let currentPhase: "run" | "lift" | "hike" | "idle" = "idle";
 
-  for (let i = 0; i < fixes.length; i++) {
+  const last = range?.endIdx ?? fixes.length - 1;
+  for (let i = range?.startIdx ?? 0; i <= last; i++) {
     const gap = i > 0 && derived.dt[i] > 60;
     const phase = fixPhase[i];
-    const color = mode === "phase"
-      ? PHASE_COLORS[phase]
-      : phase === "lift"
-        ? "#a855f7" // distinct violet-amber for lifts in speed mode so runs pop
-        : phase === "hike"
-          ? PHASE_COLORS.hike
-          : speedColor(derived.speed[i]);
+    let color: string;
+    if (mode === "phase") color = PHASE_COLORS[phase];
+    else if (phase === "lift") color = MAP_LIFT_COLOR;
+    else if (phase === "hike") color = PHASE_COLORS.hike;
+    else if (mode === "pitch") color = phase === "run" ? pitchColor(derived.slopeDeg[i]) : PHASE_COLORS.idle;
+    else color = speedColor(derived.speed[i]);
     const pos: [number, number] = [fixes[i].lat, fixes[i].lon];
 
     if (gap) {

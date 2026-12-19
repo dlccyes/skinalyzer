@@ -64,6 +64,11 @@ export function AnalysisView({
   }, [selected]);
 
   const fmt = useMemo(() => makeFormatter(units), [units]);
+  const selectPhase = (phase: Phase | null) => {
+    setSelected(phase);
+    setHovered(null);
+    setHoverIdx(null);
+  };
   const activePhase = hovered ?? selected;
   const tz = session.meta.tzOffsetMinutes ?? 0;
 
@@ -83,6 +88,7 @@ export function AnalysisView({
           units={units}
           highlight={activePhase}
           zoomTo={selected}
+          onDeselect={() => selectPhase(null)}
           hoverIdx={hoverIdx}
           mapBase={mapBase}
           onMapBaseChange={onMapBaseChange}
@@ -99,7 +105,7 @@ export function AnalysisView({
           fmt={fmt}
           hoverIdx={hoverIdx}
           onHoverIdx={setHoverIdx}
-          onSelectRun={setSelected}
+          onSelectRun={selectPhase}
         />
       )}
 
@@ -111,7 +117,7 @@ export function AnalysisView({
         selected={selected}
         hoverIdx={hoverIdx}
         onHoverIdx={setHoverIdx}
-        onSelect={setSelected}
+        onSelect={selectPhase}
       />
 
       <TrailBreakdownPanel
@@ -131,7 +137,7 @@ export function AnalysisView({
           fmt={fmt}
           tz={tz}
           selected={selected}
-          onSelect={setSelected}
+          onSelect={selectPhase}
           onHover={setHovered}
         />
       </div>

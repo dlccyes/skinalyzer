@@ -3,6 +3,11 @@ import { readFileSync, existsSync } from "node:fs";
 import { resolve } from "node:path";
 import {
   type Fix,
+  buildTrackSegments,
+  MAP_LIFT_COLOR,
+  PHASE_COLORS,
+  PITCH_LEGEND,
+  pitchColor,
   aggregateTrailAnalyses,
   analyzeTrack,
   extractConditionsFromNote,
@@ -733,6 +738,24 @@ function makeSyntheticSkiDay(): string {
     analysed.stats.timeIdle;
   assert.ok(Math.abs(sumAll - analysed.stats.totalDuration) < 1e-6);
   console.log("Hike / bootpack detection & lodge drift rejection test: PASS");
+}
+
+// The map uses downhill pitch from the run chart, even when a run is selected.
+{
+  const day = analyzeTrack(parseGPX(makeSyntheticSkiDay()));
+  const angles = [-3, 5, 10, 20, 30, 40];
+  assert.deepEqual(angles.map(pitchColor), PITCH_LEGEND.map(b => b.color));
+  day.derived.slopeDeg.splice(0, angles.length, ...angles);
+  day.fixPhase.splice(0, 9, "run", "run", "run", "run", "run", "run", "lift", "hike", "idle");
+  day.derived.dt[3] = 61;
+  const lines = buildTrackSegments(day, "pitch", { startIdx: 0, endIdx: 8 });
+  assert.deepEqual(lines.map(line => line.color), [
+    ...PITCH_LEGEND.map(b => b.color), MAP_LIFT_COLOR, PHASE_COLORS.hike, PHASE_COLORS.idle,
+  ]);
+  assert.equal(lines[2].positions.length, 1, "No line across a GPS gap");
+  assert.deepEqual(buildTrackSegments(day, "pitch", { startIdx: 3, endIdx: 5 }).map(line => line.color),
+    angles.slice(3).map(pitchColor));
+  console.log("Pitch colors, selection bounds and recording gaps: PASS");
 }
 
 // GPS pauses during a skin tour. The biggest gain can be too shallow on its own.
