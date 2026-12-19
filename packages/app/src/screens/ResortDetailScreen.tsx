@@ -213,9 +213,7 @@ export function ResortDetailScreen() {
       } else {
         nextAliases[officialName] = trimmed;
       }
-      const updated: Settings = { ...settings, resortAliases: nextAliases };
-      await saveSettings(updated);
-      setSettings(updated);
+      await saveSettings({ resortAliases: nextAliases });
       setAliasDraft(nextAliases[officialName] ?? "");
       setEditingAlias(false);
     } finally {
@@ -301,9 +299,7 @@ export function ResortDetailScreen() {
                       if (!settings) return;
                       const nextAliases = { ...(settings.resortAliases ?? {}) };
                       delete nextAliases[officialName];
-                      const updated: Settings = { ...settings, resortAliases: nextAliases };
-                      await saveSettings(updated);
-                      setSettings(updated);
+                      await saveSettings({ resortAliases: nextAliases });
                       setEditingAlias(false);
                     })();
                   }}

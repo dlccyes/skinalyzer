@@ -11,7 +11,7 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "tsx test/options.ts"
+    "test": "tsx test/options.ts && tsx test/settingsSync.ts"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",

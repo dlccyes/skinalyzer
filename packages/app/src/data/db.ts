@@ -17,9 +17,11 @@ import {
   DEFAULT_VISIBLE,
   migrateLegacySettings,
 } from "./model";
+import { mergeEdits } from "./mergeEdits";
 import { getPlatform } from "../platform";
 
 let cache: DbDocument | null = null;
+let lastRaw: string | null = null;
 const dirtyListeners = new Set<() => void>();
 const changeListeners = new Set<() => void>();
 
@@ -291,6 +293,8 @@ export function getResolvedSnowOptions(settings: Settings | null | undefined): s
 export async function loadDb(): Promise<DbDocument> {
   if (cache) return cache;
   const raw = await getPlatform().storage.readRaw();
+  if (cache) return cache;
+  if (getPlatform().storage.updateRaw) lastRaw = raw;
   if (raw) {
     try {
       const doc = JSON.parse(raw) as DbDocument;
@@ -331,11 +335,36 @@ export async function saveDb(doc: DbDocument, opts?: { markDirty?: boolean }): P
     doc.settings.lastModifiedAt = Date.now();
   }
   cache = doc;
-  await getPlatform().storage.writeRaw(JSON.stringify(doc));
+  const storage = getPlatform().storage;
+  if (storage.updateRaw) {
+    let saved = "";
+    await storage.updateRaw(current => {
+      if (current && lastRaw && current !== lastRaw) {
+        const merged = mergeEdits(JSON.parse(lastRaw), doc, JSON.parse(current));
+        doc.settings = { ...DEFAULT_SETTINGS, ...merged.settings };
+        doc.sessions = merged.sessions;
+      }
+      saved = JSON.stringify(doc);
+      return saved;
+    });
+    lastRaw = saved;
+  } else {
+    await storage.writeRaw(JSON.stringify(doc));
+  }
   emitChanged();
   if (opts?.markDirty) {
     emitDirty();
   }
+}
+
+// A sleeping tab may still hold a pre-deletion cache when a backup starts.
+export async function refreshSharedDb() {
+  const doc = await loadDb();
+  const storage = getPlatform().storage;
+  if (storage.updateRaw && lastRaw && await storage.readRaw() !== lastRaw) {
+    await saveDb(doc);
+  }
+  return doc;
 }
 
 export function listSessions(): SkiSessionRecord[] {
@@ -385,10 +414,20 @@ export async function getSettings(): Promise<Settings> {
   return doc.settings;
 }
 
-export async function saveSettings(settings: Settings, opts?: { markDirty?: boolean }): Promise<void> {
+export async function saveSettings(patch: Partial<Settings>, opts?: { markDirty?: boolean }): Promise<Settings> {
   const doc = await loadDb();
-  doc.settings = settings;
+  // Option management and sync own their fields, even if an older caller
+  // passes us an entire screen snapshot.
+  const next = { ...doc.settings };
+  for (const key of [
+    "columns", "filters", "sort", "units", "dateFormat", "resortAliases", "mapBase", "showPistes",
+    "minRunVertM", "minLiftVertM", "runBridgeGapSec", "liftBridgeGapSec", "stopSpeedMs", "minStopDurationSec",
+  ] as const) {
+    if (key in patch) Object.assign(next, { [key]: patch[key] });
+  }
+  doc.settings = next;
   await saveDb(doc, opts);
+  return doc.settings;
 }
 
 function updateOptionFilters(doc: DbDocument, field: FilterRule["field"], oldId: string, newId?: string) {
@@ -610,6 +649,8 @@ export async function clearAllData(): Promise<void> {
     sessions: [],
     settings: { ...DEFAULT_SETTINGS, github: prev.github, demoSeeded: true },
   };
-  await getPlatform().storage.writeRaw(JSON.stringify(cache));
+  const reset = JSON.stringify(cache);
+  await getPlatform().storage.writeRaw(reset);
+  if (getPlatform().storage.updateRaw) lastRaw = reset;
   emitChanged();
 }

@@ -101,23 +101,29 @@ html, body, #root {
   flex-wrap: wrap;
   justify-content: flex-end;
 }
-.session-actions .sync-pill { min-width: 0; }
+.session-actions .header-record { min-width: 36px; min-height: 32px; }
+.session-actions .header-record .live-dot {
+  width: 12px;
+  height: 12px;
+  margin: 0;
+  outline: 1.5px solid currentColor;
+  outline-offset: 2px;
+}
 @media (max-width: 480px) {
   .app-header:has(.session-actions) { padding-inline: 8px; gap: 4px; }
-  .session-actions .btn { padding-inline: 7px; min-height: 36px; }
+  .session-actions .btn { padding-inline: 7px; min-width: 36px; min-height: 36px; }
   .session-actions .sync-pill { padding: 6px; }
 }
-@media (max-width: 400px) {
-  .app-header:has(.session-actions) .app-brand { display: none; }
-  .session-actions { flex: 1; }
-  .session-actions .sync-pill { margin-right: auto; }
-}
 @media (max-width: 375px) {
-  /* Live tracking remains in More. Keep Settings on the first line during sync. */
-  .session-actions:has(.sync-pill) .header-record { display: none; }
-  .session-actions .btn { min-width: 36px; }
+  .session-actions .sync-pill {
+    width: 36px;
+    height: 36px;
+    font-size: 0;
+    gap: 0;
+    justify-content: center;
+  }
+  .session-actions .sync-pill svg { width: 16px; height: 16px; }
 }
-
 
 @media (max-width: 640px) {
   .app-brand { flex: 0 0 auto; }

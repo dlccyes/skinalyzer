@@ -1,5 +1,6 @@
 import { getPlatform } from "../platform";
-import { loadDb, onDbDirty, saveDb, saveSettings } from "./db";
+import { loadDb, onDbDirty, refreshSharedDb, saveDb } from "./db";
+import { mergeEdits } from "./mergeEdits";
 import { stripDemoSessionsFromDoc } from "./demo";
 import { readTrack, saveTrack } from "./trackStore";
 import { ANALYSIS_VERSION, migrateLegacySettings, type DbDocument, type Settings, type SkiSessionRecord } from "./model";
@@ -286,8 +287,46 @@ async function getBranchHead(
   }
 }
 
-async function performGitHubBackup(onProgress?: (p: GitHubProgress) => void): Promise<void> {
-  const doc = await loadDb();
+// A device can have pending edits while another has already pushed a deletion.
+// Compare both to the last synced version before creating the replacement index.
+async function reconcileBackup(
+  doc: DbDocument, repo: string, token: string, lastSha: string,
+  head: { commitSha: string; tree: TreeEntry[] },
+) {
+  const indexSha = head.tree.find(entry => entry.path === "index.json")?.sha;
+  if (!indexSha) throw new Error("Missing remote backup index");
+  const [base, latest] = await Promise.all([
+    ghJson<GitHubBackupIndex>(`${GH_API}/repos/${repo}/contents/index.json?ref=${lastSha}`, token, {
+      headers: { Accept: "application/vnd.github.raw+json" },
+    }).then(response => response.data),
+    ghRawBlob(repo, indexSha, token).then(raw => JSON.parse(raw) as GitHubBackupIndex),
+  ]);
+  if (base.format !== "skinalyzer-github-backup" || latest.format !== base.format) {
+    throw new Error("Invalid backup index");
+  }
+  const local = new Map(doc.sessions.map(day => [day.id, day]));
+  const previous = new Set(base.sessions.map(day => day.id));
+  await runPool(latest.sessions, BLOB_CONCURRENCY, async day => {
+    const existing = local.get(day.id);
+    if (existing || day.manual || previous.has(day.id)) return;
+    const track = latest.tracks[day.id];
+    const sha = head.tree.find(entry => entry.path === track?.path)?.sha;
+    if (!track || !sha) throw new Error("Missing track in remote backup");
+    day.trackRef = await saveTrack(day.id, track.ext, await ghRawBlob(repo, sha, token));
+  });
+  const merged = mergeEdits(base, doc, latest);
+  for (const day of merged.sessions) {
+    const existing = local.get(day.id);
+    if (existing) day.trackRef = existing.trackRef;
+  }
+  doc.sessions = merged.sessions;
+  doc.settings = { ...doc.settings, ...merged.settings };
+  doc.settings.github = { ...doc.settings.github!, lastSyncedSha: head.commitSha };
+  await saveDb(doc, { markDirty: true });
+}
+
+async function performGitHubBackup(onProgress?: (p: GitHubProgress) => void, retry = true): Promise<void> {
+  const doc = await refreshSharedDb();
   const cfg = doc.settings.github;
   if (!cfg?.connected || !cfg.repo) {
     throw new Error("GitHub backup is not connected");
@@ -299,8 +338,12 @@ async function performGitHubBackup(onProgress?: (p: GitHubProgress) => void): Pr
 
   const repo = cfg.repo;
   const branch = cfg.branch || DEFAULT_GITHUB_BRANCH;
-  const uploadStart = Date.now();
   onProgress?.({ stage: "preparing" });
+  let head = await getBranchHead(repo, branch, token);
+  if (head && cfg.lastSyncedSha && cfg.lastSyncedSha !== head.commitSha) {
+    await reconcileBackup(doc, repo, token, cfg.lastSyncedSha, head);
+  }
+  const uploadStart = Date.now();
 
   // Strip sync/device metadata from exported settings so secrets/sync state stay per-device.
   const {
@@ -335,8 +378,7 @@ async function performGitHubBackup(onProgress?: (p: GitHubProgress) => void): Pr
   };
   const indexJson = JSON.stringify(indexPayload, null, 2);
 
-  // Fetch branch head (bootstrap empty repos with an initial index.json commit if needed)
-  let head = await getBranchHead(repo, branch, token);
+  // Bootstrap empty repositories.
   if (!head) {
     await ghJson(
       `${GH_API}/repos/${repo}/contents/index.json`,
@@ -463,14 +505,11 @@ async function performGitHubBackup(onProgress?: (p: GitHubProgress) => void): Pr
   try {
     committedSha = await commitTree(head);
   } catch (err) {
-    // Retry once if branch moved while uploading blobs
-    if ((err as { status?: number }).status === 422) {
-      const latestHead = await getBranchHead(repo, branch, token);
-      if (!latestHead) throw err;
-      committedSha = await commitTree(latestHead);
-    } else {
-      throw err;
+    // Rebuild the payload against the new head. Never re-use the stale blob.
+    if (retry && (err as { status?: number }).status === 422) {
+      return performGitHubBackup(onProgress, false);
     }
+    throw err;
   }
 
   const freshDoc = await loadDb();
@@ -481,7 +520,7 @@ async function performGitHubBackup(onProgress?: (p: GitHubProgress) => void): Pr
       lastBackupAt: editedDuringUpload ? uploadStart : Date.now(),
       lastSyncedSha: committedSha,
     };
-    await saveSettings(freshDoc.settings);
+    await saveDb(freshDoc);
   }
 }
 
@@ -625,15 +664,16 @@ export async function connectGitHub(
 
   await setToken(token);
   const doc = await loadDb();
-  const sameRepo = doc.settings.github?.repo === data.full_name;
+  const sameRepo = doc.settings.github?.repo === data.full_name && doc.settings.github.branch === branch;
   doc.settings.github = {
     connected: true,
     repo: data.full_name,
     branch,
     connectedAt: Date.now(),
+    lastSyncedSha: sameRepo ? doc.settings.github?.lastSyncedSha : undefined,
     lastBackupAt: sameRepo ? doc.settings.github?.lastBackupAt : undefined,
   };
-  await saveSettings(doc.settings);
+  await saveDb(doc);
   emit({ status: "synced", lastBackupAt: doc.settings.github.lastBackupAt });
 }
 
@@ -646,8 +686,9 @@ export async function disconnectGitHub(): Promise<void> {
     repo: doc.settings.github?.repo ?? DEFAULT_GITHUB_REPO,
     branch: doc.settings.github?.branch ?? DEFAULT_GITHUB_BRANCH,
     lastBackupAt: doc.settings.github?.lastBackupAt,
+    lastSyncedSha: doc.settings.github?.lastSyncedSha,
   };
-  await saveSettings(doc.settings);
+  await saveDb(doc);
   emit({ status: "disconnected" });
 }
 
@@ -800,7 +841,7 @@ export async function restoreFromGitHub(
 }
 
 export async function pullFromGitHub(): Promise<{ changed: boolean; message: string }> {
-  const doc = await loadDb();
+  const doc = await refreshSharedDb();
   const cfg = doc.settings.github;
   if (!cfg?.connected || !cfg.repo) {
     throw new Error("GitHub backup is not connected");
@@ -833,6 +874,12 @@ export async function pullFromGitHub(): Promise<{ changed: boolean; message: str
       }
       emit({ status: "synced", lastBackupAt: cfg.lastBackupAt });
       return { changed: false, message: "Remote backup is empty" };
+    }
+
+    if (cfg.lastSyncedSha && localPending && remoteHeadSha !== cfg.lastSyncedSha) {
+      await performGitHubBackup();
+      emit({ status: "synced", lastBackupAt: doc.settings.github?.lastBackupAt });
+      return { changed: true, message: "Merged remote changes and pushed local edits" };
     }
 
     if (cfg.lastSyncedSha && remoteHeadSha === cfg.lastSyncedSha) {
@@ -919,6 +966,12 @@ export async function pullFromGitHub(): Promise<{ changed: boolean; message: str
         return { ...rec, trackRef };
       });
 
+      if (hasPendingGitHubBackup(doc)) {
+        // The user edited the day or its options while tracks were downloading.
+        await performGitHubBackup();
+        emit({ status: "synced", lastBackupAt: doc.settings.github?.lastBackupAt });
+        return { changed: true, message: "Synced edits made during download" };
+      }
       doc.sessions = nextSessions;
     } else {
       const missingRemote = index.sessions.filter((r) => !localById.has(r.id));

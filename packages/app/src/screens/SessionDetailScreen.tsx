@@ -32,6 +32,7 @@ import {
   getSettings,
   listSessions,
   loadDb,
+  onDbChanged,
   saveSettings,
   updateSession,
 } from "../data/db";
@@ -65,6 +66,22 @@ export function SessionDetailScreen() {
   const [fullSettings, setFullSettings] = useState<Settings | null>(null);
   const [trailAnalysis, setTrailAnalysis] = useState<SessionTrailAnalysis | null>(null);
   const [trailStatus, setTrailStatus] = useState<"idle" | "loading" | "ready" | "error">("idle");
+
+  // Sync and other tabs can change the choices while this screen stays open.
+  // Leave unsaved note text alone.
+  useEffect(() => onDbChanged(() => {
+    if (!id) return;
+    const record = getSession(id);
+    if (record) setRec({ ...record });
+    void getSettings().then(cfg => {
+      setFullSettings(cfg);
+      setResorts(cfg.resorts);
+      setActivities(getResolvedActivities(cfg, listSessions()));
+      setGears(getResolvedGears(cfg, listSessions()));
+      setWeatherOptions(getResolvedWeatherOptions(cfg));
+      setSnowOptions(getResolvedSnowOptions(cfg));
+    });
+  }), [id]);
 
   const runTrailLookup = useCallback(async (sessionId: string, target: SkiSession, forceRefresh = false) => {
     if (target.runs.length === 0 && target.lifts.length === 0) return;
@@ -215,27 +232,21 @@ export function SessionDetailScreen() {
   const handleUnitsChange = async (next: UnitSystem) => {
     setUnits(next);
     if (fullSettings) {
-      const updated = { ...fullSettings, units: next };
-      setFullSettings(updated);
-      await saveSettings(updated);
+      setFullSettings(await saveSettings({ units: next }));
     }
   };
 
   const handleMapBaseChange = async (base: MapBase) => {
     setMapBase(base);
     if (fullSettings) {
-      const updated = { ...fullSettings, mapBase: base };
-      setFullSettings(updated);
-      await saveSettings(updated);
+      setFullSettings(await saveSettings({ mapBase: base }));
     }
   };
 
   const handleShowPistesChange = async (show: boolean) => {
     setShowPistes(show);
     if (fullSettings) {
-      const updated = { ...fullSettings, showPistes: show };
-      setFullSettings(updated);
-      await saveSettings(updated);
+      setFullSettings(await saveSettings({ showPistes: show }));
     }
   };
 

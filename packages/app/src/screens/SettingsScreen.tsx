@@ -75,9 +75,9 @@ export function SettingsScreen() {
     return unsub;
   }, []);
 
-  const persist = async (next: Settings) => {
-    setSettings(next);
-    await saveSettings(next, { markDirty: true });
+  const persist = async (patch: Partial<Settings>) => {
+    setSettings(current => current && { ...current, ...patch });
+    await saveSettings(patch, { markDirty: true });
   };
 
   const toast = (msg: string) => {
@@ -103,8 +103,8 @@ export function SettingsScreen() {
   };
 
   const recalcTimer = useRef<number | null>(null);
-  const persistAndRecalc = (next: Settings) => {
-    void persist(next);
+  const persistAndRecalc = (patch: Partial<Settings>) => {
+    void persist(patch);
     if (recalcTimer.current != null) clearTimeout(recalcTimer.current);
     recalcTimer.current = window.setTimeout(() => {
       recalcTimer.current = null;
@@ -228,7 +228,7 @@ export function SettingsScreen() {
                 key={sys}
                 type="button"
                 className={settings.units === sys ? "active" : ""}
-                onClick={() => persist({ ...settings, units: sys })}
+                onClick={() => persist({ units: sys })}
               >
                 {sys === "imperial" ? "Imperial (ft / mi / mph)" : "Metric (m / km / km/h)"}
               </button>
@@ -242,14 +242,14 @@ export function SettingsScreen() {
             <button
               type="button"
               className={settings.dateFormat === "ymd" ? "active" : ""}
-              onClick={() => persist({ ...settings, dateFormat: "ymd" })}
+              onClick={() => persist({ dateFormat: "ymd" })}
             >
               YYYY-MM-DD
             </button>
             <button
               type="button"
               className={settings.dateFormat === "dmy" ? "active" : ""}
-              onClick={() => persist({ ...settings, dateFormat: "dmy" })}
+              onClick={() => persist({ dateFormat: "dmy" })}
             >
               DD.MM.YYYY
             </button>
@@ -270,7 +270,7 @@ export function SettingsScreen() {
                 value={settings.minRunVertM}
                 onChange={(e) => {
                   const n = Math.round(Number(e.target.value));
-                  if (Number.isFinite(n)) persistAndRecalc({ ...settings, minRunVertM: Math.max(10, Math.min(300, n)) });
+                  if (Number.isFinite(n)) persistAndRecalc({ minRunVertM: Math.max(10, Math.min(300, n)) });
                 }}
               />
               <span className="settings-input-unit">m</span>
@@ -289,7 +289,7 @@ export function SettingsScreen() {
                 value={settings.runBridgeGapSec}
                 onChange={(e) => {
                   const n = Math.round(Number(e.target.value));
-                  if (Number.isFinite(n)) persistAndRecalc({ ...settings, runBridgeGapSec: Math.max(0, Math.min(3600, n)) });
+                  if (Number.isFinite(n)) persistAndRecalc({ runBridgeGapSec: Math.max(0, Math.min(3600, n)) });
                 }}
               />
               <span className="settings-input-unit">s</span>
@@ -308,7 +308,7 @@ export function SettingsScreen() {
                 value={settings.minLiftVertM}
                 onChange={(e) => {
                   const n = Math.round(Number(e.target.value));
-                  if (Number.isFinite(n)) persistAndRecalc({ ...settings, minLiftVertM: Math.max(10, Math.min(300, n)) });
+                  if (Number.isFinite(n)) persistAndRecalc({ minLiftVertM: Math.max(10, Math.min(300, n)) });
                 }}
               />
               <span className="settings-input-unit">m</span>
@@ -327,7 +327,7 @@ export function SettingsScreen() {
                 value={settings.liftBridgeGapSec}
                 onChange={(e) => {
                   const n = Math.round(Number(e.target.value));
-                  if (Number.isFinite(n)) persistAndRecalc({ ...settings, liftBridgeGapSec: Math.max(0, Math.min(300, n)) });
+                  if (Number.isFinite(n)) persistAndRecalc({ liftBridgeGapSec: Math.max(0, Math.min(300, n)) });
                 }}
               />
               <span className="settings-input-unit">s</span>

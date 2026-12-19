@@ -142,9 +142,9 @@ export function SessionsListScreen() {
     }
   };
 
-  const persistSettings = async (next: Settings) => {
-    setSettings(next);
-    await saveSettings(next);
+  const persistSettings = async (patch: Partial<Settings>) => {
+    setSettings(current => current && { ...current, ...patch });
+    await saveSettings(patch);
   };
 
   const handleDeleteSession = async (id: string) => {
@@ -268,7 +268,7 @@ export function SessionsListScreen() {
     const rule: FilterRule = val === UNKNOWN_KEY
       ? { field: breakdownDim, op: "isUnknown", value: "" }
       : { field: breakdownDim, op: "equals", value: val };
-    persistSettings({ ...settings, filters: activeDimFilter === val ? others : [...others, rule] });
+    persistSettings({ filters: activeDimFilter === val ? others : [...others, rule] });
   }
 
   if (!settings) {
@@ -301,30 +301,23 @@ export function SessionsListScreen() {
           <button
             type="button"
             className="btn btn-sm btn-ghost header-btn-wide"
-            onClick={() => navigate("/heatmap")}
-          >
-            🗺️ Heatmap
-          </button>
-          <button
-            type="button"
-            className="btn btn-sm btn-ghost header-btn-wide"
             onClick={() => setShowColumnSheet(true)}
           >
             Columns
           </button>
           <DriveSyncPill />
+          <ImportButton onImported={reload} />
           {getPlatform().tracker && (
             <button
               type="button"
               className={`btn btn-sm header-record ${liveStatus?.active ? "btn-live-active" : "btn-ghost"}`}
               onClick={() => navigate("/live")}
-              title="Live GPS tracking"
+              aria-label={liveStatus?.active ? "Return to live recording" : "Record"}
+              title={liveStatus?.active ? "Return to live recording" : "Record a GPS track"}
             >
               <span className={`live-dot${liveStatus?.active ? (liveStatus.paused ? " live-dot-paused" : "") : " live-dot-idle"}`} aria-hidden="true" />
-              {liveStatus?.active ? "Live" : "Record"}
             </button>
           )}
-          <ImportButton onImported={reload} />
           <button
             type="button"
             className="btn btn-sm btn-ghost header-btn-wide"
@@ -409,7 +402,7 @@ export function SessionsListScreen() {
         <span role="status">{filtered.length} of {sessions.length} days</span>
         {settings.filters.length > 0 && (
           <button type="button" className="btn btn-sm btn-ghost track-reset" onClick={() => {
-            void persistSettings({ ...settings, filters: [] });
+            void persistSettings({ filters: [] });
             setShowFilters(false);
           }}>Reset</button>
         )}
@@ -417,7 +410,7 @@ export function SessionsListScreen() {
       {showFilters && (
         <FilterBar
           filters={settings.filters}
-          onChange={(filters) => persistSettings({ ...settings, filters })}
+          onChange={(filters) => persistSettings({ filters })}
           units={settings.units}
           resorts={resorts}
           resortAliases={settings.resortAliases}
@@ -529,7 +522,7 @@ export function SessionsListScreen() {
             units={settings.units}
             dateFormat={settings.dateFormat}
             resortAliases={settings.resortAliases}
-            onSortChange={(sort) => persistSettings({ ...settings, sort })}
+            onSortChange={(sort) => persistSettings({ sort })}
             onDeleteSession={handleDeleteSession}
             onTrySample={getPlatform().loadSampleTrack ? handleTrySample : undefined}
             sampleLoading={sampleLoading}
@@ -546,7 +539,7 @@ export function SessionsListScreen() {
       {showColumnSheet && (
         <ColumnConfigSheet
           columns={settings.columns}
-          onChange={(columns) => persistSettings({ ...settings, columns })}
+          onChange={(columns) => persistSettings({ columns })}
           onClose={() => setShowColumnSheet(false)}
         />
       )}
@@ -564,9 +557,6 @@ export function SessionsListScreen() {
                   {liveStatus?.active ? "🔴 Return to Live Track" : "🔴 Live GPS Tracking"}
                 </button>
               )}
-              <button type="button" className="overflow-menu-item" onClick={() => { navigate("/heatmap"); setShowOverflowMenu(false); }}>
-                🗺️ Multi-day Heatmap
-              </button>
               <button type="button" className="overflow-menu-item" onClick={() => { setShowColumnSheet(true); setShowOverflowMenu(false); }}>
                 Columns
               </button>

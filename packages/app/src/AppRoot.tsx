@@ -11,6 +11,7 @@ import { ManualSessionScreen } from "./screens/ManualSessionScreen";
 import { SettingsScreen } from "./screens/SettingsScreen";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { UpdateModal } from "./components/UpdateModal";
+import { refreshSharedDb } from "./data/db";
 import { initGitHubAutoBackup } from "./data/github";
 import {
   checkForAppUpdate,
@@ -37,6 +38,7 @@ export function AppRoot() {
 
     const onVisibility = () => {
       if (typeof document !== "undefined" && !document.hidden) {
+        void refreshSharedDb();
         void checkForAppUpdate(false);
       }
     };

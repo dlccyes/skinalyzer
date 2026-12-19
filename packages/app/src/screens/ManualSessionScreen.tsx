@@ -23,6 +23,7 @@ import {
   getSettings,
   listSessions,
   loadDb,
+  onDbChanged,
   updateSession,
 } from "../data/db";
 import { ConditionsEditor } from "../components/ConditionsEditor";
@@ -91,6 +92,16 @@ export function ManualSessionScreen() {
       }
     })();
   }, [id]);
+
+  useEffect(() => onDbChanged(() => {
+    void getSettings().then(cfg => {
+      setResorts(cfg.resorts);
+      setActivities(getResolvedActivities(cfg, listSessions()));
+      setGears(getResolvedGears(cfg, listSessions()));
+      setWeatherOptions(getResolvedWeatherOptions(cfg));
+      setSnowOptions(getResolvedSnowOptions(cfg));
+    });
+  }), []);
 
   const handleSave = async () => {
     const startTime = new Date(`${date}T09:00:00`).getTime();

@@ -58,6 +58,16 @@ export async function idbSet(store: StoreName, key: string, value: string): Prom
   await withStore(store, "readwrite", (s) => s.put(value, key));
 }
 
+export async function idbUpdate(store: StoreName, key: string, update: (raw: string | null) => string) {
+  await withStore(store, "readwrite", (s) => {
+    const request = s.get(key);
+    request.onsuccess = () => {
+      const current = request.result;
+      s.put(update(typeof current === "string" ? current : null), key);
+    };
+  });
+}
+
 export async function idbDelete(store: StoreName, key: string): Promise<void> {
   await withStore(store, "readwrite", (s) => s.delete(key));
 }

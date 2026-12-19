@@ -3,6 +3,8 @@ import type { ActivityType, Fix, UnitSystem } from "@skinalyzer/core";
 export interface StorageAdapter {
   readRaw(): Promise<string | null>;
   writeRaw(json: string): Promise<void>;
+  /** Shared browser storage can reconcile another tab's writes in one transaction. */
+  updateRaw?(update: (current: string | null) => string): Promise<void>;
 }
 
 export interface SecretAdapter {

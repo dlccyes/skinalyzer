@@ -266,27 +266,21 @@ export function LiveTrackScreen() {
   const handleUnitsChange = async (next: UnitSystem) => {
     setUnits(next);
     if (settings) {
-      const updated = { ...settings, units: next };
-      setSettings(updated);
-      await saveSettings(updated);
+      setSettings(await saveSettings({ units: next }));
     }
   };
 
   const handleMapBaseChange = async (base: MapBase) => {
     setMapBase(base);
     if (settings) {
-      const updated = { ...settings, mapBase: base };
-      setSettings(updated);
-      await saveSettings(updated);
+      setSettings(await saveSettings({ mapBase: base }));
     }
   };
 
   const handleShowPistesChange = async (show: boolean) => {
     setShowPistes(show);
     if (settings) {
-      const updated = { ...settings, showPistes: show };
-      setSettings(updated);
-      await saveSettings(updated);
+      setSettings(await saveSettings({ showPistes: show }));
     }
   };
 

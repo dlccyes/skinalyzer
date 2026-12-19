@@ -41,11 +41,15 @@ const optionKeys = {
 } as const;
 
 export async function moveOption(field: OptionField, items: string[], index: number, offset: number) {
-  const next = [...items];
-  const [item] = next.splice(index, 1);
-  next.splice(index + offset, 0, item);
   const doc = await db.loadDb();
-  doc.settings[optionKeys[field]] = next;
+  const key = optionKeys[field];
+  const next = [...(doc.settings[key] ?? items)];
+  const from = next.indexOf(items[index]);
+  const to = next.indexOf(items[index + offset]);
+  if (from < 0 || to < 0) return next;
+  const [item] = next.splice(from, 1);
+  next.splice(to, 0, item);
+  doc.settings[key] = next;
   await db.saveDb(doc, { markDirty: true });
-  return next;
+  return doc.settings[key] ?? [];
 }
