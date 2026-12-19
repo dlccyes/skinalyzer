@@ -123,9 +123,10 @@ export function SessionDetailScreen() {
         if (cancelled) return;
         const parsed = parseGPX(text, record.fileName ?? "session.gpx");
         // Overlay persisted user metadata onto parsed meta for display
+        const resolvedResort = record.resort ?? parsed.meta.resort;
         parsed.meta = {
           ...parsed.meta,
-          resort: record.resort ?? parsed.meta.resort,
+          resort: resolvedResort ? formatResortName(resolvedResort, cfg.resortAliases) : undefined,
           activity: record.activity ?? parsed.meta.activity,
           gear: record.gear ?? parsed.meta.gear,
           season: record.season ?? parsed.meta.season,
@@ -143,7 +144,8 @@ export function SessionDetailScreen() {
     if (!rec) return;
     await updateSession(rec.id, { resort });
     setRec((r) => (r ? { ...r, resort } : r));
-    setSession((s) => (s ? { ...s, meta: { ...s.meta, resort } } : s));
+    const display = resort ? formatResortName(resort, fullSettings?.resortAliases) : undefined;
+    setSession((s) => (s ? { ...s, meta: { ...s.meta, resort: display } } : s));
     setResorts(updatedResorts);
   };
 
@@ -214,7 +216,12 @@ export function SessionDetailScreen() {
       <div className="detail-fields">
         <div className="detail-field">
           <label className="detail-field-label">Resort</label>
-          <ResortSelect value={rec.resort ?? ""} resorts={resorts} onResortChange={handleResortChange} />
+          <ResortSelect
+            value={rec.resort ?? ""}
+            resorts={resorts}
+            resortAliases={fullSettings?.resortAliases}
+            onResortChange={handleResortChange}
+          />
         </div>
         <div className="detail-field-pair">
           <div className="detail-field">
@@ -319,6 +326,7 @@ export function SessionDetailScreen() {
         {rec?.manual ? (
           <ManualDetailView
             rec={rec}
+            displayResort={displayResort}
             units={units}
             dateFormat={dateFormat}
             summarySlot={summarySlot}
@@ -351,11 +359,13 @@ export function SessionDetailScreen() {
 
 function ManualDetailView({
   rec,
+  displayResort,
   units,
   dateFormat,
   summarySlot,
 }: {
   rec: SkiSessionRecord;
+  displayResort: string;
   units: UnitSystem;
   dateFormat: "dmy" | "ymd";
   summarySlot: React.ReactNode;
@@ -373,7 +383,7 @@ function ManualDetailView({
       <div className="card">
         <div className="manual-stats-grid" style={{ padding: 16 }}>
           {stat("Date", `${formatDate(rec.startTime, rec.tzOffsetMinutes ?? 0, dateFormat)} ${formatClockHM(rec.startTime, rec.tzOffsetMinutes ?? 0)}`)}
-          {stat("Resort", rec.resort ?? "")}
+          {stat("Resort", displayResort)}
           {stat("Season", rec.season ?? "")}
           {stat("Activity", rec.activity)}
           {stat("Gear", rec.gear ?? "")}

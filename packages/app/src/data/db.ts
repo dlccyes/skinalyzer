@@ -1,3 +1,4 @@
+import { normalizeResortName } from "@skinalyzer/core";
 import type { ColumnConfig, DbDocument, Settings, SkiSessionRecord } from "./model";
 import {
   ALL_FIELDS,
@@ -152,7 +153,7 @@ export async function saveSettings(settings: Settings, opts?: { markDirty?: bool
 
 export async function addResortOption(name: string): Promise<string[]> {
   const doc = await loadDb();
-  const trimmed = name.trim();
+  const trimmed = normalizeResortName(name);
   let changed = false;
   if (trimmed && !doc.settings.resorts.includes(trimmed)) {
     doc.settings.resorts = [...doc.settings.resorts, trimmed].sort();

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import { useNavigate } from "react-router-dom";
+import { normalizeResortName } from "@skinalyzer/core";
 import { deleteSession, getSettings, loadDb, onDbChanged, saveSettings } from "../data/db";
 import { deleteTrack } from "../data/trackStore";
 import { ANALYSIS_VERSION, type FilterRule, type Settings, type SkiSessionRecord } from "../data/model";
@@ -192,8 +193,17 @@ export function SessionsListScreen() {
     [sessions],
   );
   const resorts = useMemo(() => {
-    const set = new Set(settings?.resorts ?? []);
-    for (const s of sessions) if (s.resort) set.add(s.resort);
+    const set = new Set<string>();
+    for (const r of settings?.resorts ?? []) {
+      const norm = normalizeResortName(r);
+      if (norm) set.add(norm);
+    }
+    for (const s of sessions) {
+      if (s.resort) {
+        const norm = normalizeResortName(s.resort);
+        if (norm) set.add(norm);
+      }
+    }
     return [...set].sort();
   }, [sessions, settings?.resorts]);
 
@@ -382,6 +392,7 @@ export function SessionsListScreen() {
           onChange={(filters) => persistSettings({ ...settings, filters })}
           units={settings.units}
           resorts={resorts}
+          resortAliases={settings.resortAliases}
           seasons={seasons}
           gears={gears}
           creators={creators}

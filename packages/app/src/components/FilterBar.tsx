@@ -7,13 +7,14 @@ import {
   type FilterOp,
   type FilterRule,
 } from "../data/model";
-import { formatHhMm, parseHhMm, type UnitSystem } from "@skinalyzer/core";
+import { formatHhMm, formatResortName, normalizeResortName, parseHhMm, type UnitSystem } from "@skinalyzer/core";
 
 interface Props {
   filters: FilterRule[];
   onChange: (filters: FilterRule[]) => void;
   units: UnitSystem;
   resorts: string[];
+  resortAliases?: Record<string, string>;
   seasons: string[];
   gears: string[];
   creators: string[];
@@ -72,13 +73,14 @@ interface ValueInputProps {
   type: FilterFieldType;
   units: UnitSystem;
   resorts: string[];
+  resortAliases?: Record<string, string>;
   seasons: string[];
   gears: string[];
   creators: string[];
   onChange: (value: FilterRule["value"]) => void;
 }
 
-function ValueInput({ rule, type, units, resorts, seasons, gears, creators, onChange }: ValueInputProps) {
+function ValueInput({ rule, type, units, resorts, resortAliases, seasons, gears, creators, onChange }: ValueInputProps) {
   const ul = unitLabel(type, units);
 
   if (type === "enum") {
@@ -89,14 +91,22 @@ function ValueInput({ rule, type, units, resorts, seasons, gears, creators, onCh
             : rule.field === "gear" ? gears
               : rule.field === "creator" ? creators
                 : [];
+    const currentVal =
+      rule.field === "resort" && rule.value
+        ? normalizeResortName(String(rule.value))
+        : String(rule.value);
     return (
       <select
         className="filter-value"
-        value={String(rule.value)}
+        value={currentVal}
         onChange={(e) => onChange(e.target.value)}
       >
         <option value="">— any —</option>
-        {opts.map((o) => <option key={o} value={o}>{o}</option>)}
+        {opts.map((o) => (
+          <option key={o} value={o}>
+            {rule.field === "resort" ? formatResortName(o, resortAliases) : o}
+          </option>
+        ))}
       </select>
     );
   }
@@ -164,7 +174,7 @@ function ValueInput({ rule, type, units, resorts, seasons, gears, creators, onCh
   );
 }
 
-export function FilterBar({ filters, onChange, units, resorts, seasons, gears, creators }: Props) {
+export function FilterBar({ filters, onChange, units, resorts, resortAliases, seasons, gears, creators }: Props) {
   const addFilter = () => {
     onChange([...filters, { field: "resort", op: "equals", value: "" }]);
   };
@@ -214,6 +224,7 @@ export function FilterBar({ filters, onChange, units, resorts, seasons, gears, c
                 type={type}
                 units={units}
                 resorts={resorts}
+                resortAliases={resortAliases}
                 seasons={seasons}
                 gears={gears}
                 creators={creators}

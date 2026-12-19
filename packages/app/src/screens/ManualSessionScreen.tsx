@@ -4,6 +4,7 @@ import {
   ANALYSIS_VERSION,
   deriveSeason,
   formatHhMm,
+  normalizeResortName,
   parseHhMm,
   type ActivityType,
 } from "@skinalyzer/core";
@@ -31,6 +32,7 @@ export function ManualSessionScreen() {
 
   const [units, setUnits] = useState<"metric" | "imperial">("imperial");
   const [resorts, setResorts] = useState<string[]>([]);
+  const [resortAliases, setResortAliases] = useState<Record<string, string>>({});
   const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [resort, setResort] = useState("");
   const [activity, setActivity] = useState<ActivityType>("ski");
@@ -48,11 +50,12 @@ export function ManualSessionScreen() {
       const cfg = await getSettings();
       setUnits(cfg.units);
       setResorts(cfg.resorts);
+      setResortAliases(cfg.resortAliases ?? {});
       if (id) {
         const rec = getSession(id);
         if (!rec) return;
         setDate(new Date(rec.startTime).toISOString().slice(0, 10));
-        setResort(rec.resort ?? "");
+        setResort(rec.resort ? normalizeResortName(rec.resort) : "");
         setActivity(rec.activity);
         setGear(rec.gear ?? "");
         setRuns(String(rec.runCount));
@@ -76,7 +79,8 @@ export function ManualSessionScreen() {
     const totalDuration = parseHhMm(duration);
     const runCount = Math.max(0, parseInt(runs, 10) || 0);
 
-    if (resort.trim()) await addResortOption(resort.trim());
+    const normalizedResort = resort.trim() ? normalizeResortName(resort.trim()) : "";
+    if (normalizedResort) await addResortOption(normalizedResort);
 
     const base: SkiSessionRecord = {
       id: id ?? generateId(),
@@ -87,7 +91,7 @@ export function ManualSessionScreen() {
       manual: true,
       startTime,
       tzOffsetMinutes: -new Date(startTime).getTimezoneOffset(),
-      resort: resort.trim() || undefined,
+      resort: normalizedResort || undefined,
       season: deriveSeason(startTime),
       activity,
       gear: gear.trim() || undefined,
@@ -138,7 +142,12 @@ export function ManualSessionScreen() {
         </div>
         <div className="form-field">
           <label>Resort</label>
-          <ResortSelect value={resort} resorts={resorts} onResortChange={(r, list) => { setResort(r); setResorts(list); }} />
+          <ResortSelect
+            value={resort}
+            resorts={resorts}
+            resortAliases={resortAliases}
+            onResortChange={(r, list) => { setResort(r); setResorts(list); }}
+          />
         </div>
         <div className="form-field">
           <label>Activity</label>

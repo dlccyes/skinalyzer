@@ -1,20 +1,34 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
+import { formatResortName, normalizeResortName } from "@skinalyzer/core";
 import { addResortOption } from "../data/db";
 
 interface Props {
   value: string;
   resorts: string[];
+  resortAliases?: Record<string, string>;
   onResortChange: (resort: string, updatedResorts: string[]) => void;
 }
 
-export function ResortSelect({ value, resorts, onResortChange }: Props) {
+export function ResortSelect({ value, resorts, resortAliases, onResortChange }: Props) {
   const [adding, setAdding] = useState(false);
   const [draft, setDraft] = useState("");
 
-  const options = value && !resorts.includes(value) ? [...resorts, value].sort() : resorts;
+  const canonicalValue = value ? normalizeResortName(value) : "";
+
+  const options = useMemo(() => {
+    const set = new Set<string>();
+    for (const r of resorts) {
+      const norm = normalizeResortName(r);
+      if (norm) set.add(norm);
+    }
+    if (canonicalValue) set.add(canonicalValue);
+    return [...set].sort((a, b) =>
+      formatResortName(a, resortAliases).localeCompare(formatResortName(b, resortAliases)),
+    );
+  }, [resorts, canonicalValue, resortAliases]);
 
   const commitNew = async () => {
-    const trimmed = draft.trim();
+    const trimmed = normalizeResortName(draft.trim());
     setAdding(false);
     setDraft("");
     if (!trimmed) return;
@@ -47,7 +61,7 @@ export function ResortSelect({ value, resorts, onResortChange }: Props) {
       <div className="site-select-row">
         <select
           className="site-select"
-          value={value}
+          value={canonicalValue}
           onChange={(e) => {
             if (e.target.value === "__add_new__") {
               setAdding(true);
@@ -58,7 +72,9 @@ export function ResortSelect({ value, resorts, onResortChange }: Props) {
         >
           <option value="">— Select resort —</option>
           {options.map((r) => (
-            <option key={r} value={r}>{r}</option>
+            <option key={r} value={r}>
+              {formatResortName(r, resortAliases)}
+            </option>
           ))}
           <option value="__add_new__">+ Add new resort…</option>
         </select>
