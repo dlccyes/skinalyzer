@@ -275,7 +275,7 @@ export function ElevationProfile({
   const hoverY = hover ? model.ys(derived.smoothAlt[hover.idx]) : 0;
 
   return (
-    <div className="card barogram">
+    <div className="card barogram" data-jump="Elevation">
       <div className="panel-title">
         <span>Elevation profile</span>
         <span className="baro-legend">

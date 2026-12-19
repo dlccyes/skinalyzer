@@ -1,5 +1,5 @@
 import { OptionPicker } from "../components/OptionPicker";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import type {
   ActivityType,
@@ -39,10 +39,12 @@ import { deleteTrack, readTrack } from "../data/trackStore";
 import { analyzeWithSettings } from "../data/analyze";
 import { computeAndPersistSessionTrails } from "../data/trailMap";
 import { ConditionsEditor } from "../components/ConditionsEditor";
+import { SectionJumper } from "../components/SectionJumper";
 import { DriveSyncPill } from "../components/DriveSyncPill";
 import type { Settings, SkiSessionRecord } from "../data/model";
 
 export function SessionDetailScreen() {
+  const bodyRef = useRef<HTMLDivElement>(null);
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const [rec, setRec] = useState<SkiSessionRecord | null>(null);
@@ -258,7 +260,7 @@ export function SessionDetailScreen() {
 
   const summarySlot = rec ? (
     <>
-      <div className="detail-fields">
+      <div className="detail-fields" data-jump="Day details">
         <div className="detail-field">
           <label className="detail-field-label">Resort</label>
           <OptionPicker field="resort"
@@ -302,7 +304,7 @@ export function SessionDetailScreen() {
       </div>
 
       {session && (
-        <details className="dashboard-panel summary-dashboard" open>
+        <details className="dashboard-panel summary-dashboard" data-jump="Time" open>
           <summary>
             <div className="panel-title">Time breakdown</div>
           </summary>
@@ -318,7 +320,7 @@ export function SessionDetailScreen() {
         </details>
       )}
 
-      <div className="note-editor">
+      <div className="note-editor" data-jump="Note">
         <div className="panel-title">Note</div>
         <div className="note-body">
           <textarea
@@ -372,7 +374,8 @@ export function SessionDetailScreen() {
         </div>
       </header>
 
-      <div className="detail-body">
+      <SectionJumper container={bodyRef} />
+      <div className="detail-body" ref={bodyRef}>
         {error && <div className="error-banner">{error}</div>}
         {rec?.manual ? (
           <ManualDetailView
@@ -430,7 +433,7 @@ function ManualDetailView({
   );
 
   return (
-    <div className="dashboard">
+    <div className="dashboard" data-jump="Overview">
       <div className="card">
         <div className="manual-stats-grid" style={{ padding: 16 }}>
           {stat("Date", `${formatDate(rec.startTime, rec.tzOffsetMinutes ?? 0, dateFormat)} ${formatClockHM(rec.startTime, rec.tzOffsetMinutes ?? 0)}`)}

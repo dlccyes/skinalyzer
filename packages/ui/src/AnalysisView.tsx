@@ -68,7 +68,7 @@ export function AnalysisView({
   const tz = session.meta.tzOffsetMinutes ?? 0;
 
   return (
-    <div className="dashboard">
+    <div className="dashboard" data-jump="Overview">
       <div className="dashboard-header">
         <UnitToggle value={units} onChange={changeUnits} />
       </div>
@@ -77,7 +77,7 @@ export function AnalysisView({
         {summarySlot}
       </SummaryPanel>
 
-      <div ref={mapRef}>
+      <div ref={mapRef} data-jump="Map">
         <SkiMap
           session={session}
           units={units}
@@ -121,7 +121,7 @@ export function AnalysisView({
         onRefresh={onRefreshTrails}
       />
 
-      <div className="tables">
+      <div className="tables" data-jump="Segments">
         <RunsTable
           runs={session.runs}
           lifts={session.lifts}

@@ -98,7 +98,7 @@ export function TrailBreakdownPanel({
 
   if (!analysis || (difficultyBreakdown.length === 0 && topTrails.length === 0 && topLifts.length === 0)) {
     return (
-      <div className={wrapperClass}>
+      <div className={wrapperClass} data-jump="Difficulty">
         <div className="panel-title">
           <span>Trails &amp; Difficulty</span>
           <span className="panel-hint">
@@ -122,7 +122,7 @@ export function TrailBreakdownPanel({
   const visibleTrails = showAllTrails ? trailSort.sorted : trailSort.sorted.slice(0, 12);
 
   return (
-    <div className={wrapperClass}>
+    <div className={wrapperClass} data-jump="Difficulty">
       <div className="panel-title">
         <span>Trails &amp; Difficulty</span>
         <span className="count">{subtitle}</span>
@@ -193,7 +193,7 @@ export function TrailBreakdownPanel({
           {listsOpen && (
             <div className="trail-stats-sections">
               {topTrails.length > 0 && (
-                <div className="trail-stats-section">
+                <div className="trail-stats-section" data-jump="Trail stats">
                   <div className="trail-stats-header">
                     <div className="trail-stats-title">
                       <span>Trail Stats</span>
@@ -322,7 +322,7 @@ export function TrailBreakdownPanel({
               )}
 
               {topLifts.length > 0 && (
-                <div className="trail-stats-section">
+                <div className="trail-stats-section" data-jump="Lift stats">
                   <div className="trail-stats-header">
                     <div className="trail-stats-title">
                       <span>Lifts Ridden</span>

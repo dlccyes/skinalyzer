@@ -298,7 +298,7 @@ export function RunDetailPanel({
   const avgVertRate = run.verticalDrop / Math.max(1, run.movingDuration);
 
   return (
-    <div className="card run-detail-card" ref={chartsRef}>
+    <div className="card run-detail-card" data-jump="Run detail" ref={chartsRef}>
       <div className="panel-title run-detail-header">
         <span className="run-detail-badge">Run #{run.index}</span>
         <span className="run-detail-time">

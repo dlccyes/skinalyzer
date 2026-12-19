@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import {
   aggregateTrailAnalyses,
@@ -13,9 +13,11 @@ import { getSettings, loadDb, onDbChanged, saveSettings } from "../data/db";
 import { loadHeatmapTracks } from "../data/heatmapTracks";
 import { backfillMissingTrailAnalyses, needsTrailBackfill } from "../data/trailMap";
 import type { Settings, SkiSessionRecord } from "../data/model";
+import { SectionJumper } from "../components/SectionJumper";
 import { DriveSyncPill } from "../components/DriveSyncPill";
 
 export function ResortDetailScreen() {
+  const bodyRef = useRef<HTMLDivElement>(null);
   const { name } = useParams<{ name: string }>();
   const navigate = useNavigate();
   const officialName = useMemo(
@@ -246,9 +248,10 @@ export function ResortDetailScreen() {
         </div>
       </header>
 
-      <div className="tab-screen-body resort-detail-body">
+      <SectionJumper container={bodyRef} />
+      <div className="tab-screen-body resort-detail-body" ref={bodyRef}>
         {/* Official name & user alias card */}
-        <div className="card resort-identity-card">
+        <div className="card resort-identity-card" data-jump="Overview">
           <div className="resort-identity-row">
             <div>
               <div className="resort-identity-name">{displayName}</div>
@@ -382,7 +385,7 @@ export function ResortDetailScreen() {
 
             {/* Resort Heatmap */}
             {gpxSessions.length > 0 && (
-              <div className="card resort-heatmap-card">
+              <div className="card resort-heatmap-card" data-jump="Heatmap">
                 <div className="panel-title resort-heatmap-head">
                   <span>Heatmap</span>
                   <span className="count">
@@ -429,7 +432,7 @@ export function ResortDetailScreen() {
             )}
 
             {/* Time breakdown */}
-            <div className="card">
+            <div className="card" data-jump="Time">
               <div className="panel-title"><span>Time breakdown</span></div>
               <div style={{ padding: "8px 16px 14px" }}>
                 <TimeBreakdownChart
@@ -476,7 +479,7 @@ export function ResortDetailScreen() {
 
             {/* By season */}
             {bySeason.length > 1 && (
-              <div className="card">
+              <div className="card" data-jump="By season">
                 <div className="panel-title"><span>By season</span></div>
                 <div className="table-scroll">
                   <table>
@@ -506,7 +509,7 @@ export function ResortDetailScreen() {
             )}
 
             {/* Ski days list */}
-            <div className="card">
+            <div className="card" data-jump="Ski days">
               <div className="panel-title">
                 <span>Ski days</span>
                 <span className="count">{resortSessions.length}</span>
