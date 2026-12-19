@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import {
   aggregateTrailAnalyses,
   analyzeTrack,
+  extractConditionsFromNote,
   formatResortName,
   inferWeatherAndSnow,
   lookupResortCoords,
@@ -733,31 +734,39 @@ function makeSyntheticSkiDay(): string {
   console.log("Hike / bootpack detection & lodge drift rejection test: PASS");
 }
 
-// 1q. Multi-select Weather & Snow inference + known resort coordinate lookup
+// 1q. Multi-select Weather & Snow inference + note extraction & stripping + known resort coords
 {
+  const parsedNote = extractConditionsFromNote(
+    "Lost 1 ski · Partner: Brian Weng · Weather: bluebird, windy · Snow: wet pow, low cover · Tags: dist record",
+  );
+  assert.equal(parsedNote.matchedAny, true);
+  assert.deepEqual(parsedNote.weather, ["bluebird", "windy"]);
+  assert.deepEqual(parsedNote.snow, ["wet_pow", "low_cover"]);
+  assert.equal(parsedNote.cleanedNote, "Lost 1 ski · Partner: Brian Weng · Tags: dist record");
+
   const storm = inferWeatherAndSnow({
     weatherCodes: [73, 75, 73],
     tempMinC: -18,
     tempMaxC: -11,
     windMaxKmh: 40,
-    snowfallDayCm: 12,
+    snowfallDayCm: 16,
     snowfallPrev48hCm: 18,
     rainDayMm: 0,
   });
-  assert.deepEqual(storm.weather, ["snowing", "windy", "cold"]);
-  assert.equal(storm.snow, "powder");
+  assert.deepEqual(storm.weather, ["dumping", "windy", "cold"]);
+  assert.deepEqual(storm.snow, ["fresh_pow"]);
 
   const coldDump = inferWeatherAndSnow({
     weatherCodes: [73, 61, 73],
     tempMinC: -1.6,
     tempMaxC: 1.1,
     windMaxKmh: 8,
-    snowfallDayCm: 15,
+    snowfallDayCm: 10,
     snowfallPrev48hCm: 25,
     rainDayMm: 4,
   });
-  assert.ok(coldDump.weather.includes("snowing") && !coldDump.weather.includes("rain"));
-  assert.equal(coldDump.snow, "powder");
+  assert.ok(coldDump.weather.includes("snowing") && !coldDump.weather.includes("raining"));
+  assert.deepEqual(coldDump.snow, ["pow"]);
 
   const spring = inferWeatherAndSnow({
     weatherCodes: [0, 0, 1],
@@ -768,11 +777,11 @@ function makeSyntheticSkiDay(): string {
     snowfallPrev48hCm: 0,
     rainDayMm: 0,
   });
-  assert.deepEqual(spring.weather, ["sunny", "warm"]);
-  assert.equal(spring.snow, "spring");
+  assert.deepEqual(spring.weather, ["bluebird", "warm"]);
+  assert.deepEqual(spring.snow, ["spring"]);
   assert.ok(lookupResortCoords("Palisades") != null);
   assert.ok(lookupResortCoords("Whistler") != null);
-  console.log("Multi-select weather & snow inference test: PASS");
+  console.log("Multi-select weather/snow note parser & inference test: PASS");
 }
 
 // 2. Sample GPX test if bundled sample exists

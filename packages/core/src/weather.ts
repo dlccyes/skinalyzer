@@ -1,22 +1,27 @@
 export type WeatherTag =
-  | "sunny"
+  | "bluebird"
   | "partly_cloudy"
   | "cloudy"
   | "snowing"
-  | "rain"
+  | "dumping"
+  | "raining"
   | "windy"
   | "fog"
   | "cold"
   | "warm";
 
 export type SnowCondition =
-  | "powder"
-  | "packed_powder"
+  | "fresh_pow"
+  | "pow"
+  | "tracked_pow"
+  | "packed_pow"
+  | "wet_pow"
+  | "hardpack"
+  | "low_cover"
   | "groomed"
   | "spring"
   | "icy"
-  | "crud"
-  | "wet";
+  | "crud";
 
 export interface SessionWeatherMeta {
   tempMinC?: number;
@@ -25,29 +30,34 @@ export interface SessionWeatherMeta {
   snowfall48hCm?: number;
   windMaxKmh?: number;
   snowDepthCm?: number;
-  source?: "open-meteo" | "manual";
+  source?: "notes" | "open-meteo" | "manual";
 }
 
 export const WEATHER_OPTIONS: { id: WeatherTag; label: string; icon: string }[] = [
-  { id: "sunny", label: "Sunny", icon: "☀️" },
+  { id: "bluebird", label: "Bluebird", icon: "☀️" },
   { id: "partly_cloudy", label: "Partly Cloudy", icon: "⛅" },
   { id: "cloudy", label: "Cloudy", icon: "☁️" },
   { id: "snowing", label: "Snowing", icon: "❄️" },
+  { id: "dumping", label: "Dumping", icon: "🌨️" },
+  { id: "raining", label: "Raining", icon: "🌧️" },
   { id: "windy", label: "Windy", icon: "💨" },
   { id: "fog", label: "Fog", icon: "🌫️" },
-  { id: "rain", label: "Rain", icon: "🌧️" },
   { id: "cold", label: "Cold", icon: "🥶" },
   { id: "warm", label: "Warm", icon: "🌡️" },
 ];
 
 export const SNOW_OPTIONS: { id: SnowCondition; label: string; icon: string }[] = [
-  { id: "powder", label: "Powder", icon: "❄️" },
-  { id: "packed_powder", label: "Packed Powder", icon: "🎿" },
-  { id: "groomed", label: "Groomed", icon: "〰️" },
+  { id: "fresh_pow", label: "Fresh Pow", icon: "❄️" },
+  { id: "pow", label: "Pow", icon: "🏔️" },
+  { id: "tracked_pow", label: "Tracked Pow", icon: "🎿" },
+  { id: "packed_pow", label: "Packed Pow", icon: "〰️" },
+  { id: "wet_pow", label: "Wet Pow", icon: "💧" },
+  { id: "hardpack", label: "Hardpack", icon: "🧊" },
+  { id: "low_cover", label: "Low Cover", icon: "🪨" },
+  { id: "groomed", label: "Groomed", icon: "🛤️" },
   { id: "spring", label: "Spring / Slush", icon: "☀️" },
-  { id: "icy", label: "Icy / Hardpack", icon: "🧊" },
-  { id: "crud", label: "Crud / Chopped", icon: "🌊" },
-  { id: "wet", label: "Wet / Heavy", icon: "💧" },
+  { id: "icy", label: "Icy", icon: "🧊" },
+  { id: "crud", label: "Crud", icon: "🌊" },
 ];
 
 export const WEATHER_META: Record<WeatherTag, { label: string; icon: string }> = Object.fromEntries(
@@ -58,6 +68,96 @@ export const SNOW_META: Record<SnowCondition, { label: string; icon: string }> =
   SNOW_OPTIONS.map((o) => [o.id, { label: o.label, icon: o.icon }]),
 ) as Record<SnowCondition, { label: string; icon: string }>;
 
+const WEATHER_SYNONYMS: Record<string, WeatherTag> = {
+  bluebird: "bluebird",
+  sunny: "bluebird",
+  clear: "bluebird",
+  "partly cloudy": "partly_cloudy",
+  partly_cloudy: "partly_cloudy",
+  cloudy: "cloudy",
+  overcast: "cloudy",
+  snowing: "snowing",
+  snow: "snowing",
+  dumping: "dumping",
+  storm: "dumping",
+  blizzard: "dumping",
+  raining: "raining",
+  rain: "raining",
+  windy: "windy",
+  wind: "windy",
+  fog: "fog",
+  foggy: "fog",
+  whiteout: "fog",
+  cold: "cold",
+  freezing: "cold",
+  warm: "warm",
+};
+
+const SNOW_SYNONYMS: Record<string, SnowCondition> = {
+  "fresh pow": "fresh_pow",
+  fresh_pow: "fresh_pow",
+  "fresh powder": "fresh_pow",
+  pow: "pow",
+  powder: "pow",
+  "tracked pow": "tracked_pow",
+  tracked_pow: "tracked_pow",
+  "tracked powder": "tracked_pow",
+  "packed pow": "packed_pow",
+  packed_pow: "packed_pow",
+  "packed powder": "packed_pow",
+  packed_powder: "packed_pow",
+  "wet pow": "wet_pow",
+  wet_pow: "wet_pow",
+  "wet powder": "wet_pow",
+  wet: "wet_pow",
+  hardpack: "hardpack",
+  "hard pack": "hardpack",
+  "low cover": "low_cover",
+  low_cover: "low_cover",
+  "thin cover": "low_cover",
+  groomed: "groomed",
+  corduroy: "groomed",
+  spring: "spring",
+  slush: "spring",
+  "spring / slush": "spring",
+  icy: "icy",
+  ice: "icy",
+  crud: "crud",
+  chopped: "crud",
+};
+
+export function normalizeWeatherTag(raw: string): WeatherTag | null {
+  const key = raw.trim().toLowerCase().replace(/\s+/g, " ");
+  return WEATHER_SYNONYMS[key] ?? null;
+}
+
+export function normalizeSnowCondition(raw: string): SnowCondition | null {
+  const key = raw.trim().toLowerCase().replace(/\s+/g, " ");
+  return SNOW_SYNONYMS[key] ?? null;
+}
+
+export function normalizeWeatherList(raw?: (string | WeatherTag)[] | string): WeatherTag[] {
+  if (!raw) return [];
+  const arr = Array.isArray(raw) ? raw : [raw];
+  const set = new Set<WeatherTag>();
+  for (const item of arr) {
+    const mapped = normalizeWeatherTag(String(item));
+    if (mapped) set.add(mapped);
+  }
+  return WEATHER_OPTIONS.map((o) => o.id).filter((id) => set.has(id));
+}
+
+export function normalizeSnowList(raw?: (string | SnowCondition)[] | string): SnowCondition[] {
+  if (!raw) return [];
+  const arr = Array.isArray(raw) ? raw : [raw];
+  const set = new Set<SnowCondition>();
+  for (const item of arr) {
+    const mapped = normalizeSnowCondition(String(item));
+    if (mapped) set.add(mapped);
+  }
+  return SNOW_OPTIONS.map((o) => o.id).filter((id) => set.has(id));
+}
+
 export function formatWeatherList(tags?: WeatherTag[]): string {
   if (!tags || tags.length === 0) return "";
   return tags
@@ -67,10 +167,92 @@ export function formatWeatherList(tags?: WeatherTag[]): string {
     .join(", ");
 }
 
-export function formatSnowCondition(snow?: SnowCondition): string {
+export function formatSnowList(snow?: SnowCondition[] | SnowCondition): string {
   if (!snow) return "";
-  const m = SNOW_META[snow];
-  return m ? `${m.icon} ${m.label}` : snow;
+  const list = Array.isArray(snow) ? snow : [snow];
+  if (list.length === 0) return "";
+  return list
+    .map((s) => SNOW_META[s])
+    .filter(Boolean)
+    .map((m) => `${m.icon} ${m.label}`)
+    .join(", ");
+}
+
+/** @deprecated Use formatSnowList */
+export const formatSnowCondition = formatSnowList;
+
+export interface ParsedNoteConditions {
+  weather: WeatherTag[];
+  snow: SnowCondition[];
+  cleanedNote: string;
+  matchedAny: boolean;
+}
+
+/**
+ * Extract structured `Weather: ...` and `Snow: ...` segments from a session note
+ * (e.g. "Partner: Brian Weng · Weather: bluebird · Snow: wet pow, low cover")
+ * and return the cleaned note with recognized Weather/Snow segments removed.
+ */
+export function extractConditionsFromNote(note?: string | null): ParsedNoteConditions {
+  if (!note || !note.trim()) {
+    return { weather: [], snow: [], cleanedNote: note ?? "", matchedAny: false };
+  }
+
+  const weatherSet = new Set<WeatherTag>();
+  const snowSet = new Set<SnowCondition>();
+  const keptSegments: string[] = [];
+  let matchedAny = false;
+
+  const segments = note.split(/\s*·\s*/);
+  for (const rawSeg of segments) {
+    const seg = rawSeg.trim();
+    if (!seg) continue;
+
+    const wMatch = seg.match(/^weather\s*:\s*(.+)$/i);
+    if (wMatch) {
+      const leftovers: string[] = [];
+      for (const tok of wMatch[1].split(/\s*[,/]\s*/)) {
+        const t = tok.trim();
+        if (!t) continue;
+        const mapped = normalizeWeatherTag(t);
+        if (mapped) {
+          weatherSet.add(mapped);
+          matchedAny = true;
+        } else {
+          leftovers.push(t);
+        }
+      }
+      if (leftovers.length > 0) keptSegments.push(`Weather: ${leftovers.join(", ")}`);
+      continue;
+    }
+
+    const sMatch = seg.match(/^snow\s*:\s*(.+)$/i);
+    if (sMatch) {
+      const leftovers: string[] = [];
+      for (const tok of sMatch[1].split(/\s*[,/]\s*/)) {
+        const t = tok.trim();
+        if (!t) continue;
+        const mapped = normalizeSnowCondition(t);
+        if (mapped) {
+          snowSet.add(mapped);
+          matchedAny = true;
+        } else {
+          leftovers.push(t);
+        }
+      }
+      if (leftovers.length > 0) keptSegments.push(`Snow: ${leftovers.join(", ")}`);
+      continue;
+    }
+
+    keptSegments.push(seg);
+  }
+
+  return {
+    weather: WEATHER_OPTIONS.map((o) => o.id).filter((id) => weatherSet.has(id)),
+    snow: SNOW_OPTIONS.map((o) => o.id).filter((id) => snowSet.has(id)),
+    cleanedNote: keptSegments.join(" · "),
+    matchedAny,
+  };
 }
 
 export interface OpenMeteoDaySample {
@@ -87,17 +269,18 @@ export interface OpenMeteoDaySample {
 }
 
 /**
- * Infer multi-select WeatherTag[] and SnowCondition from historical Open-Meteo metrics.
- * Deterministic and pure so both browser backfill and Node unit tests share exact logic.
+ * Infer multi-select WeatherTag[] and SnowCondition[] from historical Open-Meteo metrics.
+ * Used as fallback only for ski days without explicit Weather/Snow in user notes.
  */
 export function inferWeatherAndSnow(sample: OpenMeteoDaySample): {
   weather: WeatherTag[];
-  snow: SnowCondition;
+  snow: SnowCondition[];
   weatherMeta: SessionWeatherMeta;
 } {
   const tags = new Set<WeatherTag>();
   const codes = sample.weatherCodes.filter((c) => Number.isFinite(c));
 
+  const hasHeavySnowCode = codes.some((c) => c === 75 || c === 86);
   const hasSnowCode = codes.some((c) => (c >= 71 && c <= 77) || c === 85 || c === 86);
   const hasRainCode = codes.some((c) => (c >= 51 && c <= 67) || (c >= 80 && c <= 82) || c >= 95);
   const hasFogCode = codes.some((c) => c === 45 || c === 48);
@@ -106,48 +289,56 @@ export function inferWeatherAndSnow(sample: OpenMeteoDaySample): {
   const overcastCount = codes.filter((c) => c === 3).length;
 
   const isTrueRain = (hasRainCode || sample.rainDayMm >= 2.0) && (sample.tempMaxC >= 2.0 || sample.snowfallDayCm < 1.0);
-  if (hasSnowCode || sample.snowfallDayCm >= 1.5) tags.add("snowing");
-  if (isTrueRain) tags.add("rain");
+  if (sample.snowfallDayCm >= 15 || (hasHeavySnowCode && sample.snowfallDayCm >= 8)) {
+    tags.add("dumping");
+  } else if (hasSnowCode || sample.snowfallDayCm >= 1.5) {
+    tags.add("snowing");
+  }
+  if (isTrueRain) tags.add("raining");
   if (hasFogCode) tags.add("fog");
 
-  // Sky cover (only add clear/partly/cloudy if meaningful during ski hours)
   if (codes.length > 0) {
-    if (clearCount >= Math.max(1, codes.length * 0.5) && !tags.has("snowing") && !tags.has("rain")) {
-      tags.add("sunny");
+    const precipitating = tags.has("snowing") || tags.has("dumping") || tags.has("raining");
+    if (clearCount >= Math.max(1, codes.length * 0.5) && !precipitating) {
+      tags.add("bluebird");
     } else if (partlyCount > 0 || (clearCount > 0 && overcastCount > 0)) {
-      if (!tags.has("snowing") && !tags.has("rain")) tags.add("partly_cloudy");
-    } else if (overcastCount >= Math.max(1, codes.length * 0.4) && !tags.has("snowing") && !tags.has("rain")) {
+      if (!precipitating) tags.add("partly_cloudy");
+    } else if (overcastCount >= Math.max(1, codes.length * 0.4) && !precipitating) {
       tags.add("cloudy");
     }
   }
   if (tags.size === 0) tags.add("partly_cloudy");
 
-  // Concurrent modifiers (why weather is multi-select)
   if (sample.windMaxKmh >= 32) tags.add("windy");
   if (sample.tempMaxC <= -8 || sample.tempMinC <= -15) tags.add("cold");
   if (sample.tempMaxC >= 6) tags.add("warm");
 
-  // Order tags consistently according to WEATHER_OPTIONS
   const weather = WEATHER_OPTIONS.map((o) => o.id).filter((id) => tags.has(id));
 
-  // Snow condition inference
   const recentSnowCm = sample.snowfallDayCm + sample.snowfallPrev48hCm;
-  let snow: SnowCondition;
+  const snowSet = new Set<SnowCondition>();
   if (isTrueRain && sample.rainDayMm >= 3 && recentSnowCm < 10) {
-    snow = "wet";
+    snowSet.add("wet_pow");
+  } else if (sample.snowfallDayCm >= 12) {
+    snowSet.add(sample.tempMaxC > 2.5 ? "wet_pow" : "fresh_pow");
   } else if (recentSnowCm >= 15) {
-    snow = sample.tempMaxC > 2.5 ? "wet" : "powder";
+    snowSet.add(sample.tempMaxC > 2.5 ? "wet_pow" : "pow");
   } else if (sample.tempMaxC >= 6.5 || (sample.tempMaxC >= 4.5 && sample.tempMinC >= -0.5)) {
-    snow = "spring";
+    snowSet.add("spring");
   } else if (recentSnowCm >= 4) {
-    snow = sample.tempMaxC > 3 ? "wet" : "packed_powder";
+    snowSet.add(sample.tempMaxC > 3 ? "wet_pow" : "packed_pow");
   } else if (sample.tempMaxC <= -1 && sample.tempMinC <= -8) {
-    snow = "groomed";
+    snowSet.add("hardpack");
   } else if (sample.tempMaxC <= 4.5) {
-    snow = "packed_powder";
+    snowSet.add("packed_pow");
   } else {
-    snow = "spring";
+    snowSet.add("spring");
   }
+  if (sample.snowDepthCm != null && sample.snowDepthCm > 0 && sample.snowDepthCm < 35) {
+    snowSet.add("low_cover");
+  }
+
+  const snow = SNOW_OPTIONS.map((o) => o.id).filter((id) => snowSet.has(id));
 
   return {
     weather,

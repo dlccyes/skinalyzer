@@ -29,7 +29,7 @@ export interface SkiMeta {
   gear?: string;
   season?: string;
   weather?: WeatherTag[];
-  snow?: SnowCondition;
+  snow?: SnowCondition[];
   weatherMeta?: SessionWeatherMeta;
   /** Original file name as uploaded. */
   fileName?: string;

@@ -188,8 +188,9 @@ export function SessionDetailScreen() {
     setSession((s) => (s ? { ...s, meta: { ...s.meta, weather } } : s));
   };
 
-  const handleSnowChange = async (snow: SnowCondition | undefined) => {
+  const handleSnowChange = async (next: SnowCondition[]) => {
     if (!rec) return;
+    const snow = next.length > 0 ? next : undefined;
     await updateSession(rec.id, { snow });
     setRec((r) => (r ? { ...r, snow } : r));
     setSession((s) => (s ? { ...s, meta: { ...s.meta, snow } } : s));
@@ -301,7 +302,7 @@ export function SessionDetailScreen() {
         </div>
         <ConditionsEditor
           weather={rec.weather ?? []}
-          snow={rec.snow}
+          snow={rec.snow ?? []}
           weatherMeta={rec.weatherMeta}
           units={units}
           autoBusy={weatherBusy}

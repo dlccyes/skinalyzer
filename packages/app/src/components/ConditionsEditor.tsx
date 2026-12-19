@@ -9,12 +9,12 @@ import {
 
 interface Props {
   weather: WeatherTag[];
-  snow?: SnowCondition;
+  snow: SnowCondition[];
   weatherMeta?: SessionWeatherMeta;
   units: UnitSystem;
   autoBusy?: boolean;
   onWeatherChange: (next: WeatherTag[]) => void;
-  onSnowChange: (next: SnowCondition | undefined) => void;
+  onSnowChange: (next: SnowCondition[]) => void;
   onAutoFill?: () => void;
 }
 
@@ -64,13 +64,21 @@ export function ConditionsEditor({
     onWeatherChange(ordered);
   };
 
+  const toggleSnow = (cond: SnowCondition) => {
+    const set = new Set(snow);
+    if (set.has(cond)) set.delete(cond);
+    else set.add(cond);
+    const ordered = SNOW_OPTIONS.map((o) => o.id).filter((id) => set.has(id));
+    onSnowChange(ordered);
+  };
+
   const metaLine = weatherMeta ? formatMetaSummary(weatherMeta, units) : "";
 
   return (
     <div className="conditions-editor">
       <div className="detail-field">
         <div className="conditions-field-head">
-          <label className="detail-field-label">Weather (multi-select)</label>
+          <label className="detail-field-label">Weather</label>
           {metaLine && <span className="weather-meta-hint">{metaLine}</span>}
           {onAutoFill && (
             <button
@@ -80,7 +88,7 @@ export function ConditionsEditor({
               onClick={onAutoFill}
               title="Auto-fill weather & snow from Open-Meteo historical archive"
             >
-              {autoBusy ? "Fetching…" : "↻ Auto"}
+              {autoBusy ? "Fetching…" : "↻ Open-Meteo"}
             </button>
           )}
         </div>
@@ -105,16 +113,16 @@ export function ConditionsEditor({
 
       <div className="detail-field">
         <label className="detail-field-label">Snow</label>
-        <div className="conditions-chips" role="group" aria-label="Snow condition">
+        <div className="conditions-chips" role="group" aria-label="Snow conditions">
           {SNOW_OPTIONS.map((opt) => {
-            const active = snow === opt.id;
+            const active = snow.includes(opt.id);
             return (
               <button
                 key={opt.id}
                 type="button"
                 className={`condition-chip${active ? " active" : ""}`}
                 aria-pressed={active}
-                onClick={() => onSnowChange(active ? undefined : opt.id)}
+                onClick={() => toggleSnow(opt.id)}
               >
                 <span aria-hidden="true">{opt.icon}</span>
                 <span>{opt.label}</span>

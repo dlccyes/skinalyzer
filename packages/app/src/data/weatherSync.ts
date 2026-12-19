@@ -35,7 +35,7 @@ interface OpenMeteoResponse {
 
 export interface WeatherLookupResult {
   weather: WeatherTag[];
-  snow: SnowCondition;
+  snow: SnowCondition[];
   weatherMeta: SessionWeatherMeta;
 }
 
@@ -226,7 +226,7 @@ async function fetchRangeForLocation(
 
 export function needsWeatherBackfill(rec: SkiSessionRecord): boolean {
   const hasWeather = Array.isArray(rec.weather) && rec.weather.length > 0;
-  const hasSnow = Boolean(rec.snow);
+  const hasSnow = Array.isArray(rec.snow) && rec.snow.length > 0;
   return !hasWeather || !hasSnow;
 }
 
@@ -352,12 +352,15 @@ export async function backfillMissingWeather(
       s.weather = res.weather;
       touched = true;
     }
-    if (forceOverwrite || !s.snow) {
+    if (forceOverwrite || !s.snow || s.snow.length === 0) {
       s.snow = res.snow;
       touched = true;
     }
-    if (forceOverwrite || !s.weatherMeta) {
-      s.weatherMeta = res.weatherMeta;
+    if (forceOverwrite || !s.weatherMeta || s.weatherMeta.tempMaxC == null) {
+      s.weatherMeta = {
+        ...res.weatherMeta,
+        source: s.weatherMeta?.source === "notes" && !forceOverwrite ? "notes" : res.weatherMeta.source,
+      };
       touched = true;
     }
     if (touched) updated++;

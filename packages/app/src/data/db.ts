@@ -1,4 +1,9 @@
-import { normalizeResortName } from "@skinalyzer/core";
+import {
+  extractConditionsFromNote,
+  normalizeResortName,
+  normalizeSnowList,
+  normalizeWeatherList,
+} from "@skinalyzer/core";
 import type { ColumnConfig, DbDocument, Settings, SkiSessionRecord } from "./model";
 import {
   ALL_FIELDS,
@@ -118,6 +123,48 @@ function canonicalizeDbResorts(doc: DbDocument): boolean {
   return changed;
 }
 
+function migrateNoteConditions(doc: DbDocument): boolean {
+  let changed = false;
+
+  for (const s of doc.sessions) {
+    // 1. Normalize any existing weather/snow values (including legacy single-string snow or old tag IDs)
+    if (s.weather !== undefined) {
+      const normW = normalizeWeatherList(s.weather as unknown as string[]);
+      const curW = Array.isArray(s.weather) ? s.weather : [];
+      if (normW.length !== curW.length || normW.some((v, i) => v !== curW[i])) {
+        s.weather = normW.length > 0 ? normW : undefined;
+        changed = true;
+      }
+    }
+    if (s.snow !== undefined) {
+      const normS = normalizeSnowList(s.snow as unknown as string | string[]);
+      const curS = Array.isArray(s.snow) ? s.snow : [];
+      if (!Array.isArray(s.snow) || normS.length !== curS.length || normS.some((v, i) => v !== curS[i])) {
+        s.snow = normS.length > 0 ? normS : undefined;
+        changed = true;
+      }
+    }
+
+    // 2. Extract user's own Weather: / Snow: entries from note (always takes priority over Open-Meteo!)
+    if (s.note && /(?:^|·)\s*(?:weather|snow)\s*:/i.test(s.note)) {
+      const parsed = extractConditionsFromNote(s.note);
+      if (parsed.matchedAny) {
+        if (parsed.weather.length > 0) {
+          s.weather = parsed.weather;
+        }
+        if (parsed.snow.length > 0) {
+          s.snow = parsed.snow;
+        }
+        s.note = parsed.cleanedNote;
+        s.weatherMeta = { ...(s.weatherMeta ?? {}), source: "notes" };
+        changed = true;
+      }
+    }
+  }
+
+  return changed;
+}
+
 export async function loadDb(): Promise<DbDocument> {
   if (cache) return cache;
   const raw = await getPlatform().storage.readRaw();
@@ -136,8 +183,10 @@ export async function loadDb(): Promise<DbDocument> {
         settings,
       };
       const resortsMigrated = canonicalizeDbResorts(cache);
-      if (oldSchema < DB_SCHEMA_VERSION || resortsMigrated) {
-        await saveDb(cache, { markDirty: resortsMigrated });
+      const notesMigrated = migrateNoteConditions(cache);
+      const dirty = resortsMigrated || notesMigrated;
+      if (oldSchema < DB_SCHEMA_VERSION || dirty) {
+        await saveDb(cache, { markDirty: dirty });
       }
       return cache;
     } catch {
@@ -151,6 +200,7 @@ export async function loadDb(): Promise<DbDocument> {
 
 export async function saveDb(doc: DbDocument, opts?: { markDirty?: boolean }): Promise<void> {
   canonicalizeDbResorts(doc);
+  migrateNoteConditions(doc);
   if (opts?.markDirty) {
     doc.settings.lastModifiedAt = Date.now();
   }

@@ -41,7 +41,7 @@ export function ManualSessionScreen() {
   const [activity, setActivity] = useState<ActivityType>("ski");
   const [gear, setGear] = useState("");
   const [weather, setWeather] = useState<WeatherTag[]>([]);
-  const [snow, setSnow] = useState<SnowCondition | undefined>(undefined);
+  const [snow, setSnow] = useState<SnowCondition[]>([]);
   const [runs, setRuns] = useState("10");
   const [vert, setVert] = useState("");
   const [dist, setDist] = useState("");
@@ -64,7 +64,7 @@ export function ManualSessionScreen() {
         setActivity(rec.activity);
         setGear(rec.gear ?? "");
         setWeather(rec.weather ?? []);
-        setSnow(rec.snow);
+        setSnow(rec.snow ?? []);
         setRuns(String(rec.runCount));
         setVert(rec.totalVerticalDrop ? String(Math.round(cfg.units === "metric" ? rec.totalVerticalDrop : rec.totalVerticalDrop * M_TO_FT)) : "");
         setDist(rec.skiDistance ? (cfg.units === "metric" ? rec.skiDistance / 1000 : rec.skiDistance * M_TO_MI).toFixed(1) : "");
@@ -103,7 +103,7 @@ export function ManualSessionScreen() {
       activity,
       gear: gear.trim() || undefined,
       ...(weather.length > 0 ? { weather } : {}),
-      ...(snow ? { snow } : {}),
+      ...(snow.length > 0 ? { snow } : {}),
       totalDuration,
       timeSkiing: Math.round(totalDuration * 0.35),
       timeOnLift: Math.round(totalDuration * 0.4),
