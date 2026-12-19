@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import type { Phase, SkiSession } from "@skinalyzer/core";
-import { formatClock, PHASE_COLORS, speedColor, type UnitFormatter } from "@skinalyzer/core";
+import { formatClock, PHASE_COLORS, type UnitFormatter } from "@skinalyzer/core";
 
 interface Props {
   session: SkiSession;
@@ -283,6 +283,9 @@ export function ElevationProfile({
           <span className="baro-legend-item">
             <i className="baro-legend-swatch" style={{ background: PHASE_COLORS.lift }} /> Lift
           </span>
+          <span className="baro-legend-item">
+            <i className="baro-legend-swatch" style={{ background: PHASE_COLORS.stop }} /> Stop
+          </span>
           <span className="baro-legend-item muted">scroll / pinch to zoom</span>
         </span>
         <span className="baro-actions">
@@ -384,8 +387,15 @@ export function ElevationProfile({
             {fixPhase[hover.idx] === "lift" && (
               <div className="muted">Pitch {fmt.pitch(Math.max(0, -derived.slopeDeg[hover.idx]))}</div>
             )}
-            <div className="muted" style={{ textTransform: "capitalize" }}>
-              {fixPhase[hover.idx]} · {formatClock(hover.fix.time, tz)}
+            <div className="muted">
+              {(() => {
+                const ph = phases.find((p) => hover.idx >= p.startIdx && hover.idx <= p.endIdx);
+                if (ph) {
+                  const label = ph.kind === "run" ? `Run ${ph.index}` : ph.kind === "lift" ? `Lift ${ph.index}` : `Stop ${ph.index}`;
+                  return `${label} · ${formatClock(hover.fix.time, tz)}`;
+                }
+                return `${fixPhase[hover.idx] === "idle" ? "Stop" : fixPhase[hover.idx]} · ${formatClock(hover.fix.time, tz)}`;
+              })()}
             </div>
           </div>
         )}
@@ -462,11 +472,11 @@ function buildModel(
     areaCoords.push(`L ${x} ${y}`);
 
     const phase = fixPhase[i];
-    const color = phase === "lift"
-      ? PHASE_COLORS.lift
-      : phase === "idle"
-        ? PHASE_COLORS.idle
-        : speedColor(derived.speed[i]);
+    const color = phase === "run"
+      ? PHASE_COLORS.run
+      : phase === "lift"
+        ? PHASE_COLORS.lift
+        : PHASE_COLORS.stop;
     const xy = `${x},${y}`;
 
     if (color !== curColor || !cur) {
