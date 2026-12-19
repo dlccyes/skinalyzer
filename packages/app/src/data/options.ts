@@ -1,0 +1,51 @@
+import { formatActivityLabel, normalizeResortName, conditionOptionId } from "@skinalyzer/core";
+import * as db from "./db";
+
+export const optionActions = {
+  resort: { add: db.addResortOption, rename: db.renameResortOption, remove: db.removeResortOption },
+  activity: { add: db.addActivityOption, rename: db.renameActivityOption, remove: db.removeActivityOption },
+  gear: { add: db.addGearOption, rename: db.renameGearOption, remove: db.removeGearOption },
+  weather: { add: db.addWeatherOption, rename: db.renameWeatherOption, remove: db.removeWeatherOption },
+  snow: { add: db.addSnowOption, rename: db.renameSnowOption, remove: db.removeSnowOption },
+};
+
+export type OptionField = keyof typeof optionActions;
+
+export function optionId(field: OptionField, input: string): string {
+  const name = input.trim();
+  if (field === "resort") return normalizeResortName(name);
+  if (field === "weather" || field === "snow") return conditionOptionId(field, name);
+  return name;
+}
+
+export function usageCount(field: OptionField, id: string): number {
+  return db.listSessions().filter((session) => {
+    const value = session[field];
+    return Array.isArray(value) ? value.includes(id) : value === id;
+  }).length;
+}
+
+export function removalImpact(field: OptionField, id: string, options: string[]): string {
+  const count = usageCount(field, id);
+  if (!count) return "No saved ski days use this option.";
+  const days = count === 1 ? "1 saved ski day" : `${count} saved ski days`;
+  if (field === "activity") {
+    const fallback = options.find((v) => v !== id) ?? "ski";
+    return `This will switch ${days} to ${formatActivityLabel(fallback)}.`;
+  }
+  return `This will remove it from ${days}. This cannot be undone.`;
+}
+
+const optionKeys = {
+  resort: "resorts", gear: "gears", activity: "activities", weather: "weatherOptions", snow: "snowOptions",
+} as const;
+
+export async function moveOption(field: OptionField, items: string[], index: number, offset: number) {
+  const next = [...items];
+  const [item] = next.splice(index, 1);
+  next.splice(index + offset, 0, item);
+  const doc = await db.loadDb();
+  doc.settings[optionKeys[field]] = next;
+  await db.saveDb(doc, { markDirty: true });
+  return next;
+}

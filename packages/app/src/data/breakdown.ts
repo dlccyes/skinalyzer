@@ -1,6 +1,8 @@
 import type { SkiSessionRecord } from "./model";
 import {
   formatResortName,
+  formatWeatherList,
+  formatSnowList,
   normalizeResortName,
   RESORT_OTHER_COLOR,
   RESORT_PALETTE,
@@ -33,7 +35,7 @@ function metricValue(rec: SkiSessionRecord, metric: ResortMetric): number {
   }
 }
 
-function dimensionKey(rec: SkiSessionRecord, dimension: BreakdownDimension): string {
+function dimensionKey(rec: SkiSessionRecord, dimension: Exclude<BreakdownDimension, "weather" | "snow">): string {
   switch (dimension) {
     case "resort": return rec.resort ? normalizeResortName(rec.resort) : "";
     case "activity": return rec.activity?.trim() || "";
@@ -47,6 +49,8 @@ function dimensionLabel(
   dimension: BreakdownDimension,
   resortAliases?: Record<string, string>,
 ): string {
+  if (dimension === "weather") return formatWeatherList([key]);
+  if (dimension === "snow") return formatSnowList([key]);
   if (dimension === "activity") return ACTIVITY_LABELS[key] ?? key;
   if (dimension === "resort") return formatResortName(key, resortAliases);
   return key;
@@ -60,8 +64,12 @@ export function groupBreakdown(
 ): BreakdownEntry[] {
   const totals = new Map<string, number>();
   for (const rec of sessions) {
-    const key = dimensionKey(rec, dimension);
-    totals.set(key, (totals.get(key) ?? 0) + metricValue(rec, metric));
+    const keys = dimension === "weather" || dimension === "snow"
+      ? new Set(rec[dimension]?.length ? rec[dimension] : [""])
+      : [dimensionKey(rec, dimension)];
+    for (const key of keys) {
+      totals.set(key, (totals.get(key) ?? 0) + metricValue(rec, metric));
+    }
   }
 
   const sortedKeys = [...totals.keys()].filter((k) => k !== "").sort();
@@ -80,7 +88,7 @@ export function groupBreakdown(
     .filter((entry) => entry.value > 0)
     .sort((a, b) => b.value - a.value);
 
-  if (coloured.length > MAX_SLICES) {
+  if (dimension !== "weather" && dimension !== "snow" && coloured.length > MAX_SLICES) {
     const top = coloured.slice(0, MAX_SLICES);
     const restVal = coloured.slice(MAX_SLICES).reduce((s, x) => s + x.value, 0) + emptyVal;
     return restVal > 0

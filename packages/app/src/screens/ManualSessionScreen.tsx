@@ -1,3 +1,4 @@
+import { OptionPicker } from "../components/OptionPicker";
 import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import {
@@ -5,8 +6,6 @@ import {
   deriveSeason,
   formatHhMm,
   normalizeResortName,
-  normalizeSnowCondition,
-  normalizeWeatherTag,
   parseHhMm,
   type ActivityType,
   type SnowCondition,
@@ -16,8 +15,6 @@ import {
   addGearOption,
   addResortOption,
   addSession,
-  addSnowOption,
-  addWeatherOption,
   getResolvedActivities,
   getResolvedGears,
   getResolvedSnowOptions,
@@ -28,10 +25,7 @@ import {
   loadDb,
   updateSession,
 } from "../data/db";
-import { ActivitySelect } from "../components/ActivitySelect";
 import { ConditionsEditor } from "../components/ConditionsEditor";
-import { GearSelect } from "../components/GearSelect";
-import { ResortSelect } from "../components/ResortSelect";
 import { generateId } from "../data/id";
 import type { SkiSessionRecord } from "../data/model";
 
@@ -73,7 +67,9 @@ export function ManualSessionScreen() {
       setUnits(cfg.units);
       setResorts(cfg.resorts);
       setResortAliases(cfg.resortAliases ?? {});
-      setActivities(getResolvedActivities(cfg, allSessions));
+      const available = getResolvedActivities(cfg, allSessions);
+      setActivities(available);
+      if (!available.includes("ski")) setActivity(available[0]);
       setGears(getResolvedGears(cfg, allSessions));
       setWeatherOptions(getResolvedWeatherOptions(cfg));
       setSnowOptions(getResolvedSnowOptions(cfg));
@@ -125,9 +121,9 @@ export function ManualSessionScreen() {
       season: deriveSeason(startTime),
       activity,
       gear: trimmedGear || undefined,
-      ...(weather.length > 0 ? { weather } : {}),
-      ...(snow.length > 0 ? { snow } : {}),
-      ...(weather.length > 0 || snow.length > 0 ? { weatherMeta: { source: "manual" as const } } : {}),
+      weather: weather.length ? weather : undefined,
+      snow: snow.length ? snow : undefined,
+      weatherMeta: weather.length || snow.length ? { source: "manual" } : undefined,
       totalDuration,
       timeSkiing: Math.round(totalDuration * 0.35),
       timeOnLift: Math.round(totalDuration * 0.4),
@@ -175,27 +171,30 @@ export function ManualSessionScreen() {
         </div>
         <div className="form-field">
           <label>Resort</label>
-          <ResortSelect
+          <OptionPicker field="resort"
             value={resort}
-            resorts={resorts}
-            resortAliases={resortAliases}
-            onResortChange={(r, list) => { setResort(r); setResorts(list); }}
+            options={resorts}
+            onOptionsChange={setResorts}
+            aliases={resortAliases}
+            onChange={setResort}
           />
         </div>
         <div className="form-field">
           <label>Activity</label>
-          <ActivitySelect
+          <OptionPicker field="activity"
             value={activity}
-            activities={activities}
-            onActivityChange={(a, list) => { setActivity(a); setActivities(list); }}
+            options={activities}
+            onOptionsChange={setActivities}
+            onChange={setActivity}
           />
         </div>
         <div className="form-field">
           <label>Gear</label>
-          <GearSelect
+          <OptionPicker field="gear"
             value={gear}
-            gears={gears}
-            onGearChange={(g, list) => { setGear(g); setGears(list); }}
+            options={gears}
+            onOptionsChange={setGears}
+            onChange={setGear}
           />
         </div>
         <ConditionsEditor
@@ -206,20 +205,8 @@ export function ManualSessionScreen() {
           stacked
           onWeatherChange={setWeather}
           onSnowChange={setSnow}
-          onAddWeatherOption={async (name) => {
-            const trimmed = name.trim();
-            if (!trimmed) return null;
-            const updated = await addWeatherOption(trimmed);
-            setWeatherOptions(updated);
-            return normalizeWeatherTag(trimmed) ?? trimmed;
-          }}
-          onAddSnowOption={async (name) => {
-            const trimmed = name.trim();
-            if (!trimmed) return null;
-            const updated = await addSnowOption(trimmed);
-            setSnowOptions(updated);
-            return normalizeSnowCondition(trimmed) ?? trimmed;
-          }}
+          onWeatherOptionsChange={setWeatherOptions}
+          onSnowOptionsChange={setSnowOptions}
         />
         <div className="form-grid-2">
           <div className="form-field">

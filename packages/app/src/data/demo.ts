@@ -53,7 +53,7 @@ async function importDemoIntoDb(): Promise<string | null> {
   await stripDemoSessionsFromDoc(doc);
   doc.sessions.push(rec);
   if (rec.resort && !doc.settings.resorts.includes(rec.resort)) {
-    doc.settings.resorts = [...doc.settings.resorts, rec.resort].sort();
+    doc.settings.resorts = [...doc.settings.resorts, rec.resort];
   }
   doc.settings.demoSeeded = true;
   doc.settings.demoVersion = DEMO_VERSION;

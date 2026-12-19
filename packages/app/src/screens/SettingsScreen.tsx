@@ -1,12 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useNavigate } from "react-router-dom";
-import { formatActivityLabel, getSnowDisplay, getWeatherDisplay } from "@skinalyzer/core";
+import { OptionPicker } from "../components/OptionPicker";
 import {
-  addActivityOption,
-  addGearOption,
-  addResortOption,
-  addSnowOption,
-  addWeatherOption,
   clearAllData,
   getResolvedActivities,
   getResolvedGears,
@@ -14,16 +9,7 @@ import {
   getResolvedWeatherOptions,
   getSettings,
   onDbChanged,
-  removeActivityOption,
-  removeGearOption,
-  removeResortOption,
-  removeSnowOption,
-  removeWeatherOption,
-  renameActivityOption,
-  renameGearOption,
-  renameResortOption,
-  renameSnowOption,
-  renameWeatherOption,
+  listSessions,
   saveSettings,
 } from "../data/db";
 import { recalcAll } from "../data/recalc";
@@ -55,16 +41,6 @@ function githubProgressLabel(p: GitHubProgress): string {
   return "Working…";
 }
 
-type OptionCategory = "resorts" | "activities" | "gears" | "weather" | "snow";
-
-const OPTION_TABS: { id: OptionCategory; label: string; singular: string; placeholder: string }[] = [
-  { id: "resorts", label: "Resorts", singular: "resort", placeholder: "New resort name…" },
-  { id: "activities", label: "Activity", singular: "activity", placeholder: "New activity (e.g. telemark)…" },
-  { id: "gears", label: "Gear", singular: "gear", placeholder: "New gear (e.g. Salomon QST 100)…" },
-  { id: "weather", label: "Weather", singular: "weather tag", placeholder: "New weather option…" },
-  { id: "snow", label: "Snow", singular: "snow condition", placeholder: "New snow option…" },
-];
-
 export function SettingsScreen() {
   const navigate = useNavigate();
   const [settings, setSettings] = useState<Settings | null>(null);
@@ -75,17 +51,13 @@ export function SettingsScreen() {
   const [ghRepo, setGhRepo] = useState(DEFAULT_GITHUB_REPO);
   const [ghBranch, setGhBranch] = useState(DEFAULT_GITHUB_BRANCH);
   const [ghToken, setGhToken] = useState("");
-  const [optTab, setOptTab] = useState<OptionCategory>("resorts");
-  const [newOptionName, setNewOptionName] = useState("");
-  const [editingIdx, setEditingIdx] = useState<number | null>(null);
-  const [editValue, setEditValue] = useState("");
   const [currentBuild, setCurrentBuild] = useState<{ build: number; isOta: boolean } | null>(null);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const githubSync = useSyncExternalStore(subscribeGitHubSync, getGitHubSyncState, getGitHubSyncState);
 
   const loadSettings = () => {
     getSettings().then((s) => {
-      setSettings(s);
+      setSettings({ ...s });
       if (s.github?.repo) setGhRepo(s.github.repo);
       if (s.github?.branch) setGhBranch(s.github.branch);
     });
@@ -169,101 +141,6 @@ export function SettingsScreen() {
       toast(err instanceof Error ? err.message : "Import failed");
     } finally {
       setBusy(false);
-    }
-  };
-
-  const activeOptionItems = (): string[] => {
-    if (!settings) return [];
-    if (optTab === "resorts") return settings.resorts;
-    if (optTab === "activities") return getResolvedActivities(settings);
-    if (optTab === "gears") return getResolvedGears(settings);
-    if (optTab === "weather") return getResolvedWeatherOptions(settings);
-    return getResolvedSnowOptions(settings);
-  };
-
-  const formatOptionItem = (item: string): string => {
-    if (optTab === "activities") return formatActivityLabel(item);
-    if (optTab === "weather") {
-      const m = getWeatherDisplay(item);
-      return m.icon ? `${m.icon} ${m.label}` : m.label;
-    }
-    if (optTab === "snow") {
-      const m = getSnowDisplay(item);
-      return m.icon ? `${m.icon} ${m.label}` : m.label;
-    }
-    return item;
-  };
-
-  const editDisplayValue = (item: string): string => {
-    if (optTab === "weather") return getWeatherDisplay(item).label;
-    if (optTab === "snow") return getSnowDisplay(item).label;
-    return item;
-  };
-
-  const handleAddOption = async () => {
-    const name = newOptionName.trim();
-    if (!name || !settings) return;
-    if (optTab === "resorts") {
-      const updated = await addResortOption(name);
-      setSettings({ ...settings, resorts: updated });
-    } else if (optTab === "activities") {
-      const updated = await addActivityOption(name);
-      setSettings({ ...settings, activities: updated });
-    } else if (optTab === "gears") {
-      const updated = await addGearOption(name);
-      setSettings({ ...settings, gears: updated });
-    } else if (optTab === "weather") {
-      const updated = await addWeatherOption(name);
-      setSettings({ ...settings, weatherOptions: updated });
-    } else {
-      const updated = await addSnowOption(name);
-      setSettings({ ...settings, snowOptions: updated });
-    }
-    setNewOptionName("");
-  };
-
-  const handleRenameOption = async (oldItem: string) => {
-    const trimmed = editValue.trim();
-    setEditingIdx(null);
-    if (!trimmed || !settings || trimmed === oldItem || trimmed === editDisplayValue(oldItem)) return;
-    if (optTab === "resorts") {
-      const updated = await renameResortOption(oldItem, trimmed);
-      setSettings({ ...settings, resorts: updated });
-    } else if (optTab === "activities") {
-      const updated = await renameActivityOption(oldItem, trimmed);
-      setSettings({ ...settings, activities: updated });
-    } else if (optTab === "gears") {
-      const updated = await renameGearOption(oldItem, trimmed);
-      setSettings({ ...settings, gears: updated });
-    } else if (optTab === "weather") {
-      const updated = await renameWeatherOption(oldItem, trimmed);
-      setSettings({ ...settings, weatherOptions: updated });
-    } else {
-      const updated = await renameSnowOption(oldItem, trimmed);
-      setSettings({ ...settings, snowOptions: updated });
-    }
-  };
-
-  const handleRemoveOption = async (item: string) => {
-    if (!settings) return;
-    const label = formatOptionItem(item);
-    const meta = OPTION_TABS.find((t) => t.id === optTab)!;
-    if (!confirm(`Remove ${meta.singular} "${label}"? It will be cleared from matching ski days.`)) return;
-    if (optTab === "resorts") {
-      const updated = await removeResortOption(item);
-      setSettings({ ...settings, resorts: updated });
-    } else if (optTab === "activities") {
-      const updated = await removeActivityOption(item);
-      setSettings({ ...settings, activities: updated });
-    } else if (optTab === "gears") {
-      const updated = await removeGearOption(item);
-      setSettings({ ...settings, gears: updated });
-    } else if (optTab === "weather") {
-      const updated = await removeWeatherOption(item);
-      setSettings({ ...settings, weatherOptions: updated });
-    } else {
-      const updated = await removeSnowOption(item);
-      setSettings({ ...settings, snowOptions: updated });
     }
   };
 
@@ -465,93 +342,16 @@ export function SettingsScreen() {
 
         <section className="settings-section">
           <h3>Manage options</h3>
-          <div className="metric-pills options-tabs" role="tablist" aria-label="Option categories">
-            {OPTION_TABS.map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                role="tab"
-                aria-selected={optTab === t.id}
-                className={`metric-pill${optTab === t.id ? " active" : ""}`}
-                onClick={() => {
-                  setOptTab(t.id);
-                  setEditingIdx(null);
-                  setNewOptionName("");
-                }}
-              >
-                {t.label}
-              </button>
-            ))}
-          </div>
-          {(() => {
-            const items = activeOptionItems();
-            const tabMeta = OPTION_TABS.find((t) => t.id === optTab)!;
-            return (
-              <>
-                <div className="sites-list">
-                  {items.length === 0 && (
-                    <p className="settings-note">No {tabMeta.label.toLowerCase()} options yet.</p>
-                  )}
-                  {items.map((item, i) => (
-                    <div key={item} className="site-list-row">
-                      {editingIdx === i ? (
-                        <input
-                          className="site-edit-input"
-                          autoFocus
-                          value={editValue}
-                          onChange={(e) => setEditValue(e.target.value)}
-                          onBlur={() => void handleRenameOption(item)}
-                          onKeyDown={(e) => {
-                            if (e.key === "Enter") void handleRenameOption(item);
-                            if (e.key === "Escape") setEditingIdx(null);
-                          }}
-                        />
-                      ) : (
-                        <span className="site-list-name">{formatOptionItem(item)}</span>
-                      )}
-                      <div className="site-list-actions">
-                        <button
-                          type="button"
-                          className="btn btn-xs btn-ghost"
-                          onClick={() => {
-                            setEditingIdx(i);
-                            setEditValue(editDisplayValue(item));
-                          }}
-                        >
-                          Rename
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-xs btn-ghost"
-                          style={{ color: "var(--clr-danger)" }}
-                          onClick={() => void handleRemoveOption(item)}
-                        >
-                          Remove
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-                <div className="site-add-row">
-                  <input
-                    className="site-add-input"
-                    placeholder={tabMeta.placeholder}
-                    value={newOptionName}
-                    onChange={(e) => setNewOptionName(e.target.value)}
-                    onKeyDown={(e) => { if (e.key === "Enter") void handleAddOption(); }}
-                  />
-                  <button
-                    type="button"
-                    className="btn btn-sm"
-                    onClick={() => void handleAddOption()}
-                    disabled={!newOptionName.trim()}
-                  >
-                    Add
-                  </button>
-                </div>
-              </>
-            );
-          })()}
+          {([
+            ["resort", settings.resorts],
+            ["activity", getResolvedActivities(settings, listSessions())],
+            ["gear", getResolvedGears(settings, listSessions())],
+            ["weather", getResolvedWeatherOptions(settings)],
+            ["snow", getResolvedSnowOptions(settings)],
+          ] as const).map(([field, options]) => (
+            <OptionPicker key={field} manageOnly field={field} options={options}
+              onOptionsChange={loadSettings} />
+          ))}
         </section>
 
         <section className="settings-section">

@@ -9,7 +9,7 @@ import {
   normalizeWeatherList,
   normalizeWeatherTag,
 } from "@skinalyzer/core";
-import type { ColumnConfig, DbDocument, Settings, SkiSessionRecord } from "./model";
+import type { ColumnConfig, DbDocument, FilterRule, Settings, SkiSessionRecord } from "./model";
 import {
   ALL_FIELDS,
   DB_SCHEMA_VERSION,
@@ -87,7 +87,7 @@ function canonicalizeDbResorts(doc: DbDocument): boolean {
   for (const s of doc.sessions) {
     if (s.resort) resortSet.add(s.resort);
   }
-  const nextResorts = [...resortSet].sort();
+  const nextResorts = [...resortSet];
   if (
     nextResorts.length !== (doc.settings.resorts?.length ?? 0) ||
     nextResorts.some((r, i) => r !== doc.settings.resorts[i])
@@ -277,7 +277,7 @@ export function getResolvedGears(settings: Settings | null | undefined, sessions
       if (s.gear?.trim()) set.add(s.gear.trim());
     }
   }
-  return [...set].sort((a, b) => a.localeCompare(b));
+  return [...set];
 }
 
 export function getResolvedWeatherOptions(settings: Settings | null | undefined): string[] {
@@ -391,12 +391,19 @@ export async function saveSettings(settings: Settings, opts?: { markDirty?: bool
   await saveDb(doc, opts);
 }
 
+function updateOptionFilters(doc: DbDocument, field: FilterRule["field"], oldId: string, newId?: string) {
+  doc.settings.filters = (doc.settings.filters ?? []).flatMap((rule) => {
+    if (rule.field !== field || rule.op !== "equals" || rule.value !== oldId) return [rule];
+    return newId ? [{ ...rule, value: newId }] : [];
+  });
+}
+
 export async function addResortOption(name: string): Promise<string[]> {
   const doc = await loadDb();
   const trimmed = normalizeResortName(name);
   let changed = false;
   if (trimmed && !doc.settings.resorts.includes(trimmed)) {
-    doc.settings.resorts = [...doc.settings.resorts, trimmed].sort();
+    doc.settings.resorts = [...doc.settings.resorts, trimmed];
     changed = true;
   }
   if (changed) {
@@ -409,7 +416,8 @@ export async function renameResortOption(oldName: string, newName: string): Prom
   const doc = await loadDb();
   const trimmed = newName.trim();
   if (!trimmed || trimmed === oldName) return doc.settings.resorts;
-  doc.settings.resorts = [...new Set(doc.settings.resorts.map((r) => (r === oldName ? trimmed : r)))].sort();
+  doc.settings.resorts = [...new Set(doc.settings.resorts.map((r) => (r === oldName ? trimmed : r)))];
+  updateOptionFilters(doc, "resort", oldName, trimmed);
   for (const s of doc.sessions) {
     if (s.resort === oldName) s.resort = trimmed;
   }
@@ -420,6 +428,7 @@ export async function renameResortOption(oldName: string, newName: string): Prom
 export async function removeResortOption(name: string): Promise<string[]> {
   const doc = await loadDb();
   doc.settings.resorts = doc.settings.resorts.filter((r) => r !== name);
+  updateOptionFilters(doc, "resort", name);
   for (const s of doc.sessions) {
     if (s.resort === name) s.resort = "";
   }
@@ -430,7 +439,7 @@ export async function removeResortOption(name: string): Promise<string[]> {
 export async function addActivityOption(name: string): Promise<string[]> {
   const doc = await loadDb();
   const trimmed = name.trim();
-  const cur = getResolvedActivities(doc.settings);
+  const cur = getResolvedActivities(doc.settings, doc.sessions);
   if (trimmed && !cur.some((a) => a.toLowerCase() === trimmed.toLowerCase())) {
     doc.settings.activities = [...cur, trimmed];
     await saveDb(doc, { markDirty: true });
@@ -441,9 +450,10 @@ export async function addActivityOption(name: string): Promise<string[]> {
 export async function renameActivityOption(oldName: string, newName: string): Promise<string[]> {
   const doc = await loadDb();
   const trimmed = newName.trim();
-  const cur = getResolvedActivities(doc.settings);
+  const cur = getResolvedActivities(doc.settings, doc.sessions);
   if (!trimmed || trimmed === oldName) return cur;
   doc.settings.activities = dedupeStrings(cur.map((a) => (a === oldName ? trimmed : a)));
+  updateOptionFilters(doc, "activity", oldName, trimmed);
   for (const s of doc.sessions) {
     if (s.activity === oldName) s.activity = trimmed;
   }
@@ -453,10 +463,11 @@ export async function renameActivityOption(oldName: string, newName: string): Pr
 
 export async function removeActivityOption(name: string): Promise<string[]> {
   const doc = await loadDb();
-  const cur = getResolvedActivities(doc.settings);
+  const cur = getResolvedActivities(doc.settings, doc.sessions);
   const next = cur.filter((a) => a !== name);
   doc.settings.activities = next.length > 0 ? next : ["ski"];
   const fallback = doc.settings.activities[0];
+  updateOptionFilters(doc, "activity", name);
   for (const s of doc.sessions) {
     if (s.activity === name) s.activity = fallback;
   }
@@ -467,9 +478,9 @@ export async function removeActivityOption(name: string): Promise<string[]> {
 export async function addGearOption(name: string): Promise<string[]> {
   const doc = await loadDb();
   const trimmed = name.trim();
-  const cur = doc.settings.gears ?? [];
+  const cur = getResolvedGears(doc.settings, doc.sessions);
   if (trimmed && !cur.some((g) => g.toLowerCase() === trimmed.toLowerCase())) {
-    doc.settings.gears = [...cur, trimmed].sort((a, b) => a.localeCompare(b));
+    doc.settings.gears = [...cur, trimmed];
     await saveDb(doc, { markDirty: true });
   }
   return doc.settings.gears ?? [];
@@ -478,11 +489,10 @@ export async function addGearOption(name: string): Promise<string[]> {
 export async function renameGearOption(oldName: string, newName: string): Promise<string[]> {
   const doc = await loadDb();
   const trimmed = newName.trim();
-  const cur = doc.settings.gears ?? [];
+  const cur = getResolvedGears(doc.settings, doc.sessions);
   if (!trimmed || trimmed === oldName) return cur;
-  doc.settings.gears = dedupeStrings(cur.map((g) => (g === oldName ? trimmed : g))).sort((a, b) =>
-    a.localeCompare(b),
-  );
+  doc.settings.gears = dedupeStrings(cur.map((g) => (g === oldName ? trimmed : g)));
+  updateOptionFilters(doc, "gear", oldName, trimmed);
   for (const s of doc.sessions) {
     if (s.gear === oldName) s.gear = trimmed;
   }
@@ -492,7 +502,8 @@ export async function renameGearOption(oldName: string, newName: string): Promis
 
 export async function removeGearOption(name: string): Promise<string[]> {
   const doc = await loadDb();
-  doc.settings.gears = (doc.settings.gears ?? []).filter((g) => g !== name);
+  doc.settings.gears = getResolvedGears(doc.settings, doc.sessions).filter((g) => g !== name);
+  updateOptionFilters(doc, "gear", name);
   for (const s of doc.sessions) {
     if (s.gear === name) s.gear = undefined;
   }
@@ -520,6 +531,7 @@ export async function renameWeatherOption(oldId: string, newName: string): Promi
   if (!trimmed || trimmed === oldId) return cur;
   const canonical = normalizeWeatherTag(trimmed) ?? trimmed;
   doc.settings.weatherOptions = dedupeStrings(cur.map((w) => (w === oldId ? canonical : w)));
+  updateOptionFilters(doc, "weather", oldId, canonical);
   for (const s of doc.sessions) {
     if (s.weather?.includes(oldId)) {
       s.weather = normalizeWeatherList(s.weather.map((w) => (w === oldId ? canonical : w)));
@@ -532,10 +544,12 @@ export async function renameWeatherOption(oldId: string, newName: string): Promi
 export async function removeWeatherOption(id: string): Promise<string[]> {
   const doc = await loadDb();
   doc.settings.weatherOptions = getResolvedWeatherOptions(doc.settings).filter((w) => w !== id);
+  updateOptionFilters(doc, "weather", id);
   for (const s of doc.sessions) {
     if (s.weather?.includes(id)) {
       const next = s.weather.filter((w) => w !== id);
       s.weather = next.length > 0 ? next : undefined;
+      if (!s.weather && !s.snow?.length) s.weatherMeta = undefined;
     }
   }
   await saveDb(doc, { markDirty: true });
@@ -562,6 +576,7 @@ export async function renameSnowOption(oldId: string, newName: string): Promise<
   if (!trimmed || trimmed === oldId) return cur;
   const canonical = normalizeSnowCondition(trimmed) ?? trimmed;
   doc.settings.snowOptions = dedupeStrings(cur.map((sn) => (sn === oldId ? canonical : sn)));
+  updateOptionFilters(doc, "snow", oldId, canonical);
   for (const s of doc.sessions) {
     if (s.snow?.includes(oldId)) {
       s.snow = normalizeSnowList(s.snow.map((sn) => (sn === oldId ? canonical : sn)));
@@ -574,10 +589,12 @@ export async function renameSnowOption(oldId: string, newName: string): Promise<
 export async function removeSnowOption(id: string): Promise<string[]> {
   const doc = await loadDb();
   doc.settings.snowOptions = getResolvedSnowOptions(doc.settings).filter((sn) => sn !== id);
+  updateOptionFilters(doc, "snow", id);
   for (const s of doc.sessions) {
     if (s.snow?.includes(id)) {
       const next = s.snow.filter((sn) => sn !== id);
       s.snow = next.length > 0 ? next : undefined;
+      if (!s.snow && !s.weather?.length) s.weatherMeta = undefined;
     }
   }
   await saveDb(doc, { markDirty: true });

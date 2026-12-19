@@ -72,6 +72,7 @@ export const SNOW_META: Record<string, { label: string; icon: string }> = Object
 );
 
 function fallbackLabel(id: string): string {
+  if (id.startsWith("custom:")) return id.slice(7);
   const s = id.trim();
   if (!s) return "";
   if (/[A-Z]/.test(s)) return s;
@@ -81,13 +82,13 @@ function fallbackLabel(id: string): string {
 }
 
 export function getWeatherDisplay(id: string): { label: string; icon: string } {
-  const known = WEATHER_META[id];
+  const known = Object.hasOwn(WEATHER_META, id) ? WEATHER_META[id] : null;
   if (known) return known;
   return { label: fallbackLabel(id), icon: "" };
 }
 
 export function getSnowDisplay(id: string): { label: string; icon: string } {
-  const known = SNOW_META[id];
+  const known = Object.hasOwn(SNOW_META, id) ? SNOW_META[id] : null;
   if (known) return known;
   return { label: fallbackLabel(id), icon: "" };
 }
@@ -148,12 +149,23 @@ const SNOW_SYNONYMS: Record<string, BuiltinSnowCondition> = {
 
 export function normalizeWeatherTag(raw: string): BuiltinWeatherTag | null {
   const key = raw.trim().toLowerCase().replace(/\s+/g, " ");
-  return WEATHER_SYNONYMS[key] ?? null;
+  return Object.hasOwn(WEATHER_SYNONYMS, key) ? WEATHER_SYNONYMS[key] : null;
 }
 
 export function normalizeSnowCondition(raw: string): BuiltinSnowCondition | null {
   const key = raw.trim().toLowerCase().replace(/\s+/g, " ");
-  return SNOW_SYNONYMS[key] ?? null;
+  return Object.hasOwn(SNOW_SYNONYMS, key) ? SNOW_SYNONYMS[key] : null;
+}
+
+// Explicit edits must round-trip literally, even when a bare label like "Foggy"
+// would otherwise be interpreted as a legacy ID and regain its built-in icon.
+export function conditionOptionId(field: "weather" | "snow", text: string): string {
+  const name = text.trim();
+  const options = field === "weather" ? WEATHER_OPTIONS : SNOW_OPTIONS;
+  const builtin = options.find((o) => name === `${o.icon} ${o.label}`);
+  if (builtin) return builtin.id;
+  const alias = field === "weather" ? normalizeWeatherTag(name) : normalizeSnowCondition(name);
+  return alias || fallbackLabel(name) !== name ? `custom:${name}` : name;
 }
 
 export function normalizeWeatherList(raw?: (string | WeatherTag)[] | string): WeatherTag[] {

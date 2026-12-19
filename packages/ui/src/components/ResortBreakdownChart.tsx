@@ -2,7 +2,7 @@ import { formatDurationHM, makeFormatter, type UnitSystem } from "@skinalyzer/co
 import { DonutBreakdown, type DonutSegment } from "./DonutBreakdown";
 
 export type ResortMetric = "vertical" | "days" | "distance" | "time" | "skiing" | "lift" | "idle";
-export type BreakdownDimension = "resort" | "activity" | "season" | "gear";
+export type BreakdownDimension = "resort" | "activity" | "season" | "gear" | "weather" | "snow";
 
 export interface BreakdownEntry {
   key: string;
@@ -29,6 +29,8 @@ const DIM_SHORT: Record<BreakdownDimension, string> = {
   activity: "activity",
   season: "season",
   gear: "gear",
+  weather: "weather",
+  snow: "snow",
 };
 
 interface Props {
@@ -71,6 +73,25 @@ export function ResortBreakdownChart({
   const handleClick = (key: string) => {
     if (key !== "") onSegmentClick?.(key);
   };
+
+  // Conditions overlap, so a donut would imply a misleading total.
+  if (dimension === "weather" || dimension === "snow") {
+    const max = Math.max(1, ...data.map((entry) => entry.value));
+    return (
+      <div className="condition-bars">
+        <p>{data.length ? "Each tag counts the full ski day. Tags can overlap." : "No data for this metric."}</p>
+        {data.map((entry) => (
+          <button type="button" key={entry.key} disabled={!entry.key} aria-pressed={entry.key === activeKey}
+            onClick={() => handleClick(entry.key)}>
+            <span>{entry.label}</span><strong>{formatValue(entry.value)}</strong>
+            <span className="condition-track" aria-hidden="true">
+              <span style={{ width: `${100 * entry.value / max}%`, background: entry.color }} />
+            </span>
+          </button>
+        ))}
+      </div>
+    );
+  }
 
   const centerLabel = `${METRIC_SHORT[metric] ?? "total"} / ${DIM_SHORT[dimension] ?? "group"}`;
 

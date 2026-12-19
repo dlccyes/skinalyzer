@@ -226,7 +226,7 @@ export function SessionsListScreen() {
         if (norm) set.add(norm);
       }
     }
-    return [...set].sort();
+    return [...set];
   }, [sessions, settings?.resorts]);
 
   const filtered = useMemo(
@@ -300,7 +300,7 @@ export function SessionsListScreen() {
           <span className="app-brand-mark" aria-hidden="true">⛷️</span>
           <span className="app-brand-text">Skinalyzer</span>
         </span>
-        <div className="header-actions">
+        <div className="header-actions session-actions">
           <button
             type="button"
             className="btn btn-sm btn-ghost header-btn-wide"
@@ -326,7 +326,7 @@ export function SessionsListScreen() {
           {getPlatform().tracker && (
             <button
               type="button"
-              className={`btn btn-sm ${liveStatus?.active ? "btn-live-active" : "btn-ghost"}`}
+              className={`btn btn-sm header-record ${liveStatus?.active ? "btn-live-active" : "btn-ghost"}`}
               onClick={() => navigate("/live")}
               title="Live GPS tracking"
             >
@@ -441,6 +441,8 @@ export function SessionsListScreen() {
                   ["season", "Season"],
                   ["activity", "Activity"],
                   ["gear", "Gear"],
+                  ["weather", "Weather"],
+                  ["snow", "Snow"],
                   ["time_split", "Time split"],
                 ] as const
               ).map(([dim, label]) => (

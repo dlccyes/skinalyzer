@@ -1,3 +1,4 @@
+import { OptionPicker } from "../components/OptionPicker";
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import type {
@@ -18,14 +19,10 @@ import {
   formatSnowCondition,
   formatWeatherList,
   makeFormatter,
-  normalizeSnowCondition,
-  normalizeWeatherTag,
   parseGPX,
 } from "@skinalyzer/core";
 import { AnalysisView, TimeBreakdownChart, type MapBase } from "@skinalyzer/ui";
 import {
-  addSnowOption,
-  addWeatherOption,
   deleteSession,
   getResolvedActivities,
   getResolvedGears,
@@ -41,10 +38,7 @@ import {
 import { deleteTrack, readTrack } from "../data/trackStore";
 import { analyzeWithSettings } from "../data/analyze";
 import { computeAndPersistSessionTrails } from "../data/trailMap";
-import { ActivitySelect } from "../components/ActivitySelect";
 import { ConditionsEditor } from "../components/ConditionsEditor";
-import { GearSelect } from "../components/GearSelect";
-import { ResortSelect } from "../components/ResortSelect";
 import { DriveSyncPill } from "../components/DriveSyncPill";
 import type { Settings, SkiSessionRecord } from "../data/model";
 
@@ -171,64 +165,49 @@ export function SessionDetailScreen() {
     return () => { cancelled = true; };
   }, [id]);
 
-  const handleResortChange = async (resort: string, updatedResorts: string[]) => {
+  const handleResortChange = async (resort: string) => {
     if (!rec) return;
     await updateSession(rec.id, { resort });
     setRec((r) => (r ? { ...r, resort } : r));
     const display = resort ? formatResortName(resort, fullSettings?.resortAliases) : undefined;
     setSession((s) => (s ? { ...s, meta: { ...s.meta, resort: display } } : s));
-    setResorts(updatedResorts);
   };
 
-  const handleActivityChange = async (activity: ActivityType, updatedActivities: string[]) => {
+  const handleActivityChange = async (activity: ActivityType) => {
     if (!rec) return;
     await updateSession(rec.id, { activity });
     setRec((r) => (r ? { ...r, activity } : r));
     setSession((s) => (s ? { ...s, meta: { ...s.meta, activity } } : s));
-    setActivities(updatedActivities);
   };
 
-  const handleGearChange = async (gearVal: string, updatedGears: string[]) => {
+  const handleGearChange = async (gearVal: string) => {
     if (!rec) return;
     const gear = gearVal.trim() || undefined;
     await updateSession(rec.id, { gear });
     setRec((r) => (r ? { ...r, gear } : r));
     setSession((s) => (s ? { ...s, meta: { ...s.meta, gear } } : s));
-    setGears(updatedGears);
   };
 
-  const handleWeatherChange = async (next: WeatherTag[]) => {
+  const handleWeatherChange = async (next: WeatherTag[], optionEdited = false) => {
     if (!rec) return;
     const weather = next.length > 0 ? next : undefined;
-    const weatherMeta = weather || (rec.snow && rec.snow.length > 0) ? { source: "manual" as const } : undefined;
-    await updateSession(rec.id, { weather, weatherMeta });
+    const weatherMeta = weather || rec.snow?.length
+      ? (optionEdited ? rec.weatherMeta : { source: "manual" as const })
+      : undefined;
+    if (!optionEdited) await updateSession(rec.id, { weather, weatherMeta });
     setRec((r) => (r ? { ...r, weather, weatherMeta } : r));
     setSession((s) => (s ? { ...s, meta: { ...s.meta, weather, weatherMeta } } : s));
   };
 
-  const handleSnowChange = async (next: SnowCondition[]) => {
+  const handleSnowChange = async (next: SnowCondition[], optionEdited = false) => {
     if (!rec) return;
     const snow = next.length > 0 ? next : undefined;
-    const weatherMeta = (rec.weather && rec.weather.length > 0) || snow ? { source: "manual" as const } : undefined;
-    await updateSession(rec.id, { snow, weatherMeta });
+    const weatherMeta = snow || rec.weather?.length
+      ? (optionEdited ? rec.weatherMeta : { source: "manual" as const })
+      : undefined;
+    if (!optionEdited) await updateSession(rec.id, { snow, weatherMeta });
     setRec((r) => (r ? { ...r, snow, weatherMeta } : r));
     setSession((s) => (s ? { ...s, meta: { ...s.meta, snow, weatherMeta } } : s));
-  };
-
-  const handleAddWeatherOption = async (name: string): Promise<string | null> => {
-    const trimmed = name.trim();
-    if (!trimmed) return null;
-    const updated = await addWeatherOption(trimmed);
-    setWeatherOptions(updated);
-    return normalizeWeatherTag(trimmed) ?? trimmed;
-  };
-
-  const handleAddSnowOption = async (name: string): Promise<string | null> => {
-    const trimmed = name.trim();
-    if (!trimmed) return null;
-    const updated = await addSnowOption(trimmed);
-    setSnowOptions(updated);
-    return normalizeSnowCondition(trimmed) ?? trimmed;
   };
 
   const handleUnitsChange = async (next: UnitSystem) => {
@@ -282,28 +261,31 @@ export function SessionDetailScreen() {
       <div className="detail-fields">
         <div className="detail-field">
           <label className="detail-field-label">Resort</label>
-          <ResortSelect
+          <OptionPicker field="resort"
             value={rec.resort ?? ""}
-            resorts={resorts}
-            resortAliases={fullSettings?.resortAliases}
-            onResortChange={handleResortChange}
+            options={resorts}
+            onOptionsChange={setResorts}
+            aliases={fullSettings?.resortAliases}
+            onChange={handleResortChange}
           />
         </div>
         <div className="detail-field-pair">
           <div className="detail-field">
             <label className="detail-field-label">Activity</label>
-            <ActivitySelect
+            <OptionPicker field="activity"
               value={rec.activity}
-              activities={activities}
-              onActivityChange={handleActivityChange}
+              options={activities}
+              onOptionsChange={setActivities}
+              onChange={handleActivityChange}
             />
           </div>
           <div className="detail-field">
             <label className="detail-field-label">Gear</label>
-            <GearSelect
+            <OptionPicker field="gear"
               value={rec.gear ?? ""}
-              gears={gears}
-              onGearChange={handleGearChange}
+              options={gears}
+              onOptionsChange={setGears}
+              onChange={handleGearChange}
             />
           </div>
         </div>
@@ -314,8 +296,8 @@ export function SessionDetailScreen() {
           snowOptions={snowOptions}
           onWeatherChange={handleWeatherChange}
           onSnowChange={handleSnowChange}
-          onAddWeatherOption={handleAddWeatherOption}
-          onAddSnowOption={handleAddSnowOption}
+          onWeatherOptionsChange={setWeatherOptions}
+          onSnowOptionsChange={setSnowOptions}
         />
       </div>
 

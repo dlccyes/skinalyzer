@@ -1,3 +1,4 @@
+import { OptionPicker } from "../components/OptionPicker";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import type { ActivityType, Fix, Phase, SkiSession, UnitSystem } from "@skinalyzer/core";
@@ -24,8 +25,6 @@ import {
   loadDb,
   saveSettings,
 } from "../data/db";
-import { ActivitySelect } from "../components/ActivitySelect";
-import { GearSelect } from "../components/GearSelect";
 import { buildLiveParsedTrack, finalizeAndImportLiveTrack } from "../data/liveTrack";
 import { getPlatform, type LiveTrackerStatus } from "../platform";
 import { analyzeOptions, type Settings } from "../data/model";
@@ -153,7 +152,9 @@ export function LiveTrackScreen() {
       setMapBase(cfg.mapBase ?? "topo");
       setShowPistes(cfg.showPistes ?? true);
       const allSessions = listSessions();
-      setActivities(getResolvedActivities(cfg, allSessions));
+      const available = getResolvedActivities(cfg, allSessions);
+      setActivities(available);
+      if (!available.includes("ski")) setActivity(available[0]);
       setGears(getResolvedGears(cfg, allSessions));
 
       const recent = allSessions.find((s) => s.gear);
@@ -602,18 +603,20 @@ export function LiveTrackScreen() {
               <div className="live-setup-row">
                 <div className="detail-field">
                   <label className="detail-field-label">Activity</label>
-                  <ActivitySelect
+                  <OptionPicker field="activity"
                     value={activity}
-                    activities={activities}
-                    onActivityChange={(a, list) => { setActivity(a); setActivities(list); }}
+                    options={activities}
+                    onOptionsChange={setActivities}
+                    onChange={setActivity}
                   />
                 </div>
                 <div className="detail-field">
                   <label className="detail-field-label">Gear</label>
-                  <GearSelect
+                  <OptionPicker field="gear"
                     value={gear}
-                    gears={gears}
-                    onGearChange={(g, list) => { setGear(g); setGears(list); }}
+                    options={gears}
+                    onOptionsChange={setGears}
+                    onChange={setGear}
                   />
                 </div>
               </div>
