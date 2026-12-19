@@ -8,7 +8,8 @@ export function analyzeTrack(parsed: ParsedTrack, opts?: AnalyzeOptions): SkiSes
     throw new Error("Track has fewer than 2 fixes — nothing to analyse.");
   }
 
-  const derived = computeDerived(parsed.fixes);
+  const speedIs3D = Boolean(parsed.meta.creator && /slopes/i.test(parsed.meta.creator));
+  const derived = computeDerived(parsed.fixes, { speedIs3D });
   const { runs, lifts, stops, phases, fixPhase, range } = detectPhases(parsed.fixes, derived, opts);
   const stats = computeStats(parsed.fixes, derived, range, runs, lifts, stops);
 

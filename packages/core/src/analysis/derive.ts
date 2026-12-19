@@ -8,7 +8,17 @@ const MAX_PLAUSIBLE_SPEED_MS = 55; // ~198 km/h
 const ALT_MEDIAN_HALF_SEC = 3; // ±3 s symmetric median removes 1-2 s GPS/baro spikes with zero drift
 const ALT_AVG_HALF_SEC = 1; // ±1 s light polish after median
 
-export function computeDerived(fixes: Fix[]): Derived {
+export interface DeriveOptions {
+  /**
+   * Set true when the GPX `<speed>` tag already reports 3D slope speed
+   * (e.g. Slopes exports) instead of 2D horizontal GPS Doppler speed,
+   * so we don't apply `hypot(speed, verticalSpeed)` a second time.
+   */
+  speedIs3D?: boolean;
+}
+
+export function computeDerived(fixes: Fix[], opts?: DeriveOptions): Derived {
+  const speedIs3D = Boolean(opts?.speedIs3D);
   const n = fixes.length;
   const t = new Array<number>(n);
   const dt = new Array<number>(n);
@@ -16,15 +26,21 @@ export function computeDerived(fixes: Fix[]): Derived {
   const smoothAlt = new Array<number>(n);
   const stepDist2D = new Array<number>(n);
   const rawHorizSpeed = new Array<number>(n);
+  const usedDevSpeed = new Uint8Array(n);
   const brg = new Array<number>(n);
 
   const t0 = fixes[0].time;
   t[0] = 0;
   dt[0] = 0;
   stepDist2D[0] = 0;
-  rawHorizSpeed[0] = fixes[0].speed != null ? Math.min(fixes[0].speed, MAX_PLAUSIBLE_SPEED_MS) : 0;
+  if (fixes[0].speed != null && Number.isFinite(fixes[0].speed)) {
+    rawHorizSpeed[0] = Math.min(Math.max(fixes[0].speed, 0), MAX_PLAUSIBLE_SPEED_MS);
+    usedDevSpeed[0] = 1;
+  } else {
+    rawHorizSpeed[0] = 0;
+  }
 
-  // Build timing, 2D step distance, and raw horizontal speed
+  // Build timing, 2D step distance, and raw speed
   for (let i = 1; i < n; i++) {
     t[i] = (fixes[i].time - t0) / 1000;
     const deltaT = (fixes[i].time - fixes[i - 1].time) / 1000;
@@ -44,6 +60,7 @@ export function computeDerived(fixes: Fix[]): Derived {
         devSpeed != null &&
         Number.isFinite(devSpeed) &&
         (devSpeed > 0.2 || calcSpeed < 1.2);
+      if (useDev) usedDevSpeed[i] = 1;
       const chosen = useDev ? devSpeed : calcSpeed;
       rawHorizSpeed[i] = Math.min(Math.max(chosen, 0), MAX_PLAUSIBLE_SPEED_MS);
     }
@@ -167,9 +184,17 @@ export function computeDerived(fixes: Fix[]): Derived {
   cumDist[0] = 0;
 
   for (let i = 0; i < n; i++) {
-    const hs = horizSpeed[i];
+    const rawSpd = horizSpeed[i];
     const vs = verticalSpeed[i];
-    speed[i] = hs >= 0.5 ? Math.min(Math.hypot(hs, vs), MAX_PLAUSIBLE_SPEED_MS) : hs;
+    let hs: number;
+    if (speedIs3D && usedDevSpeed[i] === 1) {
+      // Tag already carries 3D slope speed: use directly and recover 2D horizontal speed for pitch
+      speed[i] = Math.min(rawSpd, MAX_PLAUSIBLE_SPEED_MS);
+      hs = Math.sqrt(Math.max(0, rawSpd * rawSpd - vs * vs));
+    } else {
+      hs = rawSpd;
+      speed[i] = hs >= 0.5 ? Math.min(Math.hypot(hs, vs), MAX_PLAUSIBLE_SPEED_MS) : hs;
+    }
 
     if (i > 0) {
       const d2 = stepDist2D[i];

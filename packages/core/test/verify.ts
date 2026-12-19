@@ -399,6 +399,74 @@ function makeSyntheticSkiDay(): string {
   console.log("Exact segment duration sum & corral lead-in trim test: PASS");
 }
 
+// 1j. Slopes GPX `<speed>` tags already carry 3D slope speed: must NOT double-apply hypot(speed, vs)
+{
+  const pts: string[] = [];
+  let t = Date.parse("2026-12-18T17:00:00-08:00");
+  let lat = 39.20;
+  let lon = -120.24;
+  let alt = 2600;
+  const push = (dtSec: number, dLat: number, nextAlt: number, speed3D: number) => {
+    t += dtSec * 1000;
+    lat += dLat;
+    alt = nextAlt;
+    const d = new Date(t - 8 * 3600_000);
+    const pad = (n: number) => String(n).padStart(2, "0");
+    const iso = `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}T${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}-08:00`;
+    pts.push(
+      `<trkpt lat="${lat.toFixed(6)}" lon="${lon.toFixed(6)}"><ele>${alt.toFixed(1)}</ele><time>${iso}</time>` +
+      `<extensions><gpxtpx:TrackPointExtension><gpxtpx:speed>${speed3D.toFixed(3)}</gpxtpx:speed></gpxtpx:TrackPointExtension></extensions></trkpt>`,
+    );
+  };
+
+  // Steep run: horiz ~20 m/s, vert -10 m/s -> true 3D speed = hypot(20, 10) = 22.36 m/s
+  const true3D = Math.hypot(20, 10);
+  for (let i = 1; i <= 30; i++) push(1, -0.00018, 2600 - 10 * i, true3D);
+
+  const gpx = `<?xml version="1.0" encoding="UTF-8"?><gpx version="1.1" creator="Slopes" xmlns="http://www.topografix.com/GPX/1/1" xmlns:gpxtpx="http://www.garmin.com/xmlschemas/TrackPointExtension/v2"><trk><name>Slopes 3D speed</name><trkseg>${pts.join("")}</trkseg></trk></gpx>`;
+  const analysed = analyzeTrack(parseGPX(gpx, "slopes-3d.gpx"));
+  assert.equal(analysed.runs.length, 1);
+  // Must stay ~22.36 m/s (NOT double-counted hypot(22.36, 10) = 24.49 m/s)
+  assert.ok(
+    Math.abs(analysed.stats.maxSpeed - true3D) < 0.5,
+    `Expected Slopes 3D maxSpeed ~${true3D.toFixed(2)} m/s, got ${analysed.stats.maxSpeed.toFixed(2)} m/s`,
+  );
+  console.log("Slopes 3D speed tag (no double-counting) test: PASS");
+}
+
+// 1k. Gentle moving slow-chair start (1.8 m/s moving, low climb rate for 40 s before steeper climb)
+//     must NOT be trimmed by trimEdgeTails (unlike flat stationary corral waits)
+{
+  const pts: string[] = [];
+  let t = Date.parse("2026-12-18T18:00:00-08:00");
+  let lat = 39.196;
+  let lon = -120.236;
+  let alt = 2000;
+  const push = (dtSec: number, dLat: number, nextAlt: number) => {
+    t += dtSec * 1000;
+    lat += dLat;
+    alt = nextAlt;
+    const d = new Date(t - 8 * 3600_000);
+    const pad = (n: number) => String(n).padStart(2, "0");
+    const iso = `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}T${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}-08:00`;
+    pts.push(`<trkpt lat="${lat.toFixed(6)}" lon="${lon.toFixed(6)}"><ele>${alt.toFixed(1)}</ele><time>${iso}</time></trkpt>`);
+  };
+
+  // Initial lift climb blip (+3 m over 6 s), then 40 s gentle moving chair section (1.8 m/s, +4 m total),
+  // then 240 s steady climb (+250 m)
+  for (let i = 1; i <= 6; i++) push(1, 0.000016, 2000 + 0.5 * i);
+  for (let i = 1; i <= 40; i++) push(1, 0.000016, 2003 + 0.1 * i);
+  for (let i = 1; i <= 240; i++) push(1, 0.000016, 2007 + (250 * i) / 240);
+  // Ski down (-257 m)
+  for (let i = 1; i <= 60; i++) push(2, -0.00014, 2257 - (257 * i) / 60);
+
+  const gpx = `<?xml version="1.0" encoding="UTF-8"?><gpx version="1.1" creator="Skinalyzer" xmlns="http://www.topografix.com/GPX/1/1"><trk><name>Slow chair start</name><trkseg>${pts.join("")}</trkseg></trk></gpx>`;
+  const analysed = analyzeTrack(parseGPX(gpx, "slow-chair.gpx"));
+  assert.equal(analysed.lifts.length, 1);
+  assert.ok(analysed.lifts[0].duration >= 275, `Expected gentle moving chair start kept (>=275s), got ${analysed.lifts[0].duration}s`);
+  console.log("Gentle moving slow-chair start preserved test: PASS");
+}
+
 // 2. Sample GPX test if bundled sample exists
 const samplePath = resolve(import.meta.dirname ?? ".", "../../../apps/web/public/sample-day.gpx");
 if (existsSync(samplePath)) {

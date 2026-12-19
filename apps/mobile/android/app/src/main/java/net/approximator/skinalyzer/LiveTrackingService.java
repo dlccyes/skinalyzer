@@ -17,8 +17,10 @@ import android.hardware.SensorManager;
 import android.location.Location;
 import android.location.LocationListener;
 import android.location.LocationManager;
+import android.location.OnNmeaMessageListener;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 import android.os.PowerManager;
@@ -101,8 +103,19 @@ public class LiveTrackingService extends Service implements LocationListener, Se
 
     private boolean barometerActive = false;
     private double latestBaroAltM = Double.NaN;
+    private double smoothedBaroAltM = Double.NaN;
+    private long lastBaroEventMs = 0L;
     private boolean baroCalibrated = false;
     private double baroOffsetM = 0.0;
+
+    // NMEA $..GGA geoid undulation (WGS84 -> MSL) + velocity-aware alpha-beta GPS altitude filter
+    private Object nmeaListener = null;
+    private volatile double geoidSeparationM = Double.NaN;
+    private boolean geoidApplied = false;
+    private boolean altFilterInit = false;
+    private double filteredAltM = 0.0;
+    private double filteredVertVelMs = 0.0;
+    private long lastAltFilterTimeMs = 0L;
 
     private long lastNotifUpdateMs = 0L;
     private String customNotifTitle = null;
@@ -178,6 +191,15 @@ public class LiveTrackingService extends Service implements LocationListener, Se
             svc.pauseStartedAtMs = 0L;
             svc.maxSpeedMs = 0.0;
             svc.hasRecordedAlt = false;
+            svc.baroCalibrated = false;
+            svc.smoothedBaroAltM = Double.NaN;
+            svc.latestBaroAltM = Double.NaN;
+            svc.lastBaroEventMs = 0L;
+            svc.altFilterInit = false;
+            svc.filteredAltM = 0.0;
+            svc.filteredVertVelMs = 0.0;
+            svc.lastAltFilterTimeMs = 0L;
+            svc.geoidApplied = false;
         }
     }
 
@@ -364,6 +386,14 @@ public class LiveTrackingService extends Service implements LocationListener, Se
                 maxSpeedMs = 0.0;
                 hasRecordedAlt = false;
                 baroCalibrated = false;
+                smoothedBaroAltM = Double.NaN;
+                latestBaroAltM = Double.NaN;
+                lastBaroEventMs = 0L;
+                altFilterInit = false;
+                filteredAltM = 0.0;
+                filteredVertVelMs = 0.0;
+                lastAltFilterTimeMs = 0L;
+                geoidApplied = false;
                 lastGpsFixMs = 0L;
                 lastFallbackFixMs = 0L;
             }
@@ -510,6 +540,7 @@ public class LiveTrackingService extends Service implements LocationListener, Se
                 }
             }
             providerEnabled = anyEnabled;
+            registerNmeaListener();
         }
 
         if (sensorManager != null && pressureSensor != null) {
@@ -522,7 +553,64 @@ public class LiveTrackingService extends Service implements LocationListener, Se
         }
     }
 
+    @SuppressWarnings("deprecation")
+    private void registerNmeaListener() {
+        if (locationManager == null || !hasLocationPermission()) return;
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return;
+        if (nmeaListener != null) return;
+        try {
+            OnNmeaMessageListener listener = (message, timestamp) -> parseNmeaGeoidSeparation(message);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                locationManager.addNmeaListener(getMainExecutor(), listener);
+            } else {
+                locationManager.addNmeaListener(listener, new Handler(Looper.getMainLooper()));
+            }
+            nmeaListener = listener;
+        } catch (SecurityException | IllegalArgumentException ignored) {
+        }
+    }
+
+    private void unregisterNmeaListener() {
+        if (locationManager == null || nmeaListener == null) return;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            try {
+                locationManager.removeNmeaListener((OnNmeaMessageListener) nmeaListener);
+            } catch (Exception ignored) {
+            }
+        }
+        nmeaListener = null;
+    }
+
+    /**
+     * Extract GNSS chip geoid separation N (meters) from NMEA $GPGGA/$GNGGA field 11.
+     * Android Location.getAltitude() is WGS84 ellipsoidal height H_ellip = H_msl + N,
+     * so H_msl = H_ellip - N (e.g. Lake Tahoe N ~ -24.1 m -> H_msl = H_ellip + 24.1 m).
+     */
+    private void parseNmeaGeoidSeparation(String message) {
+        if (message == null || message.length() < 16 || message.charAt(0) != '$') return;
+        int firstComma = message.indexOf(',');
+        if (firstComma < 6) return;
+        String header = message.substring(1, firstComma);
+        if (!header.endsWith("GGA")) return;
+        String[] parts = message.split(",", -1);
+        if (parts.length <= 11) return;
+        String quality = parts[6].trim();
+        if (quality.isEmpty() || "0".equals(quality)) return;
+        String rawSep = parts[11].trim();
+        int starIdx = rawSep.indexOf('*');
+        if (starIdx >= 0) rawSep = rawSep.substring(0, starIdx);
+        if (rawSep.isEmpty()) return;
+        try {
+            double sep = Double.parseDouble(rawSep);
+            if (!Double.isNaN(sep) && !Double.isInfinite(sep) && sep >= -110.0 && sep <= 90.0) {
+                geoidSeparationM = sep;
+            }
+        } catch (NumberFormatException ignored) {
+        }
+    }
+
     private void stopSensors() {
+        unregisterNmeaListener();
         if (locationManager != null) {
             try {
                 locationManager.removeUpdates(this);
@@ -548,10 +636,18 @@ public class LiveTrackingService extends Service implements LocationListener, Se
         if (event.sensor.getType() == Sensor.TYPE_PRESSURE && event.values.length > 0) {
             float pressureHpa = event.values[0];
             if (pressureHpa > 300f && pressureHpa < 1100f) {
-                latestBaroAltM = SensorManager.getAltitude(
+                double rawBaro = SensorManager.getAltitude(
                         SensorManager.PRESSURE_STANDARD_ATMOSPHERE,
                         pressureHpa
                 );
+                long nowMs = System.currentTimeMillis();
+                if (Double.isNaN(smoothedBaroAltM) || (nowMs - lastBaroEventMs) > 10_000L) {
+                    smoothedBaroAltM = rawBaro;
+                } else {
+                    smoothedBaroAltM = smoothedBaroAltM * 0.85 + rawBaro * 0.15;
+                }
+                latestBaroAltM = smoothedBaroAltM;
+                lastBaroEventMs = nowMs;
             }
         }
     }
@@ -609,7 +705,7 @@ public class LiveTrackingService extends Service implements LocationListener, Se
             fixTime = now;
         }
 
-        double alt = computeFusedAltitude(location, accuracy);
+        double alt = computeFusedAltitude(location, accuracy, fixTime);
         lastRecordedAltM = alt;
         hasRecordedAlt = true;
 
@@ -641,35 +737,108 @@ public class LiveTrackingService extends Service implements LocationListener, Se
         lastFixJson = fixJson;
 
         if (listener != null) {
-            listener.onFixRecorded(fixJson, fixCount, barometerActive && baroCalibrated);
+            listener.onFixRecorded(fixJson, fixCount, isBaroFresh() && baroCalibrated);
         }
 
         maybeUpdateNotification();
     }
 
-    private double computeFusedAltitude(Location location, float accuracy) {
-        boolean hasGpsAlt = location.hasAltitude();
-        double gpsAlt = hasGpsAlt ? location.getAltitude() : lastRecordedAltM;
+    private boolean isBaroFresh() {
+        return barometerActive
+                && !Double.isNaN(latestBaroAltM)
+                && (System.currentTimeMillis() - lastBaroEventMs) < 10_000L;
+    }
 
-        if (barometerActive && !Double.isNaN(latestBaroAltM)) {
-            if (hasGpsAlt && accuracy <= 25f) {
+    /** Resolve orthometric MSL altitude using Android 14 MSL API or NMEA $..GGA geoid undulation. */
+    private double resolveMslAltitude(Location location) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && location.hasMslAltitude()) {
+            geoidApplied = true;
+            return location.getMslAltitudeMeters();
+        }
+        double wgsAlt = location.getAltitude();
+        double geoid = geoidSeparationM;
+        if (!Double.isNaN(geoid)) {
+            if (!geoidApplied) {
+                // One-time datum shift if initial 1-2 fixes arrived before the first NMEA GGA sentence
+                if (baroCalibrated) baroOffsetM -= geoid;
+                if (altFilterInit) filteredAltM -= geoid;
+                geoidApplied = true;
+            }
+            return wgsAlt - geoid;
+        }
+        return wgsAlt;
+    }
+
+    private double computeFusedAltitude(Location location, float horizAccuracy, long fixTimeMs) {
+        boolean hasGpsAlt = location.hasAltitude();
+        double gpsMslAlt = hasGpsAlt ? resolveMslAltitude(location) : lastRecordedAltM;
+        float vertAccuracy = (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && location.hasVerticalAccuracy())
+                ? location.getVerticalAccuracyMeters()
+                : horizAccuracy;
+
+        // Path A: Smoothed barometer anchored slowly to vertical-accuracy-gated GPS MSL
+        if (isBaroFresh()) {
+            if (hasGpsAlt && horizAccuracy <= 25f && vertAccuracy <= 25f) {
                 if (!baroCalibrated) {
-                    baroOffsetM = gpsAlt - latestBaroAltM;
+                    baroOffsetM = gpsMslAlt - latestBaroAltM;
                     baroCalibrated = true;
                 } else {
                     double predicted = latestBaroAltM + baroOffsetM;
-                    if (Math.abs(gpsAlt - predicted) < 150.0) {
-                        baroOffsetM = baroOffsetM * 0.992 + (gpsAlt - latestBaroAltM) * 0.008;
+                    if (Math.abs(gpsMslAlt - predicted) < 150.0) {
+                        baroOffsetM = baroOffsetM * 0.994 + (gpsMslAlt - latestBaroAltM) * 0.006;
                     }
                 }
             }
             if (baroCalibrated) {
-                return latestBaroAltM + baroOffsetM;
+                double fused = latestBaroAltM + baroOffsetM;
+                filteredAltM = fused;
+                filteredVertVelMs = 0.0;
+                lastAltFilterTimeMs = fixTimeMs;
+                altFilterInit = true;
+                return fused;
             }
         }
 
-        if (hasGpsAlt) return gpsAlt;
-        return hasRecordedAlt ? lastRecordedAltM : 0.0;
+        // Path B: Velocity-aware alpha-beta GPS-MSL filter with Huber spike rejection
+        // (eliminates raw 15-85 m/s GPS altitude glitches on phones without a barometer)
+        if (!hasGpsAlt) {
+            return hasRecordedAlt ? lastRecordedAltM : 0.0;
+        }
+        if (!altFilterInit || lastAltFilterTimeMs <= 0L) {
+            filteredAltM = gpsMslAlt;
+            filteredVertVelMs = 0.0;
+            lastAltFilterTimeMs = fixTimeMs;
+            altFilterInit = true;
+            return filteredAltM;
+        }
+
+        double dtSec = (fixTimeMs - lastAltFilterTimeMs) / 1000.0;
+        lastAltFilterTimeMs = fixTimeMs;
+        if (dtSec <= 0.0 || dtSec > 30.0) {
+            filteredAltM = gpsMslAlt;
+            filteredVertVelMs = 0.0;
+            return filteredAltM;
+        }
+
+        double pred = filteredAltM + filteredVertVelMs * dtSec;
+        double r = gpsMslAlt - pred;
+        double maxR = 10.0 * Math.sqrt(Math.max(1.0, dtSec));
+        if (r > maxR) {
+            r = maxR + 0.1 * (r - maxR);
+        } else if (r < -maxR) {
+            r = -maxR + 0.1 * (r + maxR);
+        }
+
+        double vertScale = vertAccuracy > 15f ? Math.max(0.35, 15.0 / vertAccuracy) : 1.0;
+        double alpha = Math.min(0.85, (1.0 - Math.pow(0.75, dtSec)) * vertScale);
+        double beta = Math.min(0.40, 0.08 * Math.min(dtSec, 4.0) * vertScale);
+        filteredAltM = pred + alpha * r;
+        filteredVertVelMs = Math.max(
+                -25.0,
+                Math.min(15.0, filteredVertVelMs + (beta / Math.max(0.5, dtSec)) * r)
+        );
+        filteredVertVelMs *= Math.pow(0.98, dtSec);
+        return filteredAltM;
     }
 
     private void appendFixLine(String jsonLine) {
@@ -725,7 +894,7 @@ public class LiveTrackingService extends Service implements LocationListener, Se
             ret.put("gear", gear);
             ret.put("units", units);
             ret.put("fixCount", fixCount);
-            ret.put("barometerActive", barometerActive && baroCalibrated);
+            ret.put("barometerActive", isBaroFresh() && baroCalibrated);
             ret.put("providerEnabled", providerEnabled);
             ret.put("hasUnfinishedTrack", isRecording || fixCount > 0);
             if (lastAccuracyM >= 0f) {

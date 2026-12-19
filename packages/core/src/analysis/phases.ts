@@ -52,9 +52,24 @@ function trimEdgeTails(
   minGapSec: number,
   maxTailVertM: number,
   minRemainingVertM: number,
+  requireStationary = false,
 ): [number, number][] {
   const vert = (a: number, b: number) =>
     kind === "lift" ? d.smoothAlt[b] - d.smoothAlt[a] : d.smoothAlt[a] - d.smoothAlt[b];
+
+  const gapQualifies = (k: number, j: number): boolean => {
+    const gapDur = d.t[j] - d.t[k];
+    if (gapDur < minGapSec) return false;
+    if (!requireStationary) return true;
+    // For lifts, only trim flat stationary corral waits (not moving gentle slow-chair starts)
+    let idleSec = 0;
+    for (let m = k; m <= j; m++) {
+      if (labels[m] === "idle") {
+        idleSec += m > k ? Math.min(d.dt[m], GAP_BREAK_SEC) : 1;
+      }
+    }
+    return idleSec >= minGapSec;
+  };
 
   return spans.map(([origS, origE]) => {
     let s = origS;
@@ -68,9 +83,8 @@ function trimEdgeTails(
         if (labels[k] !== kind) {
           let j = k;
           while (j + 1 <= e && labels[j + 1] !== kind) j++;
-          const gapDur = d.t[j] - d.t[k];
           const nextStart = j + 1;
-          if (gapDur >= minGapSec && nextStart <= e) {
+          if (nextStart <= e && gapQualifies(k, j)) {
             if (vert(s, nextStart) < maxTailVertM && vert(nextStart, e) >= minRemainingVertM) {
               s = nextStart;
               changed = true;
@@ -92,9 +106,8 @@ function trimEdgeTails(
         if (labels[k] !== kind) {
           let j = k;
           while (j - 1 >= s && labels[j - 1] !== kind) j--;
-          const gapDur = d.t[k] - d.t[j];
           const prevEnd = j - 1;
-          if (gapDur >= minGapSec && prevEnd >= s) {
+          if (prevEnd >= s && gapQualifies(j, k)) {
             if (vert(prevEnd, e) < maxTailVertM && vert(s, prevEnd) >= minRemainingVertM) {
               e = prevEnd;
               changed = true;
@@ -275,6 +288,7 @@ export function detectPhases(
     20,
     10,
     cfg.minLiftVertM,
+    true,
   );
   const uphillPitch = d.slopeDeg.map((deg) => Math.max(0, -deg));
   const lifts: LiftPhase[] = [];
