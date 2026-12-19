@@ -5,12 +5,14 @@ const RAD_TO_DEG = 180 / Math.PI;
 const GAP_BREAK_SEC = 30;
 const DIST_GAP_SEC = 60;
 const MAX_PLAUSIBLE_SPEED_MS = 55; // ~198 km/h
-const MAX_PLAUSIBLE_VERT_RATE = 30; // m/s (~108 km/h vertical; eliminates GPS/baro datum jumps)
+const ALT_MEDIAN_HALF_SEC = 3; // ±3 s symmetric median removes 1-2 s GPS/baro spikes with zero drift
+const ALT_AVG_HALF_SEC = 1; // ±1 s light polish after median
 
 export function computeDerived(fixes: Fix[]): Derived {
   const n = fixes.length;
   const t = new Array<number>(n);
   const dt = new Array<number>(n);
+  const medAlt = new Array<number>(n);
   const smoothAlt = new Array<number>(n);
   const stepDist2D = new Array<number>(n);
   const rawHorizSpeed = new Array<number>(n);
@@ -19,11 +21,10 @@ export function computeDerived(fixes: Fix[]): Derived {
   const t0 = fixes[0].time;
   t[0] = 0;
   dt[0] = 0;
-  smoothAlt[0] = fixes[0].alt;
   stepDist2D[0] = 0;
   rawHorizSpeed[0] = fixes[0].speed != null ? Math.min(fixes[0].speed, MAX_PLAUSIBLE_SPEED_MS) : 0;
 
-  // Build timing, 2D step distance, raw horizontal speed, and despiked altitude
+  // Build timing, 2D step distance, and raw horizontal speed
   for (let i = 1; i < n; i++) {
     t[i] = (fixes[i].time - t0) / 1000;
     const deltaT = (fixes[i].time - fixes[i - 1].time) / 1000;
@@ -46,14 +47,48 @@ export function computeDerived(fixes: Fix[]): Derived {
       const chosen = useDev ? devSpeed : calcSpeed;
       rawHorizSpeed[i] = Math.min(Math.max(chosen, 0), MAX_PLAUSIBLE_SPEED_MS);
     }
+  }
 
-    // Despike impossible vertical jumps (e.g. sudden datum shift or 1-fix alt spike)
-    const rawDAlt = fixes[i].alt - fixes[i - 1].alt;
-    const altStepRate = Math.abs(rawDAlt) / Math.max(dt[i], 1);
-    if (deltaT <= GAP_BREAK_SEC && altStepRate > MAX_PLAUSIBLE_VERT_RATE) {
-      smoothAlt[i] = smoothAlt[i - 1];
-    } else {
-      smoothAlt[i] = smoothAlt[i - 1] + rawDAlt;
+  // Gap-aware ±3 s rolling median despikes 1-2 s GPS/baro altitude glitches without integrator drift
+  {
+    let lo = 0;
+    let hi = 0;
+    const win: number[] = [];
+    for (let i = 0; i < n; i++) {
+      while (lo < i && t[i] - t[lo] > ALT_MEDIAN_HALF_SEC) lo++;
+      if (hi < i) hi = i;
+      while (hi + 1 < n && t[hi + 1] - t[i] <= ALT_MEDIAN_HALF_SEC) hi++;
+
+      let a = i;
+      while (a > lo && dt[a] <= GAP_BREAK_SEC) a--;
+      let b = i;
+      while (b < hi && dt[b + 1] <= GAP_BREAK_SEC) b++;
+
+      win.length = 0;
+      for (let j = a; j <= b; j++) win.push(fixes[j].alt);
+      win.sort((x, y) => x - y);
+      const mid = win.length >> 1;
+      medAlt[i] = (win.length & 1) === 1 ? win[mid] : 0.5 * (win[mid - 1] + win[mid]);
+    }
+  }
+
+  // Light ±1 s gap-aware average to smooth small residual quantization jitter
+  {
+    let lo = 0;
+    let hi = 0;
+    for (let i = 0; i < n; i++) {
+      while (lo < i && t[i] - t[lo] > ALT_AVG_HALF_SEC) lo++;
+      if (hi < i) hi = i;
+      while (hi + 1 < n && t[hi + 1] - t[i] <= ALT_AVG_HALF_SEC) hi++;
+
+      let a = i;
+      while (a > lo && dt[a] <= GAP_BREAK_SEC) a--;
+      let b = i;
+      while (b < hi && dt[b + 1] <= GAP_BREAK_SEC) b++;
+
+      let sum = 0;
+      for (let j = a; j <= b; j++) sum += medAlt[j];
+      smoothAlt[i] = sum / (b - a + 1);
     }
   }
 

@@ -280,6 +280,44 @@ function makeSyntheticSkiDay(): string {
   console.log("Zero device speed fallback & lift pitch test: PASS");
 }
 
+// 1g. Asymmetric 1-second altitude spikes (+36m then -30m) while stationary must NOT
+//     ratchet smoothAlt downward (regression test for delta-integrator drift bug)
+{
+  const pts: string[] = [];
+  let t = Date.parse("2026-12-18T14:00:00-08:00");
+  let lat = 39.196;
+  let lon = -120.236;
+  let alt = 2000;
+  const push = (dtSec: number, dLat: number, dLon: number, nextAlt: number) => {
+    t += dtSec * 1000;
+    lat += dLat;
+    lon += dLon;
+    alt = nextAlt;
+    const d = new Date(t - 8 * 3600_000);
+    const pad = (n: number) => String(n).padStart(2, "0");
+    const iso = `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}T${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}-08:00`;
+    pts.push(`<trkpt lat="${lat.toFixed(6)}" lon="${lon.toFixed(6)}"><ele>${alt.toFixed(1)}</ele><time>${iso}</time></trkpt>`);
+  };
+
+  // Lift up 2000 -> 2400
+  for (let i = 1; i <= 120; i++) push(2, 0.00007, 0.00001, 2000 + (400 * i) / 120);
+  // Stationary at 2400m with 6 asymmetric 1-second spikes (+36m up, -30m down)
+  for (let i = 0; i < 60; i++) {
+    const spiked = i % 10 === 5 ? 2436 : 2400;
+    push(1, 0, 0, spiked);
+  }
+  // Ski down 2400 -> 2000
+  for (let i = 1; i <= 60; i++) push(2, -0.00015, 0, 2400 - (400 * i) / 60);
+
+  const gpx = `<?xml version="1.0" encoding="UTF-8"?><gpx version="1.1" creator="Skinalyzer" xmlns="http://www.topografix.com/GPX/1/1"><trk><name>Asymmetric spikes</name><trkseg>${pts.join("")}</trkseg></trk></gpx>`;
+  const analysed = analyzeTrack(parseGPX(gpx, "spikes.gpx"));
+  const endAlt = analysed.derived.smoothAlt[analysed.derived.smoothAlt.length - 1];
+  assert.ok(Math.abs(endAlt - 2000) < 5, `Expected no altitude integrator drift (~2000m), got ${endAlt.toFixed(1)}m`);
+  assert.equal(analysed.lifts.length, 1);
+  assert.equal(analysed.runs.length, 1);
+  console.log("Median altitude despike (zero integrator drift) test: PASS");
+}
+
 // 2. Sample GPX test if bundled sample exists
 const samplePath = resolve(import.meta.dirname ?? ".", "../../../apps/web/public/sample-day.gpx");
 if (existsSync(samplePath)) {
