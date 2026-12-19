@@ -36,6 +36,7 @@ export function SessionsListScreen() {
   const [showOverflowMenu, setShowOverflowMenu] = useState(false);
   const [resortMetric, setResortMetric] = useState<ResortMetric>("vertical");
   const [breakdownDim, setBreakdownDim] = useState<BreakdownDimension>("resort");
+  const [dashboardTab, setDashboardTab] = useState<"overview" | "trails">("overview");
   const [dragActive, setDragActive] = useState(false);
   const [dropBusy, setDropBusy] = useState(false);
   const [sampleLoading, setSampleLoading] = useState(false);
@@ -431,65 +432,92 @@ export function SessionsListScreen() {
               <span>Dashboard</span>
             </div>
           </summary>
-          <div className="dashboard-controls" role="toolbar" aria-label="Dashboard breakdown controls">
-            <div className="metric-pills">
-              {(
-                [
-                  ["vertical", "Vertical"],
-                  ["days", "Days"],
-                  ["distance", "Distance"],
-                  ["time", "Time"],
-                ] as const
-              ).map(([m, label]) => (
-                <button
-                  key={m}
-                  type="button"
-                  className={`metric-pill${resortMetric === m ? " active" : ""}`}
-                  onClick={() => setResortMetric(m)}
-                >
-                  {label}
-                </button>
-              ))}
+          <div className="dashboard-controls" role="toolbar" aria-label="Dashboard controls">
+            <div className="metric-pills" role="tablist" aria-label="Dashboard tab">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={dashboardTab === "overview"}
+                className={`metric-pill${dashboardTab === "overview" ? " active" : ""}`}
+                onClick={() => setDashboardTab("overview")}
+              >
+                Overview
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={dashboardTab === "trails"}
+                className={`metric-pill${dashboardTab === "trails" ? " active" : ""}`}
+                onClick={() => setDashboardTab("trails")}
+              >
+                Trails{matchedTrailDays.length > 0 ? ` (${matchedTrailDays.length})` : ""}
+              </button>
             </div>
-            <span className="dashboard-controls-sep" aria-hidden="true" />
-            <div className="metric-pills">
-              {(
-                [
-                  ["resort", "Resort"],
-                  ["activity", "Activity"],
-                  ["season", "Season"],
-                  ["gear", "Gear"],
-                ] as const
-              ).map(([dim, label]) => (
-                <button
-                  key={dim}
-                  type="button"
-                  className={`metric-pill${breakdownDim === dim ? " active" : ""}`}
-                  onClick={() => setBreakdownDim(dim)}
-                >
-                  {label}
-                </button>
-              ))}
+            {dashboardTab === "overview" && (
+              <>
+                <span className="dashboard-controls-sep" aria-hidden="true" />
+                <div className="metric-pills">
+                  {(
+                    [
+                      ["vertical", "Vertical"],
+                      ["days", "Days"],
+                      ["distance", "Distance"],
+                      ["time", "Time"],
+                    ] as const
+                  ).map(([m, label]) => (
+                    <button
+                      key={m}
+                      type="button"
+                      className={`metric-pill${resortMetric === m ? " active" : ""}`}
+                      onClick={() => setResortMetric(m)}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                <span className="dashboard-controls-sep" aria-hidden="true" />
+                <div className="metric-pills">
+                  {(
+                    [
+                      ["resort", "Resort"],
+                      ["activity", "Activity"],
+                      ["season", "Season"],
+                      ["gear", "Gear"],
+                    ] as const
+                  ).map(([dim, label]) => (
+                    <button
+                      key={dim}
+                      type="button"
+                      className={`metric-pill${breakdownDim === dim ? " active" : ""}`}
+                      onClick={() => setBreakdownDim(dim)}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
+          </div>
+          {dashboardTab === "overview" ? (
+            <div className="dashboard-charts">
+              <TimeBreakdownChart
+                breakdown={timeBreakdown}
+                activeKey={activeTimeKey}
+                onSegmentClick={selectTimeSegment}
+              />
+              <ResortBreakdownChart
+                data={breakdownData}
+                metric={resortMetric}
+                dimension={breakdownDim}
+                units={settings.units}
+                activeKey={activeDimFilter ?? null}
+                onSegmentClick={toggleDimensionFilter}
+              />
             </div>
-          </div>
-          <div className="dashboard-charts">
-            <TimeBreakdownChart
-              breakdown={timeBreakdown}
-              activeKey={activeTimeKey}
-              onSegmentClick={selectTimeSegment}
-            />
-            <ResortBreakdownChart
-              data={breakdownData}
-              metric={resortMetric}
-              dimension={breakdownDim}
-              units={settings.units}
-              activeKey={activeDimFilter ?? null}
-              onSegmentClick={toggleDimensionFilter}
-            />
-          </div>
-          {gpxFiltered.length > 0 && (
+          ) : gpxFiltered.length > 0 ? (
             <TrailBreakdownPanel
               flat
+              defaultListsCollapsed
               analysis={globalTrailAnalysis}
               status={trailMatchBusy ? "loading" : globalTrailAnalysis ? "ready" : "idle"}
               fmt={fmt}
@@ -513,6 +541,10 @@ export function SessionsListScreen() {
                 ) : undefined
               }
             />
+          ) : (
+            <div className="empty" style={{ padding: "14px 16px" }}>
+              No GPX ski days in the current filter.
+            </div>
           )}
         </details>
 

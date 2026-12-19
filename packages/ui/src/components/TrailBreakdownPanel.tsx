@@ -13,6 +13,8 @@ export interface TrailBreakdownPanelProps {
   actionSlot?: ReactNode;
   /** Omit outer card wrapper when embedded inside an existing dashboard panel. */
   flat?: boolean;
+  /** Collapse the Top Trails & Lifts lists by default (keeps difficulty bar visible). */
+  defaultListsCollapsed?: boolean;
 }
 
 export function TrailBreakdownPanel({
@@ -23,8 +25,10 @@ export function TrailBreakdownPanel({
   subtitle = "Weighted by skiing time",
   actionSlot,
   flat = false,
+  defaultListsCollapsed = false,
 }: TrailBreakdownPanelProps) {
   const [showAllTrails, setShowAllTrails] = useState(false);
+  const [listsOpen, setListsOpen] = useState(!defaultListsCollapsed);
 
   if (status === "idle" && !analysis && !actionSlot) return null;
 
@@ -110,67 +114,84 @@ export function TrailBreakdownPanel({
       )}
 
       {(topTrails.length > 0 || topLifts.length > 0) && (
-        <div className="trail-lists-grid">
-          {topTrails.length > 0 && (
-            <div className="trail-list-col">
-              <div className="trail-list-head">
-                <span>Top Trails</span>
-                <span className="muted">by time</span>
-              </div>
-              <ul className="trail-list">
-                {visibleTrails.map((t) => {
-                  const meta = DIFFICULTY_META[t.difficulty];
-                  return (
-                    <li key={`${t.name}|${t.difficulty}`} className="trail-list-row">
-                      <span className={`diff-sym diff-${t.difficulty}`} title={meta.label}>
-                        {meta.symbol}
-                      </span>
-                      <span className="trail-row-name">{t.name}</span>
-                      <span className="trail-row-meta">
-                        <b>{formatDuration(t.timeSec)}</b>
-                        <span className="muted">
-                          {t.visits > 1 ? ` · ${t.visits}×` : ""}
+        <>
+          {defaultListsCollapsed && (
+            <div className="trail-lists-toggle-bar">
+              <button
+                type="button"
+                className="btn btn-xs btn-ghost trail-lists-toggle-btn"
+                onClick={() => setListsOpen((v) => !v)}
+              >
+                {listsOpen
+                  ? "▾ Hide top trails & lifts"
+                  : `▸ Show top trails & lifts (${topTrails.length} trails · ${topLifts.length} lifts)`}
+              </button>
+            </div>
+          )}
+          {listsOpen && (
+            <div className="trail-lists-grid">
+              {topTrails.length > 0 && (
+                <div className="trail-list-col">
+                  <div className="trail-list-head">
+                    <span>Top Trails</span>
+                    <span className="muted">by time</span>
+                  </div>
+                  <ul className="trail-list">
+                    {visibleTrails.map((t) => {
+                      const meta = DIFFICULTY_META[t.difficulty];
+                      return (
+                        <li key={`${t.name}|${t.difficulty}`} className="trail-list-row">
+                          <span className={`diff-sym diff-${t.difficulty}`} title={meta.label}>
+                            {meta.symbol}
+                          </span>
+                          <span className="trail-row-name">{t.name}</span>
+                          <span className="trail-row-meta">
+                            <b>{formatDuration(t.timeSec)}</b>
+                            <span className="muted">
+                              {t.visits > 1 ? ` · ${t.visits}×` : ""}
+                            </span>
+                          </span>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                  {topTrails.length > 8 && (
+                    <button
+                      type="button"
+                      className="btn btn-xs btn-ghost trail-more-btn"
+                      onClick={() => setShowAllTrails((v) => !v)}
+                    >
+                      {showAllTrails ? "Show less" : `Show all ${topTrails.length} trails`}
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {topLifts.length > 0 && (
+                <div className="trail-list-col">
+                  <div className="trail-list-head">
+                    <span>Lifts Ridden</span>
+                    <span className="muted">{topLifts.length} unique</span>
+                  </div>
+                  <ul className="trail-list">
+                    {topLifts.map((l) => (
+                      <li key={l.name} className="trail-list-row">
+                        <span className="trail-lift-icon" aria-hidden="true">▲</span>
+                        <span className="trail-row-name">{l.name}</span>
+                        <span className="trail-row-meta">
+                          <b>{l.rides}×</b>
+                          <span className="muted">
+                            {" "}· {formatDurationHM(l.timeSec)} · +{fmt.vertical(l.verticalGainM)}
+                          </span>
                         </span>
-                      </span>
-                    </li>
-                  );
-                })}
-              </ul>
-              {topTrails.length > 8 && (
-                <button
-                  type="button"
-                  className="btn btn-xs btn-ghost trail-more-btn"
-                  onClick={() => setShowAllTrails((v) => !v)}
-                >
-                  {showAllTrails ? "Show less" : `Show all ${topTrails.length} trails`}
-                </button>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
               )}
             </div>
           )}
-
-          {topLifts.length > 0 && (
-            <div className="trail-list-col">
-              <div className="trail-list-head">
-                <span>Lifts Ridden</span>
-                <span className="muted">{topLifts.length} unique</span>
-              </div>
-              <ul className="trail-list">
-                {topLifts.map((l) => (
-                  <li key={l.name} className="trail-list-row">
-                    <span className="trail-lift-icon" aria-hidden="true">▲</span>
-                    <span className="trail-row-name">{l.name}</span>
-                    <span className="trail-row-meta">
-                      <b>{l.rides}×</b>
-                      <span className="muted">
-                        {" "}· {formatDurationHM(l.timeSec)} · +{fmt.vertical(l.verticalGainM)}
-                      </span>
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-        </div>
+        </>
       )}
     </div>
   );
