@@ -57,7 +57,7 @@ export interface ColumnConfig {
 }
 
 export type FilterOp =
-  | "contains" | "equals"
+  | "contains" | "equals" | "isUnknown"
   | "gte" | "lte" | "between"
   | "dateOnOrAfter" | "dateOnOrBefore";
 

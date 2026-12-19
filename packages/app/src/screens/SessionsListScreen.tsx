@@ -16,7 +16,7 @@ import { deleteTrack } from "../data/trackStore";
 import { ANALYSIS_VERSION, type FilterRule, type Settings, type SkiSessionRecord } from "../data/model";
 import { recalcAll } from "../data/recalc";
 import { applyFilters } from "../data/filter";
-import { groupBreakdown } from "../data/breakdown";
+import { groupBreakdown, UNKNOWN_KEY } from "../data/breakdown";
 import { importRawTrackFiles } from "../data/importSession";
 import { clearDemoSessions, ensureDemoSeeded, loadDemoSession } from "../data/demo";
 import { getGitHubSyncState, pullFromGitHub } from "../data/github";
@@ -257,21 +257,18 @@ export function SessionsListScreen() {
     [filtered, resortMetric, breakdownDim, settings?.resortAliases],
   );
 
-  const activeDimFilter =
-    breakdownDim === "time_split"
-      ? undefined
-      : (settings?.filters.find((f) => f.field === breakdownDim && f.op === "equals")?.value as
-          | string
-          | undefined);
+  const activeRule = settings?.filters.find((f) =>
+    f.field === breakdownDim && (f.op === "isUnknown" || (f.op === "equals" && f.value !== "")),
+  );
+  const activeDimFilter = activeRule?.op === "isUnknown" ? UNKNOWN_KEY : activeRule?.value as string | undefined;
 
   function toggleDimensionFilter(val: string) {
     if (!settings || breakdownDim === "time_split") return;
     const others = settings.filters.filter((f) => f.field !== breakdownDim);
-    const alreadyThis = activeDimFilter === val;
-    const next: FilterRule[] = alreadyThis
-      ? others
-      : [...others, { field: breakdownDim, op: "equals", value: val }];
-    persistSettings({ ...settings, filters: next });
+    const rule: FilterRule = val === UNKNOWN_KEY
+      ? { field: breakdownDim, op: "isUnknown", value: "" }
+      : { field: breakdownDim, op: "equals", value: val };
+    persistSettings({ ...settings, filters: activeDimFilter === val ? others : [...others, rule] });
   }
 
   if (!settings) {

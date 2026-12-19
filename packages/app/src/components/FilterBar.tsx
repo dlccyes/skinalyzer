@@ -38,6 +38,7 @@ interface Props {
 const OP_LABELS: Record<FilterOp, string> = {
   contains: "contains",
   equals: "is",
+  isUnknown: "is unknown",
   gte: "≥",
   lte: "≤",
   between: "between",
@@ -48,7 +49,7 @@ const OP_LABELS: Record<FilterOp, string> = {
 function opsFor(type: FilterFieldType): FilterOp[] {
   if (type === "text") return ["contains", "equals"];
   if (type === "date") return ["dateOnOrAfter", "dateOnOrBefore"];
-  if (type === "enum") return ["equals"];
+  if (type === "enum") return ["equals", "isUnknown"];
   return ["gte", "lte", "between"];
 }
 
@@ -112,6 +113,7 @@ function ValueInput({
   creators,
   onChange,
 }: ValueInputProps) {
+  if (rule.op === "isUnknown") return null;
   const ul = unitLabel(type, units);
 
   if (type === "enum") {

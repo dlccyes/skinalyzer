@@ -10,6 +10,8 @@ import {
 import type { BreakdownDimension, BreakdownEntry, ResortMetric } from "@skinalyzer/ui";
 
 const MAX_SLICES = 8;
+// Chart-only key. Saved filters use isUnknown so "any" and a literal "Unknown" stay distinct.
+export const UNKNOWN_KEY = "\0unknown";
 
 const ACTIVITY_LABELS: Record<string, string> = {
   ski: "Ski",
@@ -65,8 +67,9 @@ export function groupBreakdown(
   const totals = new Map<string, number>();
   for (const rec of sessions) {
     const keys = dimension === "weather" || dimension === "snow"
-      ? new Set(rec[dimension]?.length ? rec[dimension] : [""])
-      : [dimensionKey(rec, dimension)];
+      ? new Set(rec[dimension]?.filter((tag) => tag.trim()))
+      : new Set([dimensionKey(rec, dimension)]);
+    if (!keys.size) keys.add("");
     for (const key of keys) {
       totals.set(key, (totals.get(key) ?? 0) + metricValue(rec, metric));
     }
@@ -89,16 +92,14 @@ export function groupBreakdown(
     .sort((a, b) => b.value - a.value);
 
   if (dimension !== "weather" && dimension !== "snow" && coloured.length > MAX_SLICES) {
-    const top = coloured.slice(0, MAX_SLICES);
-    const restVal = coloured.slice(MAX_SLICES).reduce((s, x) => s + x.value, 0) + emptyVal;
-    return restVal > 0
-      ? [...top, { key: "", label: "Other", value: restVal, color: RESORT_OTHER_COLOR }]
-      : top;
+    const rest = coloured.splice(MAX_SLICES);
+    const value = rest.reduce((sum, entry) => sum + entry.value, 0);
+    coloured.push({ key: "", label: "Other", value, color: RESORT_OTHER_COLOR });
   }
-
-  return emptyVal > 0
-    ? [...coloured, { key: "", label: "Unknown", value: emptyVal, color: RESORT_OTHER_COLOR }]
-    : coloured;
+  if (emptyVal > 0) {
+    coloured.push({ key: UNKNOWN_KEY, label: "Unknown", value: emptyVal, color: "#94a3b8" });
+  }
+  return coloured;
 }
 
 export function resortBreakdown(

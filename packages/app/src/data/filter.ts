@@ -6,6 +6,9 @@ export function makeFilterFn(rule: FilterRule): (rec: SkiSessionRecord) => boole
   const key = field as keyof SkiSessionRecord;
   return (rec) => {
     const raw = rec[key];
+    if (op === "isUnknown") {
+      return raw == null || (Array.isArray(raw) ? !raw.some((t) => t.trim()) : !String(raw).trim());
+    }
     if (op === "equals" && value === "") return true;
     if (raw == null) return false;
     if (field === "resort" && op === "equals") {

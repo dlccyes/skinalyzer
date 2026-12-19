@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { formatSnowList, formatWeatherList } from "@skinalyzer/core";
 import { initPlatform, type Platform } from "../src/platform";
-import { groupBreakdown } from "../src/data/breakdown";
+import { groupBreakdown, UNKNOWN_KEY } from "../src/data/breakdown";
 import { applyFilters } from "../src/data/filter";
 import { loadDb, saveDb } from "../src/data/db";
 import { moveOption, optionActions, optionId, removalImpact } from "../src/data/options";
@@ -63,3 +63,19 @@ assert.equal(formatSnowList(sessions[0].snow), "☀️ Slush");
 for (const id of settings.weatherOptions!) await optionActions.weather.remove(id);
 assert.deepEqual(JSON.parse(stored).settings.weatherOptions, []);
 console.log("Option order, emoji edits, deletion, filters and overlapping dashboard tags: PASS");
+
+const missingSnow = { field: "snow", op: "isUnknown", value: "" } as const;
+assert.equal(snow[1].key, UNKNOWN_KEY);
+assert.deepEqual(applyFilters(sessions, [missingSnow]), [sessions[1]]);
+assert.equal(applyFilters(sessions, [{ ...missingSnow, op: "equals" }]).length, 2);
+const days = [
+  ...Array.from({ length: 10 }, (_, i) => ({ ...sessions[0], gear: String(i) })),
+  { ...sessions[1], gear: "Unknown", snow: [] },
+  { ...sessions[1], gear: " " },
+];
+const gear = groupBreakdown(days, "days", "gear");
+assert.equal(gear.find((entry) => entry.key === UNKNOWN_KEY)?.value, 1);
+assert.equal(gear.find((entry) => entry.label === "Other")?.value, 3);
+assert.equal(applyFilters(days, [missingSnow]).length, 2);
+assert.deepEqual(applyFilters(days, [missingSnow, { ...missingSnow, field: "gear" }]), [days[11]]);
+console.log("Unknown filters, blank values and Other totals: PASS");

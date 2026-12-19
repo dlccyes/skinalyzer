@@ -13,7 +13,7 @@ import {
 } from "@skinalyzer/core";
 import { ResortBreakdownChart, type ResortMetric } from "@skinalyzer/ui";
 import { getSettings, loadDb, onDbChanged } from "../data/db";
-import { groupBreakdown } from "../data/breakdown";
+import { groupBreakdown, UNKNOWN_KEY } from "../data/breakdown";
 import { ensureDemoSeeded } from "../data/demo";
 import { backfillMissingTrailAnalyses, needsTrailBackfill } from "../data/trailMap";
 import type { Settings, SkiSessionRecord } from "../data/model";
@@ -284,7 +284,7 @@ export function ResortsScreen() {
                   dimension="resort"
                   units={settings?.units ?? "imperial"}
                   onSegmentClick={(official) => {
-                    if (official) navigate(`/resorts/${encodeURIComponent(official)}`);
+                    if (official && official !== UNKNOWN_KEY) navigate(`/resorts/${encodeURIComponent(official)}`);
                   }}
                 />
               </div>
