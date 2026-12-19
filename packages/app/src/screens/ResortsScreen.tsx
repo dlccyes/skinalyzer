@@ -112,7 +112,15 @@ export function ResortsScreen() {
       }
       const gpxItems = bucket.items.filter((s) => !s.manual);
       const matched = gpxItems.filter((s) => !!s.trailAnalysis);
-      const aggTrails = matched.length > 0 ? aggregateTrailAnalyses(matched) : null;
+      const aggTrails =
+        matched.length > 0
+          ? aggregateTrailAnalyses(
+              matched.map((s) => ({
+                trailAnalysis: s.trailAnalysis,
+                startTime: s.startTime,
+              })),
+            )
+          : null;
       list.push({
         officialName,
         displayName,

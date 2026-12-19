@@ -140,7 +140,15 @@ export function ResortDetailScreen() {
   const backfillCount = useMemo(() => gpxSessions.filter(needsTrailBackfill).length, [gpxSessions]);
   const unmatchedCount = gpxSessions.length - matchedDays.length;
   const trailAnalysis = useMemo(
-    () => (matchedDays.length > 0 ? aggregateTrailAnalyses(matchedDays) : null),
+    () =>
+      matchedDays.length > 0
+        ? aggregateTrailAnalyses(
+            matchedDays.map((s) => ({
+              trailAnalysis: s.trailAnalysis,
+              startTime: s.startTime,
+            })),
+          )
+        : null,
     [matchedDays],
   );
 

@@ -1204,6 +1204,9 @@ html, body, #root {
   width: 100%;
   margin: 0 auto;
 }
+.tab-screen-body > * {
+  flex-shrink: 0;
+}
 
 .resorts-toolbar {
   display: flex;

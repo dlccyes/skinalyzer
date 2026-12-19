@@ -768,6 +768,7 @@ td.fast-val, .fast-val { color: var(--fast); font-weight: 600; }
 
 .trail-panel {
   overflow: hidden;
+  flex-shrink: 0;
 }
 .trail-panel-flat {
   border-top: 1px solid var(--border-soft);
