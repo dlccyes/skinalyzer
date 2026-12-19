@@ -1,5 +1,6 @@
 import type { ActivityType, ParsedTrack, SkiSession } from "./types";
 import type { SessionTrailAnalysis } from "./trails/types";
+import { normalizeResortName } from "./resorts";
 
 export const ANALYSIS_VERSION = 16;
 
@@ -78,6 +79,9 @@ export function buildSessionRecord(
   const { meta } = parsed;
   const { stats } = session;
 
+  const rawResort = opts.resort ?? meta.resort;
+  const resort = rawResort ? normalizeResortName(rawResort) : undefined;
+
   return {
     id: opts.id,
     importedAt: opts.importedAt ?? Date.now(),
@@ -89,7 +93,7 @@ export function buildSessionRecord(
     startTime: stats.start,
     tzOffsetMinutes: meta.tzOffsetMinutes,
     trackName: meta.trackName,
-    resort: opts.resort ?? meta.resort,
+    resort,
     season: opts.season ?? meta.season,
     activity: opts.activity ?? meta.activity ?? "ski",
     gear: opts.gear ?? meta.gear,

@@ -56,6 +56,68 @@ function reconcileColumns(cols: ColumnConfig[] | undefined): ColumnConfig[] {
   return [...valid, ...missing];
 }
 
+function canonicalizeDbResorts(doc: DbDocument): boolean {
+  let changed = false;
+
+  for (const s of doc.sessions) {
+    if (s.resort) {
+      const norm = normalizeResortName(s.resort);
+      if (norm !== s.resort) {
+        s.resort = norm || undefined;
+        changed = true;
+      }
+    }
+  }
+
+  const resortSet = new Set<string>();
+  for (const r of doc.settings.resorts ?? []) {
+    const norm = normalizeResortName(r);
+    if (norm) resortSet.add(norm);
+  }
+  for (const s of doc.sessions) {
+    if (s.resort) resortSet.add(s.resort);
+  }
+  const nextResorts = [...resortSet].sort();
+  if (
+    nextResorts.length !== (doc.settings.resorts?.length ?? 0) ||
+    nextResorts.some((r, i) => r !== doc.settings.resorts[i])
+  ) {
+    doc.settings.resorts = nextResorts;
+    changed = true;
+  }
+
+  if (doc.settings.resortAliases) {
+    const nextAliases: Record<string, string> = {};
+    let aliasChanged = false;
+    for (const [k, v] of Object.entries(doc.settings.resortAliases)) {
+      const normKey = normalizeResortName(k);
+      const trimmedVal = v.trim();
+      if (!normKey || !trimmedVal || trimmedVal.toLowerCase() === normKey.toLowerCase()) {
+        aliasChanged = true;
+        continue;
+      }
+      if (normKey !== k || trimmedVal !== v) aliasChanged = true;
+      nextAliases[normKey] = trimmedVal;
+    }
+    if (aliasChanged) {
+      doc.settings.resortAliases = nextAliases;
+      changed = true;
+    }
+  }
+
+  for (const f of doc.settings.filters ?? []) {
+    if (f.field === "resort" && f.op === "equals" && typeof f.value === "string" && f.value) {
+      const norm = normalizeResortName(f.value);
+      if (norm !== f.value) {
+        f.value = norm;
+        changed = true;
+      }
+    }
+  }
+
+  return changed;
+}
+
 export async function loadDb(): Promise<DbDocument> {
   if (cache) return cache;
   const raw = await getPlatform().storage.readRaw();
@@ -73,8 +135,9 @@ export async function loadDb(): Promise<DbDocument> {
         sessions: Array.isArray(doc.sessions) ? doc.sessions : [],
         settings,
       };
-      if (oldSchema < DB_SCHEMA_VERSION) {
-        await saveDb(cache, { markDirty: false });
+      const resortsMigrated = canonicalizeDbResorts(cache);
+      if (oldSchema < DB_SCHEMA_VERSION || resortsMigrated) {
+        await saveDb(cache, { markDirty: resortsMigrated });
       }
       return cache;
     } catch {
@@ -87,6 +150,7 @@ export async function loadDb(): Promise<DbDocument> {
 }
 
 export async function saveDb(doc: DbDocument, opts?: { markDirty?: boolean }): Promise<void> {
+  canonicalizeDbResorts(doc);
   if (opts?.markDirty) {
     doc.settings.lastModifiedAt = Date.now();
   }

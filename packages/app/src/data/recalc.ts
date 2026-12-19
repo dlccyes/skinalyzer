@@ -1,4 +1,4 @@
-import { buildSessionRecord, matchSessionToTrailMap, parseGPX } from "@skinalyzer/core";
+import { buildSessionRecord, matchSessionToTrailMap, normalizeResortName, parseGPX } from "@skinalyzer/core";
 import { getSettings, listSessions, updateSession } from "./db";
 import { analyzeWithSettings } from "./analyze";
 import { readTrack } from "./trackStore";
@@ -37,7 +37,7 @@ export async function recalcAll(
         id: rec.id,
         trackRef: rec.trackRef,
         importedAt: rec.importedAt,
-        resort: rec.resort,
+        resort: rec.resort ? normalizeResortName(rec.resort) : undefined,
         season: rec.season,
         activity: rec.activity,
         gear: rec.gear,

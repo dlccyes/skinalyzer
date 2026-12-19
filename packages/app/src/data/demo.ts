@@ -47,7 +47,7 @@ async function importDemoIntoDb(): Promise<string | null> {
   const storedText = parsedTracks.length > 1 ? serializeTrackGPX(parsed) : file.text;
   const trackRef = await saveTrack(id, "gpx", storedText);
   const rec = buildSessionRecord(parsed, session, { id, trackRef });
-  if (!rec.resort) rec.resort = "Les 3 Vallees";
+  if (!rec.resort) rec.resort = "Les Trois Vallées";
   rec.isDemo = true;
 
   await stripDemoSessionsFromDoc(doc);
