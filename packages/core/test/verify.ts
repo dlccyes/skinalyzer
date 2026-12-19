@@ -738,7 +738,7 @@ function makeSyntheticSkiDay(): string {
 // GPS pauses during a skin tour. The biggest gain can be too shallow on its own.
 {
   type Leg = [seconds: number, metres: number, gain: number];
-  function skinTour(legs: Leg[]) {
+  function skinTour(legs: Leg[], withFlats = false) {
     const fixes: Fix[] = [];
     let time = Date.UTC(2026, 1, 28, 18);
     let lat = 38.7;
@@ -752,10 +752,15 @@ function makeSyntheticSkiDay(): string {
     for (let i = 0; i < 100; i++) step(2, 15, -4);
     for (const [seconds, metres, gain] of legs) {
       step(90, 0, 0);
+      if (withFlats) for (let i = 0; i < 60; i++) step(2, 1.5, 0);
       // Gentler approach followed by a steeper ramp.
       for (let i = 0; i < seconds; i += 2) {
         const weight = i < seconds / 2 ? 0.6 : 1.4;
         step(2, (2 * metres) / seconds, (2 * gain * weight) / seconds);
+      }
+      if (withFlats) {
+        for (let i = 0; i < 150; i++) step(2, 2, -0.04);
+        for (let i = 0; i < 120; i++) step(2, i % 2 ? -0.8 : 0.8, 0);
       }
     }
     step(90, 0, 0);
@@ -767,6 +772,11 @@ function makeSyntheticSkiDay(): string {
   const traverse: Leg = [1200, 900, 72];
   assert.equal(skinTour([traverse]).hikes.length, 0, "A shallow leg alone stays idle");
   assert.equal(skinTour([climb, traverse]).hikes.length, 1, "A larger rejected leg must not hide a climb");
+  const crossing = skinTour([climb], true);
+  assert.equal(crossing.hikes.length, 1);
+  assert.ok(Math.abs(crossing.stats.timeHiking - 820) < 10, "Include both flat approaches and exclude GPS jitter");
+  assert.ok(Math.abs(crossing.stats.hikeVerticalGain - 40) < 1, "A gentle dip must not erase the climb");
+  assert.ok(Math.abs(crossing.stats.hikeDistance - 590) < 10);
   const tour = skinTour([climb, traverse, climb]);
   assert.deepEqual(tour.hikes.map(h => h.index), [1, 2, 3]);
   assert.equal(tour.runs.length, 2);
@@ -783,6 +793,17 @@ function makeSyntheticSkiDay(): string {
   // section alone falls short of the minimum lift gain.
   assert.equal(skinTour([[140, 210, 38]]).hikes.length, 0, "A rope tow is not a hike");
   console.log("Interrupted skin tour, traverse and rope tow tests: PASS");
+}
+
+// A single point on a shared ridge should not override the rest of the ski day.
+{
+  const points = Array.from({ length: 9 }, (_, i) => {
+    const [lat, lon] = i === 3 ? [40.598, -111.5832] : [40.6514, -111.508];
+    return `<trkpt lat="${lat}" lon="${lon}"><ele>2500</ele><time>2026-01-31T17:00:0${i}Z</time></trkpt>`;
+  });
+  const gpx = `<gpx><trk><trkseg>${points.join("")}</trkseg></trk></gpx>`;
+  assert.equal(parseGPX(gpx).meta.resort, "Park City");
+  assert.equal(parseGPX(gpx, "2026-01-31 - Brighton.gpx").meta.resort, "Brighton");
 }
 
 // 1q. Multi-select Weather & Snow inference + note extraction & stripping + known resort coords

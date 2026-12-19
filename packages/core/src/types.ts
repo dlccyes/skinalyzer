@@ -137,7 +137,7 @@ export interface LiftPhase extends PhaseBase {
 
 export interface HikePhase extends PhaseBase {
   kind: "hike";
-  /** Net vertical gain climbed on foot/skins in metres (endAlt - startAlt, positive). */
+  /** Gain of the climb in metres, excluding adjoining traverses. */
   verticalGain: number;
   /** Average hiking/bootpacking speed, m/s. */
   avgSpeed: number;

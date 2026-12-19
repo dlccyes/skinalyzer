@@ -1,6 +1,6 @@
 import {
   deriveSeason,
-  detectResort,
+  detectTrackResort,
   formatDate,
   serializeTrackGPX,
   type ActivityType,
@@ -18,8 +18,7 @@ export interface LiveTrackMetaInput {
 
 export function buildLiveParsedTrack(fixes: Fix[], opts: LiveTrackMetaInput): ParsedTrack {
   const tzOffsetMinutes = opts.tzOffsetMinutes ?? -new Date().getTimezoneOffset();
-  const sampleFix = fixes[Math.floor(fixes.length / 3)] ?? fixes[0];
-  const resort = sampleFix ? detectResort(sampleFix.lat, sampleFix.lon) : undefined;
+  const resort = detectTrackResort(fixes);
   const startMs = fixes[0]?.time ?? Date.now();
   const dateLabel = formatDate(startMs, tzOffsetMinutes, "ymd");
   const trackName = resort ? `${dateLabel} - ${resort}` : `${dateLabel} - Live Ski`;

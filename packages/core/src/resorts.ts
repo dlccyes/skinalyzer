@@ -178,6 +178,34 @@ export function detectResort(
   return best?.name;
 }
 
+/** Use a bounded sample across the whole outing. A ridge may be closer to
+ * another resort's base than to the one the skier actually used. */
+export function detectTrackResort(
+  fixes: readonly { lat: number; lon: number }[],
+  trackName?: string,
+  fileName?: string,
+): string | undefined {
+  const fromTitle = extractResortFromName(trackName) ?? extractResortFromName(fileName);
+  if (fromTitle) return fromTitle;
+
+  const samples = Math.min(21, fixes.length);
+  const votes = new Map<string, number>();
+  let best: string | undefined;
+  let most = 0;
+  for (let i = 0; i < samples; i++) {
+    const fix = fixes[Math.floor(((i + 0.5) * fixes.length) / samples)];
+    const name = detectResort(fix.lat, fix.lon);
+    if (!name) continue;
+    const count = (votes.get(name) ?? 0) + 1;
+    votes.set(name, count);
+    if (count > most) {
+      best = name;
+      most = count;
+    }
+  }
+  return best;
+}
+
 /**
  * Derive a northern-hemisphere ski season label (Sep–Aug), e.g.
  * Dec 2025 or Aug 2026 -> "2025-26"; Nov 2026 -> "2026-27".

@@ -1,5 +1,5 @@
 import type { ActivityType, Fix, ParsedTrack, SkiMeta } from "../types";
-import { deriveSeason, detectResort } from "../resorts";
+import { deriveSeason, detectTrackResort } from "../resorts";
 
 function decodeXmlEntities(s: string): string {
   return s
@@ -157,9 +157,7 @@ export function parseGPXTracks(text: string, fileName?: string): ParsedTrack[] {
     }
     if (outOfOrder) fixes.sort((a, b) => a.time - b.time);
 
-    // Use a middle-ish fix for resort coordinate matching (avoids parking-lot/drive start bias)
-    const sampleFix = fixes[Math.floor(fixes.length / 3)];
-    const resort = detectResort(sampleFix.lat, sampleFix.lon, trackName, fileName);
+    const resort = detectTrackResort(fixes, trackName, fileName);
     const activity = detectActivity(trackName, fileName);
     const season = deriveSeason(fixes[0].time, tzOffsetMinutes ?? 0);
 

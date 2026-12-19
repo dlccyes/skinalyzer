@@ -515,7 +515,9 @@ export function detectPhases(
   };
 
   const minHikeGain = 25;
+  const minHikeDisplacement = 40;
   const minHikeSpeed = 0.2;
+  const maxHikeSpeed = 1.6;
   const minHikePitch = 5.5;
   const hikePitch = (gain: number, distance: number) =>
     Math.asin(Math.min(1, gain / Math.max(distance, gain, 1))) / DEG_TO_RAD;
@@ -565,10 +567,10 @@ export function detectPhases(
     const plausible =
       cGain >= minHikeGain &&
       cDur >= 120 &&
-      cStraight >= 40 &&
+      cStraight >= minHikeDisplacement &&
       cDist >= cStraight * 0.7 &&
       cSpeed >= minHikeSpeed &&
-      cSpeed <= 1.6 &&
+      cSpeed <= maxHikeSpeed &&
       cRate >= 0.04 &&
       cRate <= 0.35 &&
       cPitch <= 45;
@@ -577,11 +579,33 @@ export function detectPhases(
     return { start: bestS, end: bestE, gain: cGain, distance: cDist, pitch: cPitch };
   };
 
-  const pushHike = (hS: number, hE: number) => {
+  // Follow walking pace out from a confirmed climb, in either direction.
+  // Require actual displacement in each window so standing GPS jitter and
+  // pauses cannot connect an unrelated walk to the climb.
+  const traverseEdge = (from: number, limit: number): number => {
+    const step = from < limit ? 1 : -1;
+    let edge = from;
+    scan: while (edge !== limit) {
+      let k = edge;
+      while (k !== limit && Math.abs(d.t[k] - d.t[edge]) < GAP_BREAK_SEC) {
+        if (d.dt[Math.max(k, k + step)] > GAP_BREAK_SEC) break scan;
+        k += step;
+      }
+      const seconds = Math.abs(d.t[k] - d.t[edge]);
+      const distance = Math.abs(d.cumDist[k] - d.cumDist[edge]);
+      const progress = haversine(fixes[k].lat, fixes[k].lon, fixes[edge].lat, fixes[edge].lon);
+      if (seconds <= 0 || progress < minHikeSpeed * seconds || distance > maxHikeSpeed * seconds) break;
+      if (Math.abs(d.smoothAlt[k] - d.smoothAlt[edge]) > LIFT_VARIO_THRESHOLD * seconds) break;
+      edge = k;
+    }
+    const displacement = haversine(fixes[from].lat, fixes[from].lon, fixes[edge].lat, fixes[edge].lon);
+    return displacement >= minHikeDisplacement ? edge : from;
+  };
+
+  const pushHike = (hS: number, hE: number, hGain: number) => {
     const hDur = d.t[hE] - d.t[hS];
     const hStartAlt = d.smoothAlt[hS];
     const hEndAlt = d.smoothAlt[hE];
-    const hGain = Math.max(0, hEndAlt - hStartAlt);
     const hDist = d.cumDist[hE] - d.cumDist[hS];
     const hStraight = haversine(fixes[hS].lat, fixes[hS].lon, fixes[hE].lat, fixes[hE].lon);
     const hAvgSpeed = hDur > 0 ? hDist / hDur : 0;
@@ -617,10 +641,7 @@ export function detectPhases(
       const end = k - 1;
       const climb = findClimb(start, end);
       if (climb) {
-        // Absorb short transitions only at the outer edges, never across a dropout.
-        if (start === sIdx && d.t[climb.start] - d.t[sIdx] < cfg.minStopDurationSec) climb.start = sIdx;
-        if (end === eIdx && d.t[eIdx] - d.t[climb.end] < cfg.minStopDurationSec) climb.end = eIdx;
-        climbs.push(climb);
+        climbs.push({ ...climb, blockStart: start, blockEnd: end });
       }
       start = k;
     }
@@ -639,9 +660,15 @@ export function detectPhases(
         const distance = prev.distance + leg.distance + next.distance;
         if (hikePitch(gain, distance) < minHikePitch) continue;
       }
-      if (cursor < leg.start) stops.push(makeStop(cursor, leg.start));
-      pushHike(leg.start, leg.end);
-      cursor = leg.end;
+      // Keep the existing short transitions at the outer edges. Measure gain
+      // before adding a traverse so a dip on the way out can't erase the climb.
+      const start = leg.blockStart === sIdx && d.t[leg.start] - d.t[sIdx] < cfg.minStopDurationSec ? sIdx : leg.start;
+      const end = leg.blockEnd === eIdx && d.t[eIdx] - d.t[leg.end] < cfg.minStopDurationSec ? eIdx : leg.end;
+      const hS = traverseEdge(start, leg.blockStart);
+      const hE = traverseEdge(end, leg.blockEnd);
+      if (cursor < hS) stops.push(makeStop(cursor, hS));
+      pushHike(hS, hE, Math.max(0, d.smoothAlt[end] - d.smoothAlt[start]));
+      cursor = hE;
     }
     if (cursor < eIdx) stops.push(makeStop(cursor, eIdx));
   };
