@@ -234,11 +234,14 @@ function maxGeometricPitchDeg(
   for (let k = 1; k < len; k++) {
     const idx = startIdx + k;
     const alt = d.smoothAlt[idx];
-    monoAlt[k] = sign === 1 ? Math.min(monoAlt[k - 1], alt) : Math.max(monoAlt[k - 1], alt);
-    if (d.dt[idx] > GAP_BREAK_SEC) {
+    // Break contiguous segments across >30 s GPS dropouts AND skip the first re-acquisition
+    // step immediately after a dropout, whose altitude is often stale by 20-30 m.
+    if (d.dt[idx] > GAP_BREAK_SEC || (k >= 2 && d.dt[idx - 1] > GAP_BREAK_SEC)) {
       curSeg++;
       cum2D[k] = cum2D[k - 1];
+      monoAlt[k] = alt;
     } else {
+      monoAlt[k] = sign === 1 ? Math.min(monoAlt[k - 1], alt) : Math.max(monoAlt[k - 1], alt);
       cum2D[k] = cum2D[k - 1] + haversine(fixes[idx - 1].lat, fixes[idx - 1].lon, fixes[idx].lat, fixes[idx].lon);
     }
     segId[k] = curSeg;

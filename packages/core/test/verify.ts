@@ -598,6 +598,57 @@ function makeSyntheticSkiDay(): string {
   console.log("Slow 45° side-step geometric maxPitchDeg test: PASS");
 }
 
+// 1n. Irregular dt (1 s -> 12 s), isolated sparse 1-fix -100 m spike, and post-35 s GPS dropout
+//     re-acquisition jump must NOT create fake steep cliffs on a smooth 20° blue run
+{
+  const pts: string[] = [];
+  let t = Date.parse("2026-12-18T21:00:00-08:00");
+  let lat = 39.210;
+  const lon = -120.270;
+  const push = (dtSec: number, dLat: number, nextAlt: number) => {
+    t += dtSec * 1000;
+    lat += dLat;
+    const d = new Date(t - 8 * 3600_000);
+    const pad = (n: number) => String(n).padStart(2, "0");
+    const iso = `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}T${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}-08:00`;
+    pts.push(`<trkpt lat="${lat.toFixed(6)}" lon="${lon.toFixed(6)}"><ele>${nextAlt.toFixed(1)}</ele><time>${iso}</time></trkpt>`);
+  };
+
+  // Steady ~20° slope: ~10 m/s horizontal (0.00009 deg lat/s), ~3.64 m/s vertical drop
+  let alt = 2600;
+  for (let i = 0; i < 20; i++) {
+    alt -= 3.64;
+    push(1, -0.00009, alt);
+  }
+  // Irregular dt=12s step (same 20° slope: 120m horiz, -43.7m alt) -> old asymmetric ±3s median faked ~50°
+  alt -= 43.7;
+  push(12, -0.00108, alt);
+  // Sparse dt=8s with single-fix -100m altitude glitch, then dt=6s recovery
+  const glitchBase = alt - 29.1;
+  push(8, -0.00072, glitchBase - 100);
+  alt = glitchBase - 21.8;
+  push(6, -0.00054, alt);
+  // 35s GPS dropout (brief tree/canyon shadow: -10m real drop) followed by a stale +30m altitude on the first re-acquired fix
+  alt -= 10;
+  push(35, -0.00025, alt + 30);
+  alt -= 14.5;
+  push(4, -0.00036, alt);
+  // Finish smooth 20° run
+  for (let i = 0; i < 25; i++) {
+    alt -= 3.64;
+    push(1, -0.00009, alt);
+  }
+
+  const gpx = `<?xml version="1.0" encoding="UTF-8"?><gpx version="1.1" creator="Ski Tracks" xmlns="http://www.topografix.com/GPX/1/1"><trk><name>Irregular dt &amp; spikes</name><trkseg>${pts.join("")}</trkseg></trk></gpx>`;
+  const analysed = analyzeTrack(parseGPX(gpx, "irregular-dt.gpx"));
+  assert.equal(analysed.runs.length, 1);
+  assert.ok(
+    analysed.stats.maxPitchDeg < 23,
+    `Expected clean ~20° blue run maxPitchDeg < 23°, got ${analysed.stats.maxPitchDeg.toFixed(1)}°`,
+  );
+  console.log("Balanced median, sparse 1-fix despike & post-gap guard test: PASS");
+}
+
 // 2. Sample GPX test if bundled sample exists
 const samplePath = resolve(import.meta.dirname ?? ".", "../../../apps/web/public/sample-day.gpx");
 if (existsSync(samplePath)) {

@@ -66,46 +66,63 @@ export function computeDerived(fixes: Fix[], opts?: DeriveOptions): Derived {
     }
   }
 
-  // Gap-aware ±3 s rolling median despikes 1-2 s GPS/baro altitude glitches without integrator drift
+  // Balanced symmetric ±3 s median despikes GPS/baro glitches without asymmetric ramp bias
+  // when dt is irregular (e.g. 1 s -> 10 s), and always uses at least a 3-point median on
+  // contiguous interior fixes so isolated 1-fix spikes on sparse tracks are also removed.
   {
-    let lo = 0;
-    let hi = 0;
     const win: number[] = [];
     for (let i = 0; i < n; i++) {
-      while (lo < i && t[i] - t[lo] > ALT_MEDIAN_HALF_SEC) lo++;
-      if (hi < i) hi = i;
-      while (hi + 1 < n && t[hi + 1] - t[i] <= ALT_MEDIAN_HALF_SEC) hi++;
-
-      let a = i;
-      while (a > lo && dt[a] <= GAP_BREAK_SEC) a--;
-      let b = i;
-      while (b < hi && dt[b + 1] <= GAP_BREAK_SEC) b++;
-
-      win.length = 0;
-      for (let j = a; j <= b; j++) win.push(fixes[j].alt);
-      win.sort((x, y) => x - y);
-      const mid = win.length >> 1;
-      medAlt[i] = (win.length & 1) === 1 ? win[mid] : 0.5 * (win[mid - 1] + win[mid]);
+      let left = 0;
+      while (i - left - 1 >= 0 && t[i] - t[i - left - 1] <= ALT_MEDIAN_HALF_SEC && dt[i - left] <= GAP_BREAK_SEC) {
+        left++;
+      }
+      let right = 0;
+      while (i + right + 1 < n && t[i + right + 1] - t[i] <= ALT_MEDIAN_HALF_SEC && dt[i + right + 1] <= GAP_BREAK_SEC) {
+        right++;
+      }
+      const half = Math.min(left, right);
+      if (half > 0) {
+        win.length = 0;
+        for (let j = i - half; j <= i + half; j++) win.push(fixes[j].alt);
+        win.sort((x, y) => x - y);
+        medAlt[i] = win[win.length >> 1];
+      } else if (i > 0 && i + 1 < n && dt[i] <= GAP_BREAK_SEC && dt[i + 1] <= GAP_BREAK_SEC) {
+        // Sparse point with no ±3 s symmetric neighbors: replace blatant single-fix spikes
+        // (>12 m outside neighbors' altitude bracket) via time-weighted linear interpolation.
+        const aPrev = fixes[i - 1].alt;
+        const aCur = fixes[i].alt;
+        const aNext = fixes[i + 1].alt;
+        const loAlt = Math.min(aPrev, aNext);
+        const hiAlt = Math.max(aPrev, aNext);
+        if (aCur < loAlt - 12 || aCur > hiAlt + 12) {
+          const span = t[i + 1] - t[i - 1];
+          const frac = span > 1e-6 ? (t[i] - t[i - 1]) / span : 0.5;
+          medAlt[i] = aPrev + (aNext - aPrev) * frac;
+        } else {
+          medAlt[i] = aCur;
+        }
+      } else {
+        medAlt[i] = fixes[i].alt;
+      }
     }
   }
 
-  // Light ±1 s gap-aware average to smooth small residual quantization jitter
+  // Light balanced ±1 s average to smooth small residual quantization jitter
   {
-    let lo = 0;
-    let hi = 0;
     for (let i = 0; i < n; i++) {
-      while (lo < i && t[i] - t[lo] > ALT_AVG_HALF_SEC) lo++;
-      if (hi < i) hi = i;
-      while (hi + 1 < n && t[hi + 1] - t[i] <= ALT_AVG_HALF_SEC) hi++;
-
-      let a = i;
-      while (a > lo && dt[a] <= GAP_BREAK_SEC) a--;
-      let b = i;
-      while (b < hi && dt[b + 1] <= GAP_BREAK_SEC) b++;
+      let left = 0;
+      while (i - left - 1 >= 0 && t[i] - t[i - left - 1] <= ALT_AVG_HALF_SEC && dt[i - left] <= GAP_BREAK_SEC) {
+        left++;
+      }
+      let right = 0;
+      while (i + right + 1 < n && t[i + right + 1] - t[i] <= ALT_AVG_HALF_SEC && dt[i + right + 1] <= GAP_BREAK_SEC) {
+        right++;
+      }
+      const half = Math.min(left, right);
 
       let sum = 0;
-      for (let j = a; j <= b; j++) sum += medAlt[j];
-      smoothAlt[i] = sum / (b - a + 1);
+      for (let j = i - half; j <= i + half; j++) sum += medAlt[j];
+      smoothAlt[i] = sum / (2 * half + 1);
     }
   }
 
