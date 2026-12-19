@@ -133,6 +133,13 @@ export function computeDerived(fixes: Fix[]): Derived {
       let b = i;
       while (b < hi && dt[b + 1] <= GAP_BREAK_SEC) b++;
 
+      // For sparse tracks (e.g. Slopes sampling slow lifts every 6-10 s), the ±4 s window
+      // contains only 1 point; expand to immediate contiguous neighbor(s) so slope isn't zeroed.
+      if (b - a + 1 < 2) {
+        if (a > 0 && dt[a] <= GAP_BREAK_SEC) a--;
+        if (b + 1 < n && dt[b + 1] <= GAP_BREAK_SEC) b++;
+      }
+
       const count = b - a + 1;
       if (count < 2) {
         verticalSpeed[i] = 0;

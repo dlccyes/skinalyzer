@@ -318,6 +318,39 @@ function makeSyntheticSkiDay(): string {
   console.log("Median altitude despike (zero integrator drift) test: PASS");
 }
 
+// 1h. Sparse distance-based sampling on slow fixed-grip lifts (dt = 6-7 s > ±4 s regression window,
+//     e.g. Slopes recording every ~10 m on slow chairs) must still compute non-zero verticalSpeed
+//     and detect the lift instead of zeroing verticalSpeed and merging adjacent runs
+{
+  const pts: string[] = [];
+  let t = Date.parse("2026-12-18T15:00:00-08:00");
+  let lat = 39.196;
+  let lon = -120.236;
+  let alt = 2000;
+  const push = (dtSec: number, dLat: number, dLon: number, nextAlt: number) => {
+    t += dtSec * 1000;
+    lat += dLat;
+    lon += dLon;
+    alt = nextAlt;
+    const d = new Date(t - 8 * 3600_000);
+    const pad = (n: number) => String(n).padStart(2, "0");
+    const iso = `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}T${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}-08:00`;
+    pts.push(`<trkpt lat="${lat.toFixed(6)}" lon="${lon.toFixed(6)}"><ele>${alt.toFixed(1)}</ele><time>${iso}</time></trkpt>`);
+  };
+
+  // Slow fixed-grip chairlift sampled every 7 s (~1.8 m/s horizontal, +0.55 m/s vertical, +300 m over ~9 min)
+  for (let i = 1; i <= 78; i++) push(7, 0.00011, 0.00002, 2000 + (300 * i) / 78);
+  // Ski run down sampled every 2 s (-300 m over ~2 min)
+  for (let i = 1; i <= 60; i++) push(2, -0.00016, -0.00002, 2300 - (300 * i) / 60);
+
+  const gpx = `<?xml version="1.0" encoding="UTF-8"?><gpx version="1.1" creator="Slopes" xmlns="http://www.topografix.com/GPX/1/1"><trk><name>Sparse slow lift</name><trkseg>${pts.join("")}</trkseg></trk></gpx>`;
+  const analysed = analyzeTrack(parseGPX(gpx, "sparse-lift.gpx"));
+  assert.equal(analysed.lifts.length, 1, `Expected 1 sparse slow lift, got ${analysed.lifts.length}`);
+  assert.equal(analysed.runs.length, 1, `Expected 1 ski run, got ${analysed.runs.length}`);
+  assert.ok(analysed.derived.verticalSpeed[30] > 0.3, `Expected positive lift verticalSpeed, got ${analysed.derived.verticalSpeed[30]}`);
+  console.log("Sparse 7s fixed-grip lift verticalSpeed test: PASS");
+}
+
 // 2. Sample GPX test if bundled sample exists
 const samplePath = resolve(import.meta.dirname ?? ".", "../../../apps/web/public/sample-day.gpx");
 if (existsSync(samplePath)) {
