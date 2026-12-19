@@ -1,5 +1,6 @@
 import type { ActivityType, ParsedTrack, SkiSession } from "./types";
 import type { SessionTrailAnalysis } from "./trails/types";
+import type { SessionWeatherMeta, SnowCondition, WeatherTag } from "./weather";
 import { normalizeResortName } from "./resorts";
 
 export const ANALYSIS_VERSION = 16;
@@ -24,6 +25,9 @@ export interface SkiSessionRecord {
   activity: ActivityType;
   gear?: string;
   creator?: string;
+  weather?: WeatherTag[];
+  snow?: SnowCondition;
+  weatherMeta?: SessionWeatherMeta;
 
   totalDuration: number;
   timeSkiing: number;
@@ -72,6 +76,9 @@ export function buildSessionRecord(
     season?: string;
     activity?: ActivityType;
     gear?: string;
+    weather?: WeatherTag[];
+    snow?: SnowCondition;
+    weatherMeta?: SessionWeatherMeta;
     note?: string;
     trailAnalysis?: SessionTrailAnalysis;
   },
@@ -98,6 +105,9 @@ export function buildSessionRecord(
     activity: opts.activity ?? meta.activity ?? "ski",
     gear: opts.gear ?? meta.gear,
     creator: meta.creator,
+    ...(opts.weather && opts.weather.length > 0 ? { weather: opts.weather } : {}),
+    ...(opts.snow ? { snow: opts.snow } : {}),
+    ...(opts.weatherMeta ? { weatherMeta: opts.weatherMeta } : {}),
 
     totalDuration: stats.totalDuration,
     timeSkiing: stats.timeSkiing,

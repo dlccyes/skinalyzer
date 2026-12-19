@@ -7,6 +7,8 @@ import {
   normalizeResortName,
   parseHhMm,
   type ActivityType,
+  type SnowCondition,
+  type WeatherTag,
 } from "@skinalyzer/core";
 import {
   addResortOption,
@@ -16,6 +18,7 @@ import {
   loadDb,
   updateSession,
 } from "../data/db";
+import { ConditionsEditor } from "../components/ConditionsEditor";
 import { ResortSelect } from "../components/ResortSelect";
 import { generateId } from "../data/id";
 import type { SkiSessionRecord } from "../data/model";
@@ -37,6 +40,8 @@ export function ManualSessionScreen() {
   const [resort, setResort] = useState("");
   const [activity, setActivity] = useState<ActivityType>("ski");
   const [gear, setGear] = useState("");
+  const [weather, setWeather] = useState<WeatherTag[]>([]);
+  const [snow, setSnow] = useState<SnowCondition | undefined>(undefined);
   const [runs, setRuns] = useState("10");
   const [vert, setVert] = useState("");
   const [dist, setDist] = useState("");
@@ -58,6 +63,8 @@ export function ManualSessionScreen() {
         setResort(rec.resort ? normalizeResortName(rec.resort) : "");
         setActivity(rec.activity);
         setGear(rec.gear ?? "");
+        setWeather(rec.weather ?? []);
+        setSnow(rec.snow);
         setRuns(String(rec.runCount));
         setVert(rec.totalVerticalDrop ? String(Math.round(cfg.units === "metric" ? rec.totalVerticalDrop : rec.totalVerticalDrop * M_TO_FT)) : "");
         setDist(rec.skiDistance ? (cfg.units === "metric" ? rec.skiDistance / 1000 : rec.skiDistance * M_TO_MI).toFixed(1) : "");
@@ -95,6 +102,8 @@ export function ManualSessionScreen() {
       season: deriveSeason(startTime),
       activity,
       gear: gear.trim() || undefined,
+      ...(weather.length > 0 ? { weather } : {}),
+      ...(snow ? { snow } : {}),
       totalDuration,
       timeSkiing: Math.round(totalDuration * 0.35),
       timeOnLift: Math.round(totalDuration * 0.4),
@@ -160,6 +169,15 @@ export function ManualSessionScreen() {
         <div className="form-field">
           <label>Gear</label>
           <input type="text" className="site-select" value={gear} onChange={(e) => setGear(e.target.value)} placeholder="Skis or snowboard" />
+        </div>
+        <div className="form-field">
+          <ConditionsEditor
+            weather={weather}
+            snow={snow}
+            units={units}
+            onWeatherChange={setWeather}
+            onSnowChange={setSnow}
+          />
         </div>
         <div className="form-grid-2">
           <div className="form-field">

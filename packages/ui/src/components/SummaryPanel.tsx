@@ -5,7 +5,9 @@ import {
   formatDate,
   formatDuration,
   formatDurationHM,
+  formatSnowCondition,
   formatTzOffset,
+  formatWeatherList,
   type UnitFormatter,
 } from "@skinalyzer/core";
 
@@ -53,6 +55,12 @@ export function SummaryPanel({ session, fmt, dateFormat = "ymd", children }: Pro
               </>
             )}
             {meta.gear && (<><dt>Gear</dt><dd>{meta.gear}</dd></>)}
+            {meta.weather && meta.weather.length > 0 && (
+              <><dt>Weather</dt><dd>{formatWeatherList(meta.weather)}</dd></>
+            )}
+            {meta.snow && (
+              <><dt>Snow</dt><dd>{formatSnowCondition(meta.snow)}</dd></>
+            )}
             {meta.creator && (<><dt>Recorder</dt><dd>{meta.creator}</dd></>)}
           </dl>
         </div>

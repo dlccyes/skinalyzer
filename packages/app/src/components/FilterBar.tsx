@@ -7,7 +7,19 @@ import {
   type FilterOp,
   type FilterRule,
 } from "../data/model";
-import { formatHhMm, formatResortName, normalizeResortName, parseHhMm, type UnitSystem } from "@skinalyzer/core";
+import {
+  formatHhMm,
+  formatResortName,
+  normalizeResortName,
+  parseHhMm,
+  SNOW_META,
+  SNOW_OPTIONS,
+  WEATHER_META,
+  WEATHER_OPTIONS,
+  type SnowCondition,
+  type UnitSystem,
+  type WeatherTag,
+} from "@skinalyzer/core";
 
 interface Props {
   filters: FilterRule[];
@@ -88,13 +100,27 @@ function ValueInput({ rule, type, units, resorts, resortAliases, seasons, gears,
       rule.field === "resort" ? resorts
         : rule.field === "season" ? seasons
           : rule.field === "activity" ? ["ski", "snowboard", "backcountry"]
-            : rule.field === "gear" ? gears
-              : rule.field === "creator" ? creators
-                : [];
+            : rule.field === "weather" ? WEATHER_OPTIONS.map((w) => w.id)
+              : rule.field === "snow" ? SNOW_OPTIONS.map((s) => s.id)
+                : rule.field === "gear" ? gears
+                  : rule.field === "creator" ? creators
+                    : [];
     const currentVal =
       rule.field === "resort" && rule.value
         ? normalizeResortName(String(rule.value))
         : String(rule.value);
+    const labelFor = (o: string) => {
+      if (rule.field === "resort") return formatResortName(o, resortAliases);
+      if (rule.field === "weather") {
+        const m = WEATHER_META[o as WeatherTag];
+        return m ? `${m.icon} ${m.label}` : o;
+      }
+      if (rule.field === "snow") {
+        const m = SNOW_META[o as SnowCondition];
+        return m ? `${m.icon} ${m.label}` : o;
+      }
+      return o;
+    };
     return (
       <select
         className="filter-value"
@@ -104,7 +130,7 @@ function ValueInput({ rule, type, units, resorts, resortAliases, seasons, gears,
         <option value="">— any —</option>
         {opts.map((o) => (
           <option key={o} value={o}>
-            {rule.field === "resort" ? formatResortName(o, resortAliases) : o}
+            {labelFor(o)}
           </option>
         ))}
       </select>

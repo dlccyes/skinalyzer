@@ -23,6 +23,8 @@ import {
   formatDuration,
   formatDurationHM,
   formatResortName,
+  formatSnowCondition,
+  formatWeatherList,
   makeFormatter,
   type UnitSystem,
 } from "@skinalyzer/core";
@@ -65,6 +67,8 @@ function buildColumns(
     col("season", (r) => r.season || "—"),
     col("activity", (r) => <span style={{ textTransform: "capitalize" }}>{r.activity}</span>),
     col("gear", (r) => r.gear || "—"),
+    col("weather", (r) => formatWeatherList(r.weather) || "—"),
+    col("snow", (r) => formatSnowCondition(r.snow) || "—"),
     col("creator", (r) => r.creator || (r.manual ? "Manual" : "—")),
     col("runCount", (r) => String(r.runCount), (rows) => String(sumOf(rows, "runCount"))),
     col("liftCount", (r) => String(r.liftCount), (rows) => String(sumOf(rows, "liftCount"))),

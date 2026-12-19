@@ -5,6 +5,8 @@ import {
   aggregateTrailAnalyses,
   analyzeTrack,
   formatResortName,
+  inferWeatherAndSnow,
+  lookupResortCoords,
   matchSessionToTrailMap,
   normalizeResortName,
   parseGPX,
@@ -729,6 +731,48 @@ function makeSyntheticSkiDay(): string {
     analysed.stats.timeIdle;
   assert.ok(Math.abs(sumAll - analysed.stats.totalDuration) < 1e-6);
   console.log("Hike / bootpack detection & lodge drift rejection test: PASS");
+}
+
+// 1q. Multi-select Weather & Snow inference + known resort coordinate lookup
+{
+  const storm = inferWeatherAndSnow({
+    weatherCodes: [73, 75, 73],
+    tempMinC: -18,
+    tempMaxC: -11,
+    windMaxKmh: 40,
+    snowfallDayCm: 12,
+    snowfallPrev48hCm: 18,
+    rainDayMm: 0,
+  });
+  assert.deepEqual(storm.weather, ["snowing", "windy", "cold"]);
+  assert.equal(storm.snow, "powder");
+
+  const coldDump = inferWeatherAndSnow({
+    weatherCodes: [73, 61, 73],
+    tempMinC: -1.6,
+    tempMaxC: 1.1,
+    windMaxKmh: 8,
+    snowfallDayCm: 15,
+    snowfallPrev48hCm: 25,
+    rainDayMm: 4,
+  });
+  assert.ok(coldDump.weather.includes("snowing") && !coldDump.weather.includes("rain"));
+  assert.equal(coldDump.snow, "powder");
+
+  const spring = inferWeatherAndSnow({
+    weatherCodes: [0, 0, 1],
+    tempMinC: 2,
+    tempMaxC: 9,
+    windMaxKmh: 12,
+    snowfallDayCm: 0,
+    snowfallPrev48hCm: 0,
+    rainDayMm: 0,
+  });
+  assert.deepEqual(spring.weather, ["sunny", "warm"]);
+  assert.equal(spring.snow, "spring");
+  assert.ok(lookupResortCoords("Palisades") != null);
+  assert.ok(lookupResortCoords("Whistler") != null);
+  console.log("Multi-select weather & snow inference test: PASS");
 }
 
 // 2. Sample GPX test if bundled sample exists

@@ -41,6 +41,9 @@ export async function recalcAll(
         season: rec.season,
         activity: rec.activity,
         gear: rec.gear,
+        weather: rec.weather,
+        snow: rec.snow,
+        weatherMeta: rec.weatherMeta,
         note: rec.note,
         trailAnalysis,
       });

@@ -5,7 +5,7 @@ export { ANALYSIS_VERSION } from "@skinalyzer/core";
 export const DB_SCHEMA_VERSION = 4;
 
 export type FieldId =
-  | "startTime" | "resort" | "season" | "activity" | "gear" | "creator"
+  | "startTime" | "resort" | "season" | "activity" | "gear" | "weather" | "snow" | "creator"
   | "totalVerticalDrop" | "totalVerticalGain"
   | "runCount" | "liftCount" | "stopCount"
   | "skiDistance" | "liftDistance" | "totalDistance"
@@ -25,6 +25,8 @@ export const FIELD_TYPES: Record<FieldId, FilterFieldType> = {
   season: "enum",
   activity: "enum",
   gear: "enum",
+  weather: "enum",
+  snow: "enum",
   creator: "enum",
   totalVerticalDrop: "altitude",
   totalVerticalGain: "altitude",
@@ -111,7 +113,7 @@ export interface DbDocument {
 }
 
 export const ALL_FIELDS: FieldId[] = [
-  "startTime", "resort", "season", "activity", "gear",
+  "startTime", "resort", "season", "activity", "gear", "weather", "snow",
   "runCount", "liftCount", "totalVerticalDrop", "skiDistance",
   "maxSpeed", "avgSkiSpeed", "maxPitchDeg",
   "totalDuration", "timeSkiing", "timeOnLift", "timeIdle",
@@ -127,6 +129,8 @@ export const FIELD_LABELS: Record<FieldId, string> = {
   season: "Season",
   activity: "Activity",
   gear: "Gear",
+  weather: "Weather",
+  snow: "Snow",
   creator: "Recorder",
   runCount: "Runs",
   liftCount: "Lifts",

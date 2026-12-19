@@ -6,6 +6,7 @@ import {
   findSessionByStartTime,
   getSettings,
   listSessions,
+  updateSession,
 } from "./db";
 import { deleteTrack, saveTrack } from "./trackStore";
 import { getPlatform, type PickedTrackFile } from "../platform";
@@ -13,6 +14,7 @@ import { analyzeWithSettings } from "./analyze";
 import { clearDemoSessions } from "./demo";
 import { generateId } from "./id";
 import { computeAndPersistSessionTrails } from "./trailMap";
+import { fetchWeatherForSession } from "./weatherSync";
 import type { SkiSessionRecord } from "./model";
 
 export interface DuplicateInfo {
@@ -80,9 +82,15 @@ export async function importRawTrackFiles(
             });
           } else {
             const trackRef = await saveTrack(id, "gpx", storedText);
-            await addSession({ ...rec, trackRef });
-            // Best-effort background trail matching so newly imported / live tracks persist trail stats
+            const savedRec = { ...rec, trackRef };
+            await addSession(savedRec);
+            // Best-effort background trail matching and historical weather lookup
             void computeAndPersistSessionTrails(id, session, false).catch(() => {});
+            void fetchWeatherForSession(savedRec)
+              .then((w) => {
+                if (w) return updateSession(id, { weather: w.weather, snow: w.snow, weatherMeta: w.weatherMeta });
+              })
+              .catch(() => {});
             results.push({ id });
           }
         } catch (err) {

@@ -1438,6 +1438,60 @@ html, body, #root {
   }
 }
 
+.dashboard-chart-single {
+  padding: 6px 16px 14px;
+  max-width: 560px;
+}
+
+.conditions-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.conditions-field-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+}
+.weather-meta-hint {
+  font-size: 11.5px;
+  color: var(--clr-muted);
+  font-variant-numeric: tabular-nums;
+}
+.conditions-auto-btn {
+  margin-left: auto;
+}
+.conditions-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.condition-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--clr-border);
+  background: var(--clr-bg);
+  color: var(--clr-muted);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: border-color 0.12s, background 0.12s, color 0.12s;
+}
+.condition-chip:hover {
+  border-color: var(--clr-accent);
+  color: var(--clr-text);
+}
+.condition-chip.active {
+  background: rgba(56, 189, 248, 0.16);
+  border-color: rgba(56, 189, 248, 0.6);
+  color: var(--clr-text);
+  font-weight: 600;
+}
+
 .empty-state {
   text-align: center;
   padding: 40px 16px;

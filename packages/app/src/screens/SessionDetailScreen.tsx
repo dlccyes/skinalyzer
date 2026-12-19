@@ -1,12 +1,21 @@
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import type { ActivityType, SessionTrailAnalysis, SkiSession, UnitSystem } from "@skinalyzer/core";
+import type {
+  ActivityType,
+  SessionTrailAnalysis,
+  SkiSession,
+  SnowCondition,
+  UnitSystem,
+  WeatherTag,
+} from "@skinalyzer/core";
 import {
   formatClockHM,
   formatDate,
   formatDuration,
   formatDurationHM,
   formatResortName,
+  formatSnowCondition,
+  formatWeatherList,
   makeFormatter,
   parseGPX,
 } from "@skinalyzer/core";
@@ -22,6 +31,8 @@ import {
 import { deleteTrack, readTrack } from "../data/trackStore";
 import { analyzeWithSettings } from "../data/analyze";
 import { computeAndPersistSessionTrails } from "../data/trailMap";
+import { fetchWeatherForSession } from "../data/weatherSync";
+import { ConditionsEditor } from "../components/ConditionsEditor";
 import { ResortSelect } from "../components/ResortSelect";
 import { DriveSyncPill } from "../components/DriveSyncPill";
 import type { Settings, SkiSessionRecord } from "../data/model";
@@ -44,6 +55,7 @@ export function SessionDetailScreen() {
   const [fullSettings, setFullSettings] = useState<Settings | null>(null);
   const [trailAnalysis, setTrailAnalysis] = useState<SessionTrailAnalysis | null>(null);
   const [trailStatus, setTrailStatus] = useState<"idle" | "loading" | "ready" | "error">("idle");
+  const [weatherBusy, setWeatherBusy] = useState(false);
 
   const runTrailLookup = useCallback(async (sessionId: string, target: SkiSession, forceRefresh = false) => {
     if (target.runs.length === 0 && target.lifts.length === 0) return;
@@ -130,6 +142,9 @@ export function SessionDetailScreen() {
           activity: record.activity ?? parsed.meta.activity,
           gear: record.gear ?? parsed.meta.gear,
           season: record.season ?? parsed.meta.season,
+          weather: record.weather,
+          snow: record.snow,
+          weatherMeta: record.weatherMeta,
         };
         const analysed = await analyzeWithSettings(parsed, cfg);
         if (!cancelled) setSession(analysed);
@@ -163,6 +178,42 @@ export function SessionDetailScreen() {
     await updateSession(rec.id, { gear });
     setRec((r) => (r ? { ...r, gear } : r));
     setSession((s) => (s ? { ...s, meta: { ...s.meta, gear } } : s));
+  };
+
+  const handleWeatherChange = async (next: WeatherTag[]) => {
+    if (!rec) return;
+    const weather = next.length > 0 ? next : undefined;
+    await updateSession(rec.id, { weather });
+    setRec((r) => (r ? { ...r, weather } : r));
+    setSession((s) => (s ? { ...s, meta: { ...s.meta, weather } } : s));
+  };
+
+  const handleSnowChange = async (snow: SnowCondition | undefined) => {
+    if (!rec) return;
+    await updateSession(rec.id, { snow });
+    setRec((r) => (r ? { ...r, snow } : r));
+    setSession((s) => (s ? { ...s, meta: { ...s.meta, snow } } : s));
+  };
+
+  const handleAutoFillWeather = async () => {
+    if (!rec || weatherBusy) return;
+    setWeatherBusy(true);
+    try {
+      const res = await fetchWeatherForSession(rec);
+      if (res) {
+        await updateSession(rec.id, {
+          weather: res.weather,
+          snow: res.snow,
+          weatherMeta: res.weatherMeta,
+        });
+        setRec((r) => (r ? { ...r, weather: res.weather, snow: res.snow, weatherMeta: res.weatherMeta } : r));
+        setSession((s) =>
+          s ? { ...s, meta: { ...s.meta, weather: res.weather, snow: res.snow, weatherMeta: res.weatherMeta } } : s,
+        );
+      }
+    } finally {
+      setWeatherBusy(false);
+    }
   };
 
   const handleUnitsChange = async (next: UnitSystem) => {
@@ -248,6 +299,16 @@ export function SessionDetailScreen() {
             />
           </div>
         </div>
+        <ConditionsEditor
+          weather={rec.weather ?? []}
+          snow={rec.snow}
+          weatherMeta={rec.weatherMeta}
+          units={units}
+          autoBusy={weatherBusy}
+          onWeatherChange={handleWeatherChange}
+          onSnowChange={handleSnowChange}
+          onAutoFill={handleAutoFillWeather}
+        />
       </div>
 
       {session && (
@@ -387,6 +448,8 @@ function ManualDetailView({
           {stat("Season", rec.season ?? "")}
           {stat("Activity", rec.activity)}
           {stat("Gear", rec.gear ?? "")}
+          {stat("Weather", formatWeatherList(rec.weather))}
+          {stat("Snow", formatSnowCondition(rec.snow))}
           {stat("Runs", String(rec.runCount))}
           {stat("Vertical drop", rec.totalVerticalDrop ? fmt.vertical(rec.totalVerticalDrop) : "")}
           {stat("Ski distance", rec.skiDistance ? fmt.distance(rec.skiDistance) : "")}

@@ -11,6 +11,7 @@ import { importRawTrackFiles } from "../data/importSession";
 import { clearDemoSessions, ensureDemoSeeded, loadDemoSession } from "../data/demo";
 import { getGitHubSyncState, pullFromGitHub } from "../data/github";
 import { checkForAppUpdate } from "../data/updater";
+import { backfillMissingWeather, needsWeatherBackfill } from "../data/weatherSync";
 import { getPlatform, type LiveTrackerStatus } from "../platform";
 import { AppTabs } from "../components/AppTabs";
 import { SessionsTable } from "../components/SessionsTable";
@@ -26,6 +27,8 @@ import {
   type ResortMetric,
 } from "@skinalyzer/ui";
 
+let autoWeatherBackfillStarted = false;
+
 export function SessionsListScreen() {
   const navigate = useNavigate();
   const [sessions, setSessions] = useState<SkiSessionRecord[]>([]);
@@ -34,7 +37,8 @@ export function SessionsListScreen() {
   const [showFilters, setShowFilters] = useState(false);
   const [showOverflowMenu, setShowOverflowMenu] = useState(false);
   const [resortMetric, setResortMetric] = useState<ResortMetric>("vertical");
-  const [breakdownDim, setBreakdownDim] = useState<BreakdownDimension>("season");
+  const [breakdownDim, setBreakdownDim] = useState<BreakdownDimension | "time_split">("season");
+  const [weatherBackfillStatus, setWeatherBackfillStatus] = useState<string | null>(null);
   const [dragActive, setDragActive] = useState(false);
   const [dropBusy, setDropBusy] = useState(false);
   const [sampleLoading, setSampleLoading] = useState(false);
@@ -71,10 +75,34 @@ export function SessionsListScreen() {
         setSettings(cfg);
       }
       const stale = doc.sessions.some((s) => !s.manual && s.analysisVersion < ANALYSIS_VERSION);
+      let currentSessions = doc.sessions;
       if (stale) {
         await recalcAll();
         const refreshed = await loadDb();
-        if (!cancelled) setSessions([...refreshed.sessions]);
+        currentSessions = refreshed.sessions;
+        if (!cancelled) setSessions([...currentSessions]);
+      }
+      if (
+        !autoWeatherBackfillStarted &&
+        currentSessions.length > 0 &&
+        !currentSessions.every((s) => s.isDemo) &&
+        currentSessions.some(needsWeatherBackfill)
+      ) {
+        autoWeatherBackfillStarted = true;
+        void backfillMissingWeather(currentSessions, (done, total) => {
+          if (!cancelled) {
+            setWeatherBackfillStatus(done < total ? `Backfilling weather ${done}/${total}…` : null);
+          }
+        })
+          .then(async ({ updated }) => {
+            if (!cancelled) {
+              setWeatherBackfillStatus(null);
+              if (updated > 0) await reload();
+            }
+          })
+          .catch(() => {
+            if (!cancelled) setWeatherBackfillStatus(null);
+          });
       }
     })();
     const unsubDb = onDbChanged(() => {
@@ -228,26 +256,28 @@ export function SessionsListScreen() {
   );
 
   const breakdownData = useMemo(
-    () => groupBreakdown(filtered, resortMetric, breakdownDim, settings?.resortAliases),
+    () =>
+      breakdownDim === "time_split"
+        ? []
+        : groupBreakdown(filtered, resortMetric, breakdownDim, settings?.resortAliases),
     [filtered, resortMetric, breakdownDim, settings?.resortAliases],
   );
 
-  const activeDimFilter = settings?.filters.find(
-    (f) => f.field === breakdownDim && f.op === "equals",
-  )?.value as string | undefined;
+  const activeDimFilter =
+    breakdownDim === "time_split"
+      ? undefined
+      : (settings?.filters.find((f) => f.field === breakdownDim && f.op === "equals")?.value as
+          | string
+          | undefined);
 
   function toggleDimensionFilter(val: string) {
-    if (!settings) return;
+    if (!settings || breakdownDim === "time_split") return;
     const others = settings.filters.filter((f) => f.field !== breakdownDim);
     const alreadyThis = activeDimFilter === val;
     const next: FilterRule[] = alreadyThis
       ? others
       : [...others, { field: breakdownDim, op: "equals", value: val }];
     persistSettings({ ...settings, filters: next });
-  }
-
-  function selectTimeSegment(key: string) {
-    setResortMetric((m) => (m === key ? "vertical" : (key as ResortMetric)));
   }
 
   if (!settings) {
@@ -263,11 +293,6 @@ export function SessionsListScreen() {
       </div>
     );
   }
-
-  const activeTimeKey =
-    resortMetric === "skiing" || resortMetric === "lift" || resortMetric === "idle"
-      ? resortMetric
-      : null;
 
   return (
     <div
@@ -410,35 +435,17 @@ export function SessionsListScreen() {
           <summary>
             <div className="panel-title">
               <span>Dashboard</span>
+              {weatherBackfillStatus && <span className="count">{weatherBackfillStatus}</span>}
             </div>
           </summary>
           <div className="dashboard-controls" role="toolbar" aria-label="Dashboard breakdown controls">
             <div className="metric-pills">
               {(
                 [
-                  ["vertical", "Vertical"],
-                  ["days", "Days"],
-                  ["distance", "Distance"],
-                  ["time", "Time"],
-                ] as const
-              ).map(([m, label]) => (
-                <button
-                  key={m}
-                  type="button"
-                  className={`metric-pill${resortMetric === m ? " active" : ""}`}
-                  onClick={() => setResortMetric(m)}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-            <span className="dashboard-controls-sep" aria-hidden="true" />
-            <div className="metric-pills">
-              {(
-                [
                   ["season", "Season"],
                   ["activity", "Activity"],
                   ["gear", "Gear"],
+                  ["time_split", "Time split"],
                 ] as const
               ).map(([dim, label]) => (
                 <button
@@ -451,21 +458,44 @@ export function SessionsListScreen() {
                 </button>
               ))}
             </div>
+            {breakdownDim !== "time_split" && (
+              <>
+                <span className="dashboard-controls-sep" aria-hidden="true" />
+                <div className="metric-pills">
+                  {(
+                    [
+                      ["vertical", "Vertical"],
+                      ["days", "Days"],
+                      ["distance", "Distance"],
+                      ["time", "Time"],
+                    ] as const
+                  ).map(([m, label]) => (
+                    <button
+                      key={m}
+                      type="button"
+                      className={`metric-pill${resortMetric === m ? " active" : ""}`}
+                      onClick={() => setResortMetric(m)}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
           </div>
-          <div className="dashboard-charts">
-            <TimeBreakdownChart
-              breakdown={timeBreakdown}
-              activeKey={activeTimeKey}
-              onSegmentClick={selectTimeSegment}
-            />
-            <ResortBreakdownChart
-              data={breakdownData}
-              metric={resortMetric}
-              dimension={breakdownDim}
-              units={settings.units}
-              activeKey={activeDimFilter ?? null}
-              onSegmentClick={toggleDimensionFilter}
-            />
+          <div className="dashboard-chart-single">
+            {breakdownDim === "time_split" ? (
+              <TimeBreakdownChart breakdown={timeBreakdown} />
+            ) : (
+              <ResortBreakdownChart
+                data={breakdownData}
+                metric={resortMetric}
+                dimension={breakdownDim}
+                units={settings.units}
+                activeKey={activeDimFilter ?? null}
+                onSegmentClick={toggleDimensionFilter}
+              />
+            )}
           </div>
         </details>
 

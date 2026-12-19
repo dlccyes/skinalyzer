@@ -4,12 +4,14 @@ import {
   addResortOption,
   clearAllData,
   getSettings,
+  loadDb,
   onDbChanged,
   removeResortOption,
   renameResortOption,
   saveSettings,
 } from "../data/db";
 import { recalcAll } from "../data/recalc";
+import { backfillMissingWeather } from "../data/weatherSync";
 import { exportBackup, importBackup } from "../data/backup";
 import {
   backupToGitHub,
@@ -44,6 +46,7 @@ export function SettingsScreen() {
   const [status, setStatus] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [recalcProgress, setRecalcProgress] = useState<string | null>(null);
+  const [weatherProgress, setWeatherProgress] = useState<string | null>(null);
   const [githubProgress, setGithubProgress] = useState<GitHubProgress | null>(null);
   const [ghRepo, setGhRepo] = useState(DEFAULT_GITHUB_REPO);
   const [ghBranch, setGhBranch] = useState(DEFAULT_GITHUB_BRANCH);
@@ -98,6 +101,33 @@ export function SettingsScreen() {
       setRecalcProgress(null);
       toast(err instanceof Error ? err.message : "Error");
     } finally {
+      setBusy(false);
+    }
+  };
+
+  const doWeatherBackfill = async (forceOverwrite: boolean) => {
+    setBusy(true);
+    setWeatherProgress("Starting…");
+    try {
+      const doc = await loadDb();
+      const { updated, failed } = await backfillMissingWeather(
+        doc.sessions,
+        (done, total) => setWeatherProgress(`${done} / ${total}`),
+        forceOverwrite,
+      );
+      setWeatherProgress(null);
+      toast(
+        updated > 0
+          ? `Backfilled weather & snow for ${updated} day${updated === 1 ? "" : "s"}${failed > 0 ? ` (${failed} skipped)` : ""}`
+          : failed > 0
+            ? `Could not fetch weather (${failed} failed)`
+            : "All ski days already have weather & snow",
+      );
+    } catch (err) {
+      setWeatherProgress(null);
+      toast(err instanceof Error ? err.message : "Error");
+    } finally {
+      setWeatherProgress(null);
       setBusy(false);
     }
   };
@@ -630,13 +660,29 @@ export function SettingsScreen() {
 
         <section className="settings-section">
           <h3>Maintenance</h3>
-          <div className="settings-row">
+          <div className="settings-row" style={{ flexWrap: "wrap", gap: 8 }}>
             <button type="button" className="btn btn-ghost" disabled={busy} onClick={doRecalc}>
               {recalcProgress ? `Recalculating… ${recalcProgress}` : "Recalculate all sessions"}
             </button>
+            <button
+              type="button"
+              className="btn btn-ghost"
+              disabled={busy}
+              onClick={() => doWeatherBackfill(false)}
+            >
+              {weatherProgress ? `Fetching weather… ${weatherProgress}` : "Backfill missing weather & snow"}
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost"
+              disabled={busy}
+              onClick={() => doWeatherBackfill(true)}
+            >
+              Re-fetch all weather
+            </button>
           </div>
           <p className="settings-note">
-            Re-runs ski analysis on every stored GPX track while keeping your resorts, gear, and notes.
+            Re-runs ski analysis on stored GPX tracks or fetches historical Open-Meteo weather &amp; snowfall for all ski days while keeping your resorts, gear, and notes.
           </p>
         </section>
 

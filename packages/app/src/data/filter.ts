@@ -11,6 +11,10 @@ export function makeFilterFn(rule: FilterRule): (rec: SkiSessionRecord) => boole
     if (field === "resort" && op === "equals") {
       return normalizeResortName(String(raw)).toLowerCase() === normalizeResortName(String(value)).toLowerCase();
     }
+    if (field === "weather" && Array.isArray(raw)) {
+      const target = String(value).toLowerCase();
+      return raw.some((t) => String(t).toLowerCase() === target);
+    }
     if (op === "contains") return String(raw).toLowerCase().includes(String(value).toLowerCase());
     if (op === "equals") return String(raw).toLowerCase() === String(value).toLowerCase();
     const num = typeof raw === "number" ? raw : parseFloat(String(raw));

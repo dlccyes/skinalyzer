@@ -1,5 +1,7 @@
 // Core domain types shared across parsers, ski analysis, and UI.
 
+import type { SessionWeatherMeta, SnowCondition, WeatherTag } from "./weather";
+
 export type ActivityType = "ski" | "snowboard" | "backcountry";
 
 /** A single GPS fix from a ski GPX track log. */
@@ -26,6 +28,9 @@ export interface SkiMeta {
   activity?: ActivityType;
   gear?: string;
   season?: string;
+  weather?: WeatherTag[];
+  snow?: SnowCondition;
+  weatherMeta?: SessionWeatherMeta;
   /** Original file name as uploaded. */
   fileName?: string;
   source: "gpx";

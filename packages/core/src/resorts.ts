@@ -22,6 +22,7 @@ const KNOWN_RESORTS: KnownResort[] = [
   { name: "Mammoth Mountain", lat: 37.6308, lon: -119.0326, radiusKm: 14 },
   { name: "Mt. Rose", lat: 39.3282, lon: -119.8856, radiusKm: 8 },
   { name: "Boreal Mountain", lat: 39.3328, lon: -120.3470, radiusKm: 4 },
+  { name: "Castle Peak Trailhead", lat: 39.3408, lon: -120.3446, radiusKm: 5 },
 
   // Utah / Rockies / PNW
   { name: "Park City", lat: 40.6514, lon: -111.5080, radiusKm: 8 },
@@ -144,6 +145,14 @@ export function extractResortFromName(name?: string): string | undefined {
     return normalizeResortName(m[1]);
   }
   return undefined;
+}
+
+/** Look up approximate coordinates for a known resort name (useful for weather backfill on manual days). */
+export function lookupResortCoords(resort?: string | null): { lat: number; lon: number } | null {
+  if (!resort) return null;
+  const official = normalizeResortName(resort).toLowerCase();
+  const hit = KNOWN_RESORTS.find((r) => r.name.toLowerCase() === official);
+  return hit ? { lat: hit.lat, lon: hit.lon } : null;
 }
 
 /** Match resort from name first, then fall back to nearest known resort coordinate. */
