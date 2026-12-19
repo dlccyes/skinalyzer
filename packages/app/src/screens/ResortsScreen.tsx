@@ -1,12 +1,17 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
+  aggregateTrailAnalyses,
+  DIFFICULTY_META,
   formatDate,
   formatResortName,
   makeFormatter,
   normalizeResortName,
+  type DifficultyBreakdownItem,
 } from "@skinalyzer/core";
+import { ResortBreakdownChart, type ResortMetric } from "@skinalyzer/ui";
 import { getSettings, loadDb, onDbChanged } from "../data/db";
+import { groupBreakdown } from "../data/breakdown";
 import { ensureDemoSeeded } from "../data/demo";
 import type { Settings, SkiSessionRecord } from "../data/model";
 import { AppTabs } from "../components/AppTabs";
@@ -26,6 +31,7 @@ interface ResortAggregate {
   maxSpeed: number;
   lastVisit: number;
   seasons: number;
+  difficultyBreakdown: DifficultyBreakdownItem[];
 }
 
 export function ResortsScreen() {
@@ -33,6 +39,7 @@ export function ResortsScreen() {
   const [sessions, setSessions] = useState<SkiSessionRecord[]>([]);
   const [settings, setSettings] = useState<Settings | null>(null);
   const [sortBy, setSortBy] = useState<ResortSort>("days");
+  const [chartMetric, setChartMetric] = useState<ResortMetric>("vertical");
   const [seasonFilter, setSeasonFilter] = useState<string>("");
 
   const reload = async () => {
@@ -94,6 +101,9 @@ export function ResortsScreen() {
         if (s.maxSpeed > maxSpeed) maxSpeed = s.maxSpeed;
         if (s.startTime > lastVisit) lastVisit = s.startTime;
       }
+      const matched = bucket.items.filter((s) => !!s.trailAnalysis);
+      const difficultyBreakdown =
+        matched.length > 0 ? aggregateTrailAnalyses(matched).difficultyBreakdown : [];
       list.push({
         officialName,
         displayName,
@@ -106,6 +116,7 @@ export function ResortsScreen() {
         maxSpeed,
         lastVisit,
         seasons: bucket.seasons.size,
+        difficultyBreakdown,
       });
     }
 
@@ -120,6 +131,10 @@ export function ResortsScreen() {
 
   const fmt = useMemo(() => makeFormatter(settings?.units ?? "imperial"), [settings?.units]);
   const dateFormat = settings?.dateFormat ?? "ymd";
+  const chartData = useMemo(
+    () => groupBreakdown(filtered, chartMetric, "resort", settings?.resortAliases),
+    [filtered, chartMetric, settings?.resortAliases],
+  );
 
   return (
     <div className="screen">
@@ -186,7 +201,43 @@ export function ResortsScreen() {
             <div className="empty-sub">Import a GPX track or start live tracking to populate your resorts.</div>
           </div>
         ) : (
-          <div className="resorts-grid">
+          <>
+            <div className="card resorts-chart-card">
+              <div className="dashboard-controls" role="toolbar" aria-label="Resort breakdown metric">
+                <div className="metric-pills">
+                  {(
+                    [
+                      ["vertical", "Vertical"],
+                      ["days", "Days"],
+                      ["distance", "Distance"],
+                      ["time", "Time"],
+                    ] as const
+                  ).map(([m, label]) => (
+                    <button
+                      key={m}
+                      type="button"
+                      className={`metric-pill${chartMetric === m ? " active" : ""}`}
+                      onClick={() => setChartMetric(m)}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div style={{ padding: "8px 16px 14px" }}>
+                <ResortBreakdownChart
+                  data={chartData}
+                  metric={chartMetric}
+                  dimension="resort"
+                  units={settings?.units ?? "imperial"}
+                  onSegmentClick={(official) => {
+                    if (official) navigate(`/resorts/${encodeURIComponent(official)}`);
+                  }}
+                />
+              </div>
+            </div>
+
+            <div className="resorts-grid">
             {resorts.map((r) => (
               <button
                 key={r.officialName}
@@ -225,6 +276,19 @@ export function ResortsScreen() {
                   </div>
                 </div>
 
+                {r.difficultyBreakdown.length > 0 && (
+                  <div className="resort-card-diff-bar" aria-label="Difficulty breakdown">
+                    {r.difficultyBreakdown.map((d) => (
+                      <div
+                        key={d.difficulty}
+                        className={`trail-diff-seg diff-bg-${d.difficulty}`}
+                        style={{ width: `${Math.max(1, d.fraction * 100)}%` }}
+                        title={`${DIFFICULTY_META[d.difficulty].shortLabel}: ${Math.round(d.fraction * 100)}%`}
+                      />
+                    ))}
+                  </div>
+                )}
+
                 <div className="resort-card-foot">
                   <span>Last skied {formatDate(r.lastVisit, 0, dateFormat)}</span>
                   <span>
@@ -233,7 +297,8 @@ export function ResortsScreen() {
                 </div>
               </button>
             ))}
-          </div>
+            </div>
+          </>
         )}
       </div>
     </div>

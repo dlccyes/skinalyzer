@@ -566,6 +566,38 @@ function makeSyntheticSkiDay(): string {
   console.log("OSM trail/lift matching, resort aliases & global difficulty test: PASS");
 }
 
+// 1m. Geometric maxPitchDeg must accurately report a 45° slope even when side-stepping slowly (~0.5 m/s)
+{
+  const pts: string[] = [];
+  let t = Date.parse("2026-12-18T20:00:00-08:00");
+  let lat = 39.210;
+  const lon = -120.270;
+  let alt = 2600;
+  const push = (dtSec: number, dLat: number, nextAlt: number) => {
+    t += dtSec * 1000;
+    lat += dLat;
+    alt = nextAlt;
+    const d = new Date(t - 8 * 3600_000);
+    const pad = (n: number) => String(n).padStart(2, "0");
+    const iso = `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}T${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}-08:00`;
+    pts.push(`<trkpt lat="${lat.toFixed(6)}" lon="${lon.toFixed(6)}"><ele>${alt.toFixed(1)}</ele><time>${iso}</time></trkpt>`);
+  };
+
+  // Slowly side-stepping a 45° pitch: 0.5 m/s horizontal (~0.0000045 deg lat/s) & -0.5 m/s vertical for 80 s (40 m horiz, 40 m drop)
+  for (let i = 1; i <= 80; i++) push(1, -0.0000045, 2600 - 0.5 * i);
+  // Then ski normally down a 15° apron for 40 s (~8 m/s horiz, ~2.1 m/s vert)
+  for (let i = 1; i <= 40; i++) push(1, -0.000072, 2560 - 2.1 * i);
+
+  const gpx = `<?xml version="1.0" encoding="UTF-8"?><gpx version="1.1" creator="Skinalyzer" xmlns="http://www.topografix.com/GPX/1/1"><trk><name>Slow 45 deg side-step</name><trkseg>${pts.join("")}</trkseg></trk></gpx>`;
+  const analysed = analyzeTrack(parseGPX(gpx, "sidestep-45.gpx"));
+  assert.equal(analysed.runs.length, 1);
+  assert.ok(
+    Math.abs(analysed.stats.maxPitchDeg - 45) < 2.0,
+    `Expected slow 45° side-step maxPitchDeg ~45°, got ${analysed.stats.maxPitchDeg.toFixed(1)}°`,
+  );
+  console.log("Slow 45° side-step geometric maxPitchDeg test: PASS");
+}
+
 // 2. Sample GPX test if bundled sample exists
 const samplePath = resolve(import.meta.dirname ?? ".", "../../../apps/web/public/sample-day.gpx");
 if (existsSync(samplePath)) {

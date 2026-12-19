@@ -207,33 +207,55 @@ function extractMergedRunSegments(
   return merged;
 }
 
-/** Sustained maximum value over a sliding window of `windowSec` inside [startIdx, endIdx]. */
-function sustainedMax(
+/**
+ * Compute true geometric maximum slope angle (degrees) over a sliding horizontal distance
+ * window (`minHorizM`, default 30 m) inside `[startIdx, endIdx]`.
+ * Unlike `atan2(-vs, hs)` from mismatched speed/alt time windows, geometric `atan2(dz, dh)`
+ * has zero braking artifacts AND accurately measures a 45° pitch even when side-stepping slowly.
+ */
+function maxGeometricPitchDeg(
+  fixes: Fix[],
   d: Derived,
-  arr: number[],
   startIdx: number,
   endIdx: number,
-  windowSec: number,
+  sign: 1 | -1, // 1 for downhill run (startAlt - endAlt), -1 for uphill lift (endAlt - startAlt)
+  minHorizM = 30,
 ): number {
+  const len = endIdx - startIdx + 1;
+  if (len < 2) return 0;
+
+  const cum2D = new Float64Array(len);
+  const segId = new Int32Array(len);
+  let curSeg = 0;
+  for (let k = 1; k < len; k++) {
+    const idx = startIdx + k;
+    if (d.dt[idx] > GAP_BREAK_SEC) {
+      curSeg++;
+      cum2D[k] = cum2D[k - 1];
+    } else {
+      cum2D[k] = cum2D[k - 1] + haversine(fixes[idx - 1].lat, fixes[idx - 1].lon, fixes[idx].lat, fixes[idx].lon);
+    }
+    segId[k] = curSeg;
+  }
+
   let best = 0;
-  let j = startIdx;
-  let sum = 0;
-  let count = 0;
-  for (let i = startIdx; i <= endIdx; i++) {
-    if (j < i) { j = i; sum = 0; count = 0; }
-    while (j <= endIdx && d.t[j] - d.t[i] < windowSec) {
-      if (j > i && d.dt[j] > GAP_BREAK_SEC) break;
-      sum += arr[j];
-      count++;
+  let j = 0;
+  for (let i = 0; i < len; i++) {
+    if (j < i) j = i;
+    while (j + 1 < len && segId[j + 1] === segId[i] && (cum2D[j] - cum2D[i]) < minHorizM) {
       j++;
     }
-    if (count > 0) {
-      const avg = sum / count;
-      if (avg > best) best = avg;
-    }
-    if (count > 0) {
-      sum -= arr[i];
-      count--;
+    if (segId[j] !== segId[i]) continue;
+    const dh = cum2D[j] - cum2D[i];
+    const dtSpan = d.t[startIdx + j] - d.t[startIdx + i];
+    if (dh >= minHorizM && dtSpan > 0 && dtSpan <= 180) {
+      const dz = sign === 1
+        ? d.smoothAlt[startIdx + i] - d.smoothAlt[startIdx + j]
+        : d.smoothAlt[startIdx + j] - d.smoothAlt[startIdx + i];
+      if (dz > 0) {
+        const deg = Math.min(60, Math.atan2(dz, dh) * (180 / Math.PI));
+        if (deg > best) best = deg;
+      }
     }
   }
   return best;
@@ -290,7 +312,6 @@ export function detectPhases(
     cfg.minLiftVertM,
     true,
   );
-  const uphillPitch = d.slopeDeg.map((deg) => Math.max(0, -deg));
   const lifts: LiftPhase[] = [];
   for (const [s, e] of rawLifts) {
     const duration = d.t[e] - d.t[s];
@@ -302,7 +323,7 @@ export function detectPhases(
     if (duration < 30 || verticalGain < cfg.minLiftVertM || avgSpeed > MAX_LIFT_SPEED_MS) continue;
 
     const avgPitchDeg = Math.asin(Math.min(1, verticalGain / Math.max(distance, verticalGain, 1))) * (180 / Math.PI);
-    const maxPitchDeg = Math.max(avgPitchDeg, sustainedMax(d, uphillPitch, s, e, 5));
+    const maxPitchDeg = Math.max(avgPitchDeg, maxGeometricPitchDeg(fixes, d, s, e, -1, 30));
     const straightDistance = haversine(fixes[s].lat, fixes[s].lon, fixes[e].lat, fixes[e].lon);
     lifts.push({
       kind: "lift",
@@ -349,7 +370,8 @@ export function detectPhases(
 
     while (s > prevEnd + 1 && !isLiftIdx[s - 1]) {
       if (d.dt[s] > GAP_BREAK_SEC) break;
-      if (d.speed[s - 1] < cfg.stopSpeedMs) break;
+      const slowSteepDescent = d.speed[s - 1] >= 0.4 && d.verticalSpeed[s - 1] < -0.25;
+      if (d.speed[s - 1] < cfg.stopSpeedMs && !slowSteepDescent) break;
       if (d.verticalSpeed[s - 1] > 0.15) break;
       if (d.smoothAlt[s - 1] < d.smoothAlt[s] - 5) break;
       s--;
@@ -357,7 +379,8 @@ export function detectPhases(
 
     while (e + 1 < nextStart && !isLiftIdx[e + 1]) {
       if (d.dt[e + 1] > GAP_BREAK_SEC) break;
-      if (d.speed[e + 1] < cfg.stopSpeedMs) break;
+      const slowSteepDescent = d.speed[e + 1] >= 0.4 && d.verticalSpeed[e + 1] < -0.25;
+      if (d.speed[e + 1] < cfg.stopSpeedMs && !slowSteepDescent) break;
       if (d.verticalSpeed[e + 1] > 0.15) break;
       if (d.smoothAlt[e + 1] > d.smoothAlt[e] + 5) break;
       e++;
@@ -398,7 +421,7 @@ export function detectPhases(
     const maxSpeed = Math.max(avgSpeed, peakSpeed);
     // distance is 3D slope distance (hypotenuse), so sin(pitch) = verticalDrop / distance
     const avgPitchDeg = Math.asin(Math.min(1, verticalDrop / Math.max(distance, verticalDrop, 1))) * (180 / Math.PI);
-    const maxPitchDeg = Math.max(avgPitchDeg, sustainedMax(d, d.slopeDeg, s, e, 5));
+    const maxPitchDeg = Math.max(avgPitchDeg, maxGeometricPitchDeg(fixes, d, s, e, 1, 30));
 
     // Reject highway/vehicle driving recorded when the tracker wasn't stopped:
     // road descents combine shallow pitch with high sustained speed.

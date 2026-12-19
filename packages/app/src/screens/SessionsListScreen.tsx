@@ -33,7 +33,7 @@ export function SessionsListScreen() {
   const [showFilters, setShowFilters] = useState(false);
   const [showOverflowMenu, setShowOverflowMenu] = useState(false);
   const [resortMetric, setResortMetric] = useState<ResortMetric>("vertical");
-  const [breakdownDim, setBreakdownDim] = useState<BreakdownDimension>("resort");
+  const [breakdownDim, setBreakdownDim] = useState<BreakdownDimension>("season");
   const [dragActive, setDragActive] = useState(false);
   const [dropBusy, setDropBusy] = useState(false);
   const [sampleLoading, setSampleLoading] = useState(false);
@@ -424,9 +424,8 @@ export function SessionsListScreen() {
             <div className="metric-pills">
               {(
                 [
-                  ["resort", "Resort"],
-                  ["activity", "Activity"],
                   ["season", "Season"],
+                  ["activity", "Activity"],
                   ["gear", "Gear"],
                 ] as const
               ).map(([dim, label]) => (
