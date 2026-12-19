@@ -1,0 +1,432 @@
+import type { Fix, SkiSession } from "../types";
+import type {
+  DifficultyBreakdownItem,
+  GeoBbox,
+  LiftTrailMatch,
+  MatchedTrailSegment,
+  NamedLiftStat,
+  NamedTrailStat,
+  OsmLiftWay,
+  OsmTrailWay,
+  ResortTrailMap,
+  RunTrailMatch,
+  SessionTrailAnalysis,
+  TrailDifficulty,
+} from "./types";
+
+const DIFFICULTY_ORDER: TrailDifficulty[] = ["easy", "intermediate", "advanced", "expert", "unmapped"];
+const GAP_BREAK_SEC = 30;
+const MOVING_SPEED_MS = 1.0;
+const LIFT_MAX_AVG_DIST_M = 75;
+const TRAIL_STRICT_DIST_M = 55;
+const TRAIL_SOFT_BOWL_DIST_M = 90;
+const OFF_PISTE_LABEL = "Off-piste";
+
+export const DIFFICULTY_META: Record<
+  TrailDifficulty,
+  { label: string; shortLabel: string; symbol: string; color: string }
+> = {
+  easy: { label: "Easy (Green)", shortLabel: "Green", symbol: "●", color: "#22c55e" },
+  intermediate: { label: "Intermediate (Blue)", shortLabel: "Blue", symbol: "■", color: "#3b82f6" },
+  advanced: { label: "Advanced (Black)", shortLabel: "Black", symbol: "◆", color: "#e2e8f0" },
+  expert: { label: "Expert (Double Black)", shortLabel: "Double Black", symbol: "◆◆", color: "#f43f5e" },
+  unmapped: { label: "Off-piste / Unmapped", shortLabel: "Off-piste", symbol: "◌", color: "#64748b" },
+};
+
+export function normalizeOsmDifficulty(raw?: string | null): TrailDifficulty {
+  if (!raw) return "unmapped";
+  const v = raw.trim().toLowerCase();
+  if (v === "novice" || v === "easy") return "easy";
+  if (v === "intermediate") return "intermediate";
+  if (v === "advanced") return "advanced";
+  if (v === "expert" || v === "freeride" || v === "extreme") return "expert";
+  return "unmapped";
+}
+
+/** Compute bounding box of fixes with optional padding in degrees (default ~1.5 km). */
+export function computeTrackBbox(fixes: Fix[], padDeg = 0.015): GeoBbox | null {
+  if (fixes.length === 0) return null;
+  let minLat = Infinity;
+  let maxLat = -Infinity;
+  let minLon = Infinity;
+  let maxLon = -Infinity;
+  for (const f of fixes) {
+    if (f.lat < minLat) minLat = f.lat;
+    if (f.lat > maxLat) maxLat = f.lat;
+    if (f.lon < minLon) minLon = f.lon;
+    if (f.lon > maxLon) maxLon = f.lon;
+  }
+  if (!Number.isFinite(minLat)) return null;
+  // Quantize outward to 0.01 deg so nearby ski days at the same resort share one cached bbox
+  const qDown = (x: number) => Math.floor(x * 100) / 100;
+  const qUp = (x: number) => Math.ceil(x * 100) / 100;
+  return [
+    qDown(minLat - padDeg),
+    qDown(minLon - padDeg),
+    qUp(maxLat + padDeg),
+    qUp(maxLon + padDeg),
+  ];
+}
+
+export function bboxContains(outer: GeoBbox, inner: GeoBbox): boolean {
+  return (
+    outer[0] <= inner[0] &&
+    outer[1] <= inner[1] &&
+    outer[2] >= inner[2] &&
+    outer[3] >= inner[3]
+  );
+}
+
+/** Build Overpass QL query for ski pistes and aerialway lifts in a bbox. */
+export function buildOverpassTrailQuery(bbox: GeoBbox): string {
+  const b = `${bbox[0].toFixed(4)},${bbox[1].toFixed(4)},${bbox[2].toFixed(4)},${bbox[3].toFixed(4)}`;
+  return (
+    `[out:json][timeout:25];(` +
+    `way["piste:type"="downhill"](${b});` +
+    `way["aerialway"~"chair_lift|gondola|cable_car|mixed_lift|drag_lift|t-bar|j-bar|platter|rope_tow|magic_carpet|funicular"](${b});` +
+    `);out body geom;`
+  );
+}
+
+interface OverpassElement {
+  id: number;
+  tags?: Record<string, string>;
+  geometry?: { lat: number; lon: number }[];
+}
+
+export function parseOverpassTrailMap(
+  json: { elements?: OverpassElement[] },
+  bbox: GeoBbox,
+  fetchedAt = Date.now(),
+): ResortTrailMap {
+  const trails: OsmTrailWay[] = [];
+  const lifts: OsmLiftWay[] = [];
+
+  for (const el of json.elements ?? []) {
+    const geom = el.geometry;
+    if (!geom || geom.length < 2) continue;
+    const tags = el.tags ?? {};
+    const coords: [number, number][] = geom.map((p) => [p.lat, p.lon]);
+    const name = (tags.name ?? tags["piste:name"] ?? "").trim();
+
+    if (tags.aerialway && name) {
+      lifts.push({
+        id: el.id,
+        name,
+        aerialway: tags.aerialway,
+        coords,
+      });
+    } else if (tags["piste:type"] === "downhill") {
+      trails.push({
+        id: el.id,
+        name,
+        difficulty: normalizeOsmDifficulty(tags["piste:difficulty"]),
+        coords,
+      });
+    }
+  }
+
+  return { bbox, fetchedAt, trails, lifts };
+}
+
+function pointToSegmentDistM(
+  lat: number,
+  lon: number,
+  a: [number, number],
+  b: [number, number],
+  cosLat: number,
+): number {
+  const mPerDegLat = 111320;
+  const mPerDegLon = 111320 * cosLat;
+  const ax = (a[1] - lon) * mPerDegLon;
+  const ay = (a[0] - lat) * mPerDegLat;
+  const bx = (b[1] - lon) * mPerDegLon;
+  const by = (b[0] - lat) * mPerDegLat;
+  const dx = bx - ax;
+  const dy = by - ay;
+  const len2 = dx * dx + dy * dy;
+  let t = 0;
+  if (len2 > 1e-6) {
+    t = Math.max(0, Math.min(1, -(ax * dx + ay * dy) / len2));
+  }
+  return Math.hypot(ax + t * dx, ay + t * dy);
+}
+
+function pointToPolylineDistM(lat: number, lon: number, coords: [number, number][]): number {
+  const cosLat = Math.cos((lat * Math.PI) / 180);
+  let best = Infinity;
+  for (let i = 0; i < coords.length - 1; i++) {
+    const d = pointToSegmentDistM(lat, lon, coords[i], coords[i + 1], cosLat);
+    if (d < best) best = d;
+  }
+  return best;
+}
+
+interface IndexedTrail {
+  trail: OsmTrailWay;
+  minLat: number;
+  maxLat: number;
+  minLon: number;
+  maxLon: number;
+}
+
+function indexTrails(trails: OsmTrailWay[]): IndexedTrail[] {
+  return trails.map((trail) => {
+    let minLat = Infinity;
+    let maxLat = -Infinity;
+    let minLon = Infinity;
+    let maxLon = -Infinity;
+    for (const [lat, lon] of trail.coords) {
+      if (lat < minLat) minLat = lat;
+      if (lat > maxLat) maxLat = lat;
+      if (lon < minLon) minLon = lon;
+      if (lon > maxLon) maxLon = lon;
+    }
+    return { trail, minLat, maxLat, minLon, maxLon };
+  });
+}
+
+function findNearestTrail(
+  lat: number,
+  lon: number,
+  indexed: IndexedTrail[],
+): { trail: OsmTrailWay; dist: number } | null {
+  const latPad = 0.001; // ~111 m
+  const lonPad = 0.0014;
+  let bestNamed: { trail: OsmTrailWay; dist: number } | null = null;
+  let bestAny: { trail: OsmTrailWay; dist: number } | null = null;
+
+  for (const item of indexed) {
+    if (
+      lat < item.minLat - latPad ||
+      lat > item.maxLat + latPad ||
+      lon < item.minLon - lonPad ||
+      lon > item.maxLon + lonPad
+    ) {
+      continue;
+    }
+    const dist = pointToPolylineDistM(lat, lon, item.trail.coords);
+    if (dist <= TRAIL_SOFT_BOWL_DIST_M) {
+      if (!bestAny || dist < bestAny.dist) {
+        bestAny = { trail: item.trail, dist };
+      }
+      if (item.trail.name && (!bestNamed || dist < bestNamed.dist)) {
+        bestNamed = { trail: item.trail, dist };
+      }
+    }
+  }
+
+  // Prefer a named trail if within strict distance and within 15 m of any unnamed connector
+  if (bestNamed && bestNamed.dist <= TRAIL_STRICT_DIST_M) {
+    if (!bestAny || bestNamed.dist <= bestAny.dist + 15) return bestNamed;
+  }
+  if (bestAny && bestAny.dist <= TRAIL_STRICT_DIST_M) return bestAny;
+  // Soft bowl/glade fallback up to 90 m
+  return bestNamed ?? bestAny;
+}
+
+/**
+ * Match a ski session's runs and lifts against an OSM ResortTrailMap.
+ * Difficulty breakdown and top trails are strictly weighted by moving skiing time
+ * (never naive trail-instance counts).
+ */
+export function matchSessionToTrailMap(
+  session: SkiSession,
+  map: ResortTrailMap,
+): SessionTrailAnalysis {
+  const { fixes, derived, runs, lifts } = session;
+  const indexedTrails = indexTrails(map.trails);
+
+  // 1. Match lifts
+  const liftMatches: Record<number, LiftTrailMatch> = {};
+  const liftStatMap = new Map<string, NamedLiftStat>();
+  for (const l of lifts) {
+    const midIdx = Math.floor((l.startIdx + l.endIdx) / 2);
+    const sampleIdxs = [
+      l.startIdx,
+      Math.floor((l.startIdx + midIdx) / 2),
+      midIdx,
+      Math.floor((midIdx + l.endIdx) / 2),
+      l.endIdx,
+    ];
+    let bestLift: OsmLiftWay | null = null;
+    let bestAvgDist = LIFT_MAX_AVG_DIST_M;
+    for (const lw of map.lifts) {
+      let sumDist = 0;
+      for (const idx of sampleIdxs) {
+        const fx = fixes[idx];
+        sumDist += pointToPolylineDistM(fx.lat, fx.lon, lw.coords);
+      }
+      const avgDist = sumDist / sampleIdxs.length;
+      if (avgDist < bestAvgDist) {
+        bestAvgDist = avgDist;
+        bestLift = lw;
+      }
+    }
+    if (bestLift) {
+      liftMatches[l.index] = {
+        liftIndex: l.index,
+        name: bestLift.name,
+        aerialway: bestLift.aerialway,
+      };
+      const cur = liftStatMap.get(bestLift.name) ?? {
+        name: bestLift.name,
+        aerialway: bestLift.aerialway,
+        rides: 0,
+        timeSec: 0,
+        verticalGainM: 0,
+      };
+      cur.rides += 1;
+      cur.timeSec += l.duration;
+      cur.verticalGainM += l.verticalGain;
+      liftStatMap.set(bestLift.name, cur);
+    }
+  }
+
+  // 2. Match runs (time-weighted by moving skiing time)
+  const diffTotals = new Map<TrailDifficulty, { timeSec: number; distanceM: number; verticalDropM: number }>();
+  const globalTrailStats = new Map<string, NamedTrailStat>();
+  const runMatches: Record<number, RunTrailMatch> = {};
+  let totalSkiMovingTimeSec = 0;
+  let totalMatchedTimeSec = 0;
+
+  for (const r of runs) {
+    // Check if run has moving fixes (fallback to all fixes inside run if sparse)
+    let hasMoving = false;
+    for (let k = r.startIdx + 1; k <= r.endIdx; k++) {
+      if (derived.dt[k] <= GAP_BREAK_SEC && derived.speed[k] >= MOVING_SPEED_MS) {
+        hasMoving = true;
+        break;
+      }
+    }
+
+    const perTrail = new Map<
+      string,
+      { name: string; difficulty: TrailDifficulty; timeSec: number; distanceM: number; verticalDropM: number; firstOrder: number }
+    >();
+    let order = 0;
+    let runTimeTotal = 0;
+
+    for (let k = r.startIdx + 1; k <= r.endIdx; k++) {
+      const dt = derived.dt[k];
+      if (dt > GAP_BREAK_SEC) continue;
+      if (hasMoving && derived.speed[k] < MOVING_SPEED_MS) continue;
+
+      const fx = fixes[k];
+      const dist = Math.max(0, derived.cumDist[k] - derived.cumDist[k - 1]);
+      const drop = Math.max(0, derived.smoothAlt[k - 1] - derived.smoothAlt[k]);
+      const hit = findNearestTrail(fx.lat, fx.lon, indexedTrails);
+
+      const difficulty: TrailDifficulty = hit ? hit.trail.difficulty : "unmapped";
+      const name = hit ? (hit.trail.name || `Unnamed ${DIFFICULTY_META[difficulty].shortLabel}`) : OFF_PISTE_LABEL;
+
+      totalSkiMovingTimeSec += dt;
+      runTimeTotal += dt;
+      if (hit) totalMatchedTimeSec += dt;
+
+      const dAcc = diffTotals.get(difficulty) ?? { timeSec: 0, distanceM: 0, verticalDropM: 0 };
+      dAcc.timeSec += dt;
+      dAcc.distanceM += dist;
+      dAcc.verticalDropM += drop;
+      diffTotals.set(difficulty, dAcc);
+
+      const key = `${name}|${difficulty}`;
+      let tAcc = perTrail.get(key);
+      if (!tAcc) {
+        tAcc = { name, difficulty, timeSec: 0, distanceM: 0, verticalDropM: 0, firstOrder: order++ };
+        perTrail.set(key, tAcc);
+      }
+      tAcc.timeSec += dt;
+      tAcc.distanceM += dist;
+      tAcc.verticalDropM += drop;
+    }
+
+    const allRunTrails = [...perTrail.values()];
+    // Filter out tiny <8s edge brushes unless it's a substantial share (>=12%) of the run
+    const significant = allRunTrails
+      .filter((t) => t.timeSec >= 8 || (runTimeTotal > 0 && t.timeSec >= runTimeTotal * 0.12))
+      .sort((a, b) => a.firstOrder - b.firstOrder);
+
+    const effective = significant.length > 0 ? significant : allRunTrails.sort((a, b) => b.timeSec - a.timeSec).slice(0, 1);
+
+    // Pick primary trail (prefer longest named trail unless off-piste dominates >= 70%)
+    const namedOnly = effective.filter((t) => t.name !== OFF_PISTE_LABEL);
+    const offPisteTime = effective
+      .filter((t) => t.name === OFF_PISTE_LABEL)
+      .reduce((s, t) => s + t.timeSec, 0);
+    const primaryPool =
+      namedOnly.length > 0 && (runTimeTotal === 0 || offPisteTime / runTimeTotal < 0.7)
+        ? namedOnly
+        : effective;
+    const primary = [...primaryPool].sort((a, b) => b.timeSec - a.timeSec)[0];
+
+    if (primary) {
+      const trailSegs: MatchedTrailSegment[] = effective.map((t) => ({
+        name: t.name,
+        difficulty: t.difficulty,
+        timeSec: t.timeSec,
+        distanceM: t.distanceM,
+        verticalDropM: t.verticalDropM,
+      }));
+      runMatches[r.index] = {
+        runIndex: r.index,
+        primaryName: primary.name,
+        primaryDifficulty: primary.difficulty,
+        trails: trailSegs,
+      };
+    }
+
+    // Accumulate global named trail stats (count 1 visit per run for significant trails)
+    for (const t of allRunTrails) {
+      if (t.name === OFF_PISTE_LABEL) continue;
+      const key = `${t.name}|${t.difficulty}`;
+      const g = globalTrailStats.get(key) ?? {
+        name: t.name,
+        difficulty: t.difficulty,
+        timeSec: 0,
+        visits: 0,
+        distanceM: 0,
+        verticalDropM: 0,
+      };
+      g.timeSec += t.timeSec;
+      g.distanceM += t.distanceM;
+      g.verticalDropM += t.verticalDropM;
+      if (t.timeSec >= 8 || (runTimeTotal > 0 && t.timeSec >= runTimeTotal * 0.12)) {
+        g.visits += 1;
+      }
+      globalTrailStats.set(key, g);
+    }
+  }
+
+  // Build ordered time-weighted difficulty breakdown
+  const difficultyBreakdown: DifficultyBreakdownItem[] = [];
+  for (const diff of DIFFICULTY_ORDER) {
+    const acc = diffTotals.get(diff);
+    if (!acc || acc.timeSec <= 0) continue;
+    difficultyBreakdown.push({
+      difficulty: diff,
+      timeSec: acc.timeSec,
+      fraction: totalSkiMovingTimeSec > 0 ? acc.timeSec / totalSkiMovingTimeSec : 0,
+      distanceM: acc.distanceM,
+      verticalDropM: acc.verticalDropM,
+    });
+  }
+
+  const topTrails = [...globalTrailStats.values()]
+    .filter((t) => t.timeSec >= 8)
+    .sort((a, b) => b.timeSec - a.timeSec);
+
+  const topLifts = [...liftStatMap.values()].sort(
+    (a, b) => b.rides - a.rides || b.timeSec - a.timeSec,
+  );
+
+  return {
+    runs: runMatches,
+    lifts: liftMatches,
+    difficultyBreakdown,
+    topTrails,
+    topLifts,
+    totalMatchedTimeSec,
+    totalSkiMovingTimeSec,
+  };
+}

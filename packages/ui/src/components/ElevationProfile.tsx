@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
-import type { Phase, SkiSession } from "@skinalyzer/core";
+import type { Phase, SessionTrailAnalysis, SkiSession } from "@skinalyzer/core";
 import { formatClock, PHASE_COLORS, type UnitFormatter } from "@skinalyzer/core";
 
 interface Props {
   session: SkiSession;
+  trailAnalysis?: SessionTrailAnalysis | null;
   fmt: UnitFormatter;
   active: Phase | null;
   selected?: Phase | null;
@@ -35,6 +36,7 @@ function clampWindow(tS: number, tE: number, t0: number, t1: number): { tStart: 
 
 export function ElevationProfile({
   session,
+  trailAnalysis,
   fmt,
   active,
   selected,
@@ -391,7 +393,14 @@ export function ElevationProfile({
               {(() => {
                 const ph = phases.find((p) => hover.idx >= p.startIdx && hover.idx <= p.endIdx);
                 if (ph) {
-                  const label = ph.kind === "run" ? `Run ${ph.index}` : ph.kind === "lift" ? `Lift ${ph.index}` : `Stop ${ph.index}`;
+                  const base = ph.kind === "run" ? `Run ${ph.index}` : ph.kind === "lift" ? `Lift ${ph.index}` : `Stop ${ph.index}`;
+                  const extra =
+                    ph.kind === "run"
+                      ? trailAnalysis?.runs[ph.index]?.primaryName
+                      : ph.kind === "lift"
+                        ? trailAnalysis?.lifts[ph.index]?.name
+                        : undefined;
+                  const label = extra ? `${base} · ${extra}` : base;
                   return `${label} · ${formatClock(hover.fix.time, tz)}`;
                 }
                 return `${fixPhase[hover.idx] === "idle" ? "Stop" : fixPhase[hover.idx]} · ${formatClock(hover.fix.time, tz)}`;

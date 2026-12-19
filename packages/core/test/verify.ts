@@ -1,7 +1,14 @@
 import assert from "node:assert/strict";
 import { readFileSync, existsSync } from "node:fs";
 import { resolve } from "node:path";
-import { analyzeTrack, parseGPX, parseGPXTracks, serializeTrackGPX } from "../src/index";
+import {
+  analyzeTrack,
+  matchSessionToTrailMap,
+  parseGPX,
+  parseGPXTracks,
+  parseOverpassTrailMap,
+  serializeTrackGPX,
+} from "../src/index";
 
 function makeSyntheticSkiDay(): string {
   // 2 lifts up + 2 ski runs down at Palisades Tahoe (~1900m -> 2400m)
@@ -465,6 +472,77 @@ function makeSyntheticSkiDay(): string {
   assert.equal(analysed.lifts.length, 1);
   assert.ok(analysed.lifts[0].duration >= 275, `Expected gentle moving chair start kept (>=275s), got ${analysed.lifts[0].duration}s`);
   console.log("Gentle moving slow-chair start preserved test: PASS");
+}
+
+// 1l. OSM trail & lift matching + strictly time-weighted difficulty breakdown
+//     (3 trails in 1 run: 10 s easy + 120 s advanced + 10 s intermediate -> Black must be ~85.7%, NOT 33.3%)
+{
+  const pts: string[] = [];
+  let t = Date.parse("2026-12-18T19:00:00-08:00");
+  let lat = 39.200;
+  const lon = -120.270;
+  let alt = 2300;
+  const push = (dtSec: number, dLat: number, nextAlt: number) => {
+    t += dtSec * 1000;
+    lat += dLat;
+    alt = nextAlt;
+    const d = new Date(t - 8 * 3600_000);
+    const pad = (n: number) => String(n).padStart(2, "0");
+    const iso = `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}T${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}-08:00`;
+    pts.push(`<trkpt lat="${lat.toFixed(6)}" lon="${lon.toFixed(6)}"><ele>${alt.toFixed(1)}</ele><time>${iso}</time></trkpt>`);
+  };
+
+  // Lift up along lon=-120.270 from lat 39.200 -> 39.212 (+300 m over 240 s)
+  for (let i = 1; i <= 120; i++) push(2, 0.0001, 2300 + (300 * i) / 120);
+  // Single ski run back down 39.212 -> 39.198 across 3 sequential trails:
+  //   Trail A (easy):         10 s (lat 39.212 -> 39.211)
+  //   Trail B (advanced):    120 s (lat 39.211 -> 39.199)
+  //   Trail C (intermediate): 10 s (lat 39.199 -> 39.198)
+  for (let i = 1; i <= 10; i++) push(1, -0.0001, 2600 - 2 * i);
+  for (let i = 1; i <= 120; i++) push(1, -0.0001, 2580 - (260 * i) / 120);
+  for (let i = 1; i <= 10; i++) push(1, -0.0001, 2320 - 2 * i);
+
+  const gpx = `<?xml version="1.0" encoding="UTF-8"?><gpx version="1.1" creator="Skinalyzer" xmlns="http://www.topografix.com/GPX/1/1"><trk><name>Trail Match</name><trkseg>${pts.join("")}</trkseg></trk></gpx>`;
+  const analysed = analyzeTrack(parseGPX(gpx, "trail-match.gpx"));
+  const trailMap = parseOverpassTrailMap(
+    {
+      elements: [
+        {
+          id: 1,
+          tags: { aerialway: "chair_lift", name: "Granite Chief" },
+          geometry: [{ lat: 39.200, lon }, { lat: 39.212, lon }],
+        },
+        {
+          id: 2,
+          tags: { "piste:type": "downhill", "piste:difficulty": "easy", name: "Top Connector" },
+          geometry: [{ lat: 39.212, lon }, { lat: 39.211, lon }],
+        },
+        {
+          id: 3,
+          tags: { "piste:type": "downhill", "piste:difficulty": "advanced", name: "Granite Glades" },
+          geometry: [{ lat: 39.211, lon }, { lat: 39.199, lon }],
+        },
+        {
+          id: 4,
+          tags: { "piste:type": "downhill", "piste:difficulty": "intermediate", name: "Exit Run" },
+          geometry: [{ lat: 39.199, lon }, { lat: 39.198, lon }],
+        },
+      ],
+    },
+    [39.19, -120.28, 39.22, -120.26],
+  );
+  const matched = matchSessionToTrailMap(analysed, trailMap);
+  assert.equal(matched.lifts[1]?.name, "Granite Chief");
+  assert.equal(matched.runs[1]?.primaryName, "Granite Glades");
+  assert.equal(matched.runs[1]?.primaryDifficulty, "advanced");
+  assert.equal(matched.runs[1]?.trails.length, 3);
+  const adv = matched.difficultyBreakdown.find((b) => b.difficulty === "advanced");
+  const easy = matched.difficultyBreakdown.find((b) => b.difficulty === "easy");
+  assert.ok(adv && adv.fraction > 0.80, `Expected time-weighted Black > 80%, got ${adv?.fraction}`);
+  assert.ok(easy && easy.fraction < 0.12, `Expected time-weighted Green < 12%, got ${easy?.fraction}`);
+  const sumFrac = matched.difficultyBreakdown.reduce((s, b) => s + b.fraction, 0);
+  assert.ok(Math.abs(sumFrac - 1) < 1e-6, `Expected difficulty fractions to sum to 1, got ${sumFrac}`);
+  console.log("OSM trail/lift matching & time-weighted difficulty test: PASS");
 }
 
 // 2. Sample GPX test if bundled sample exists

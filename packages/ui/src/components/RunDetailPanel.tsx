@@ -1,7 +1,8 @@
 import { useCallback, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type TouchEvent as ReactTouchEvent } from "react";
-import type { RunPhase, SkiSession, UnitFormatter } from "@skinalyzer/core";
+import type { RunPhase, RunTrailMatch, SkiSession, UnitFormatter } from "@skinalyzer/core";
 import {
   compassName,
+  DIFFICULTY_META,
   formatClock,
   formatClockHM,
   formatDuration,
@@ -14,6 +15,7 @@ import { Arrow } from "./Arrow";
 export interface RunDetailPanelProps {
   session: SkiSession;
   run: RunPhase;
+  trailMatch?: RunTrailMatch | null;
   fmt: UnitFormatter;
   hoverIdx: number | null;
   onHoverIdx: (idx: number | null) => void;
@@ -52,6 +54,7 @@ interface ColoredPoly {
 export function RunDetailPanel({
   session,
   run,
+  trailMatch,
   fmt,
   hoverIdx,
   onHoverIdx,
@@ -357,6 +360,28 @@ export function RunDetailPanel({
           </button>
         </div>
       </div>
+
+      {/* Ordered named trails visited during this run */}
+      {trailMatch && trailMatch.trails.length > 0 && (
+        <div className="run-trails-strip">
+          <span className="run-trails-label">Trails</span>
+          <div className="run-trails-chain">
+            {trailMatch.trails.map((t, i) => {
+              const meta = DIFFICULTY_META[t.difficulty];
+              return (
+                <span key={`${t.name}-${i}`} className="run-trail-chip">
+                  {i > 0 && <span className="run-trail-arrow">→</span>}
+                  <span className={`diff-sym diff-${t.difficulty}`} title={meta.label}>
+                    {meta.symbol}
+                  </span>
+                  <span>{t.name}</span>
+                  <span className="muted">({formatDuration(t.timeSec)})</span>
+                </span>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {/* Ski Tracks-style per-run KPI tiles */}
       <div className="run-stat-grid">

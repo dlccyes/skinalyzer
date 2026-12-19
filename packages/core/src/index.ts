@@ -7,3 +7,13 @@ export { parseGPX, parseGPXTracks, serializeTrackGPX } from "./parsers/gpx";
 export { analyzeTrack } from "./analysis/analyze";
 export { DEFAULT_ANALYZE_OPTIONS } from "./analysis/phases";
 export { haversine, bearing, angleDiff, compassName } from "./analysis/geo";
+export * from "./trails/types";
+export {
+  DIFFICULTY_META,
+  normalizeOsmDifficulty,
+  computeTrackBbox,
+  bboxContains,
+  buildOverpassTrailQuery,
+  parseOverpassTrailMap,
+  matchSessionToTrailMap,
+} from "./trails/match";

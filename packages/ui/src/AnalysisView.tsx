@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import type { Phase, SkiSession, UnitSystem } from "@skinalyzer/core";
+import type { Phase, SessionTrailAnalysis, SkiSession, UnitSystem } from "@skinalyzer/core";
 import { makeFormatter } from "@skinalyzer/core";
 import { SummaryPanel } from "./components/SummaryPanel";
 import { SkiMap, type MapBase } from "./components/SkiMap";
 import { ElevationProfile } from "./components/ElevationProfile";
 import { RunDetailPanel } from "./components/RunDetailPanel";
 import { RunsTable } from "./components/RunsTable";
+import { TrailBreakdownPanel } from "./components/TrailBreakdownPanel";
 import { UnitToggle } from "./components/UnitToggle";
 
 export interface AnalysisViewProps {
@@ -18,6 +19,9 @@ export interface AnalysisViewProps {
   onMapBaseChange?: (base: MapBase) => void;
   showPistes?: boolean;
   onShowPistesChange?: (show: boolean) => void;
+  trailAnalysis?: SessionTrailAnalysis | null;
+  trailStatus?: "idle" | "loading" | "ready" | "error";
+  onRefreshTrails?: () => void;
 }
 
 export function AnalysisView({
@@ -30,6 +34,9 @@ export function AnalysisView({
   onMapBaseChange,
   showPistes = true,
   onShowPistesChange,
+  trailAnalysis = null,
+  trailStatus = "idle",
+  onRefreshTrails,
 }: AnalysisViewProps) {
   const [unitsLocal, setUnitsLocal] = useState<UnitSystem>(
     () => (localStorage.getItem("skinalyzer.units") as UnitSystem) || "imperial",
@@ -88,6 +95,7 @@ export function AnalysisView({
         <RunDetailPanel
           session={session}
           run={selected}
+          trailMatch={trailAnalysis?.runs[selected.index] ?? null}
           fmt={fmt}
           hoverIdx={hoverIdx}
           onHoverIdx={setHoverIdx}
@@ -97,6 +105,7 @@ export function AnalysisView({
 
       <ElevationProfile
         session={session}
+        trailAnalysis={trailAnalysis}
         fmt={fmt}
         active={activePhase}
         selected={selected}
@@ -105,11 +114,19 @@ export function AnalysisView({
         onSelect={setSelected}
       />
 
+      <TrailBreakdownPanel
+        analysis={trailAnalysis}
+        status={trailStatus}
+        fmt={fmt}
+        onRefresh={onRefreshTrails}
+      />
+
       <div className="tables">
         <RunsTable
           runs={session.runs}
           lifts={session.lifts}
           stops={session.stops}
+          trailAnalysis={trailAnalysis}
           fmt={fmt}
           tz={tz}
           selected={selected}

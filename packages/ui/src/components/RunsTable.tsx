@@ -1,6 +1,13 @@
 import { useMemo, useState } from "react";
-import type { LiftPhase, Phase, RunPhase, StopPhase, UnitFormatter } from "@skinalyzer/core";
-import { compassName, formatClockHM, formatDuration } from "@skinalyzer/core";
+import type {
+  LiftPhase,
+  Phase,
+  RunPhase,
+  SessionTrailAnalysis,
+  StopPhase,
+  UnitFormatter,
+} from "@skinalyzer/core";
+import { compassName, DIFFICULTY_META, formatClockHM, formatDuration } from "@skinalyzer/core";
 import { Arrow } from "./Arrow";
 import { useSortableRows } from "./useSortableRows";
 
@@ -10,6 +17,7 @@ interface Props {
   runs: RunPhase[];
   lifts?: LiftPhase[];
   stops?: StopPhase[];
+  trailAnalysis?: SessionTrailAnalysis | null;
   fmt: UnitFormatter;
   tz: number;
   selected: Phase | null;
@@ -17,7 +25,17 @@ interface Props {
   onHover: (p: Phase | null) => void;
 }
 
-export function RunsTable({ runs, lifts = [], stops = [], fmt, tz, selected, onSelect, onHover }: Props) {
+export function RunsTable({
+  runs,
+  lifts = [],
+  stops = [],
+  trailAnalysis,
+  fmt,
+  tz,
+  selected,
+  onSelect,
+  onHover,
+}: Props) {
   const [filter, setFilter] = useState<FilterMode>("all");
   const hasMultipleKinds = lifts.length > 0 || stops.length > 0;
 
@@ -154,7 +172,29 @@ export function RunsTable({ runs, lifts = [], stops = [], fmt, tz, selected, onS
                     onMouseLeave={() => onHover(null)}
                   >
                     <td>
-                      <span className={`phase-badge ${badgeClass}`}>{badgeLabel}</span>
+                      <div className="seg-cell">
+                        <span className={`phase-badge ${badgeClass}`}>{badgeLabel}</span>
+                        {isRun && trailAnalysis?.runs[item.index] && (() => {
+                          const rm = trailAnalysis.runs[item.index];
+                          const meta = DIFFICULTY_META[rm.primaryDifficulty];
+                          const extra = rm.trails.length - 1;
+                          const tip = rm.trails
+                            .map((t) => `${DIFFICULTY_META[t.difficulty].symbol} ${t.name} (${formatDuration(t.timeSec)})`)
+                            .join(" → ");
+                          return (
+                            <span className="seg-trail-name" title={tip}>
+                              <span className={`diff-sym diff-${rm.primaryDifficulty}`}>{meta.symbol}</span>
+                              <span className="seg-trail-label">{rm.primaryName}</span>
+                              {extra > 0 && <span className="seg-trail-more">+{extra}</span>}
+                            </span>
+                          );
+                        })()}
+                        {isLift && trailAnalysis?.lifts[item.index] && (
+                          <span className="seg-trail-name" title={trailAnalysis.lifts[item.index].name}>
+                            <span className="seg-trail-label">{trailAnalysis.lifts[item.index].name}</span>
+                          </span>
+                        )}
+                      </div>
                     </td>
                     <td>
                       {formatClockHM(item.startTime, tz)}–{formatClockHM(item.endTime, tz)}

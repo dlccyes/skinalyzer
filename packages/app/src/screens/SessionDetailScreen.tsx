@@ -1,12 +1,13 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import type { ActivityType, SkiSession, UnitSystem } from "@skinalyzer/core";
+import type { ActivityType, SessionTrailAnalysis, SkiSession, UnitSystem } from "@skinalyzer/core";
 import {
   formatClockHM,
   formatDate,
   formatDuration,
   formatDurationHM,
   makeFormatter,
+  matchSessionToTrailMap,
   parseGPX,
 } from "@skinalyzer/core";
 import { AnalysisView, TimeBreakdownChart, type MapBase } from "@skinalyzer/ui";
@@ -20,6 +21,7 @@ import {
 } from "../data/db";
 import { deleteTrack, readTrack } from "../data/trackStore";
 import { analyzeWithSettings } from "../data/analyze";
+import { loadTrailMapForSession } from "../data/trailMap";
 import { ResortSelect } from "../components/ResortSelect";
 import { DriveSyncPill } from "../components/DriveSyncPill";
 import type { Settings, SkiSessionRecord } from "../data/model";
@@ -40,6 +42,52 @@ export function SessionDetailScreen() {
   const [mapBase, setMapBase] = useState<MapBase>("topo");
   const [showPistes, setShowPistes] = useState(true);
   const [fullSettings, setFullSettings] = useState<Settings | null>(null);
+  const [trailAnalysis, setTrailAnalysis] = useState<SessionTrailAnalysis | null>(null);
+  const [trailStatus, setTrailStatus] = useState<"idle" | "loading" | "ready" | "error">("idle");
+
+  const runTrailLookup = useCallback(async (target: SkiSession, forceRefresh = false) => {
+    if (target.runs.length === 0 && target.lifts.length === 0) return;
+    setTrailStatus("loading");
+    try {
+      const map = await loadTrailMapForSession(target, forceRefresh);
+      if (!map || (map.trails.length === 0 && map.lifts.length === 0)) {
+        setTrailAnalysis(null);
+        setTrailStatus(map ? "ready" : "error");
+        return;
+      }
+      setTrailAnalysis(matchSessionToTrailMap(target, map));
+      setTrailStatus("ready");
+    } catch {
+      setTrailStatus("error");
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!session) {
+      setTrailAnalysis(null);
+      setTrailStatus("idle");
+      return;
+    }
+    let cancelled = false;
+    (async () => {
+      if (session.runs.length === 0 && session.lifts.length === 0) return;
+      setTrailStatus("loading");
+      try {
+        const map = await loadTrailMapForSession(session, false);
+        if (cancelled) return;
+        if (!map || (map.trails.length === 0 && map.lifts.length === 0)) {
+          setTrailAnalysis(null);
+          setTrailStatus(map ? "ready" : "error");
+          return;
+        }
+        setTrailAnalysis(matchSessionToTrailMap(session, map));
+        setTrailStatus("ready");
+      } catch {
+        if (!cancelled) setTrailStatus("error");
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [session]);
 
   useEffect(() => {
     if (!id) return;
@@ -279,6 +327,9 @@ export function SessionDetailScreen() {
                 onMapBaseChange={handleMapBaseChange}
                 showPistes={showPistes}
                 onShowPistesChange={handleShowPistesChange}
+                trailAnalysis={trailAnalysis}
+                trailStatus={trailStatus}
+                onRefreshTrails={() => runTrailLookup(session, true)}
               />
             )}
           </>

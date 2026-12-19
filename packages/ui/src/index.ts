@@ -7,6 +7,8 @@ export { ElevationProfile } from "./components/ElevationProfile";
 export { RunDetailPanel } from "./components/RunDetailPanel";
 export type { RunDetailPanelProps } from "./components/RunDetailPanel";
 export { RunsTable } from "./components/RunsTable";
+export { TrailBreakdownPanel } from "./components/TrailBreakdownPanel";
+export type { TrailBreakdownPanelProps } from "./components/TrailBreakdownPanel";
 export { LiftsTable } from "./components/LiftsTable";
 export { StopsTable } from "./components/StopsTable";
 export { UnitToggle } from "./components/UnitToggle";
