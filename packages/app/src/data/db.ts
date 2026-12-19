@@ -1,8 +1,13 @@
 import {
+  DEFAULT_ACTIVITY_OPTIONS,
+  DEFAULT_SNOW_OPTION_IDS,
+  DEFAULT_WEATHER_OPTION_IDS,
   extractConditionsFromNote,
   normalizeResortName,
+  normalizeSnowCondition,
   normalizeSnowList,
   normalizeWeatherList,
+  normalizeWeatherTag,
 } from "@skinalyzer/core";
 import type { ColumnConfig, DbDocument, Settings, SkiSessionRecord } from "./model";
 import {
@@ -127,7 +132,22 @@ function migrateNoteConditions(doc: DbDocument): boolean {
   let changed = false;
 
   for (const s of doc.sessions) {
-    // 1. Normalize any existing weather/snow values (including legacy single-string snow or old tag IDs)
+    // 0. Strip any Weather/Snow values that were previously auto-backfilled by Open-Meteo
+    if (s.weatherMeta?.source === "open-meteo") {
+      if (s.weather !== undefined || s.snow !== undefined || s.weatherMeta !== undefined) {
+        s.weather = undefined;
+        s.snow = undefined;
+        s.weatherMeta = undefined;
+        changed = true;
+      }
+    } else if (s.weatherMeta?.source === "notes" && s.weatherMeta.tempMaxC != null) {
+      // Partial backfill: note supplied Weather, Open-Meteo guessed Snow + numeric weatherMeta
+      s.snow = undefined;
+      s.weatherMeta = { source: "notes" };
+      changed = true;
+    }
+
+    // 1. Normalize any existing weather/snow values (including legacy single-string snow or old tag IDs like fog->foggy, spring->slush)
     if (s.weather !== undefined) {
       const normW = normalizeWeatherList(s.weather as unknown as string[]);
       const curW = Array.isArray(s.weather) ? s.weather : [];
@@ -145,7 +165,7 @@ function migrateNoteConditions(doc: DbDocument): boolean {
       }
     }
 
-    // 2. Extract user's own Weather: / Snow: entries from note (always takes priority over Open-Meteo!)
+    // 2. Extract user's own Weather: / Snow: entries from note
     if (s.note && /(?:^|·)\s*(?:weather|snow)\s*:/i.test(s.note)) {
       const parsed = extractConditionsFromNote(s.note);
       if (parsed.matchedAny) {
@@ -156,13 +176,116 @@ function migrateNoteConditions(doc: DbDocument): boolean {
           s.snow = parsed.snow;
         }
         s.note = parsed.cleanedNote;
-        s.weatherMeta = { ...(s.weatherMeta ?? {}), source: "notes" };
+        s.weatherMeta = { source: "notes" };
         changed = true;
       }
     }
   }
 
   return changed;
+}
+
+function dedupeStrings(items: string[]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of items) {
+    const t = raw.trim();
+    if (!t || seen.has(t)) continue;
+    seen.add(t);
+    out.push(t);
+  }
+  return out;
+}
+
+function arraysEqual(a: string[] | undefined, b: string[]): boolean {
+  return Array.isArray(a) && a.length === b.length && a.every((v, i) => v === b[i]);
+}
+
+function reconcileUserOptions(doc: DbDocument): boolean {
+  let changed = false;
+
+  // Activities
+  if (!Array.isArray(doc.settings.activities) || doc.settings.activities.length === 0) {
+    const seed = [...DEFAULT_ACTIVITY_OPTIONS];
+    for (const s of doc.sessions) {
+      if (s.activity) seed.push(s.activity);
+    }
+    doc.settings.activities = dedupeStrings(seed);
+    changed = true;
+  }
+
+  // Gears: initialize from existing sessions when missing
+  if (!Array.isArray(doc.settings.gears)) {
+    const seed = doc.sessions.map((s) => s.gear ?? "").filter(Boolean);
+    doc.settings.gears = dedupeStrings(seed).sort((a, b) => a.localeCompare(b));
+    changed = true;
+  }
+
+  // Weather options
+  if (!Array.isArray(doc.settings.weatherOptions)) {
+    const seed = [...DEFAULT_WEATHER_OPTION_IDS];
+    for (const s of doc.sessions) {
+      for (const w of s.weather ?? []) seed.push(w);
+    }
+    doc.settings.weatherOptions = dedupeStrings(seed.map((w) => normalizeWeatherTag(w) ?? w));
+    changed = true;
+  } else {
+    const norm = dedupeStrings(doc.settings.weatherOptions.map((w) => normalizeWeatherTag(w) ?? w));
+    if (!arraysEqual(doc.settings.weatherOptions, norm)) {
+      doc.settings.weatherOptions = norm;
+      changed = true;
+    }
+  }
+
+  // Snow options
+  if (!Array.isArray(doc.settings.snowOptions)) {
+    const seed = [...DEFAULT_SNOW_OPTION_IDS];
+    for (const s of doc.sessions) {
+      for (const sn of s.snow ?? []) seed.push(sn);
+    }
+    doc.settings.snowOptions = dedupeStrings(seed.map((sn) => normalizeSnowCondition(sn) ?? sn));
+    changed = true;
+  } else {
+    const norm = dedupeStrings(doc.settings.snowOptions.map((sn) => normalizeSnowCondition(sn) ?? sn));
+    if (!arraysEqual(doc.settings.snowOptions, norm)) {
+      doc.settings.snowOptions = norm;
+      changed = true;
+    }
+  }
+
+  return changed;
+}
+
+export function getResolvedActivities(settings: Settings | null | undefined, sessions?: SkiSessionRecord[]): string[] {
+  const base =
+    settings?.activities && settings.activities.length > 0
+      ? settings.activities
+      : DEFAULT_ACTIVITY_OPTIONS;
+  const set = new Set(base);
+  if (sessions) {
+    for (const s of sessions) {
+      if (s.activity) set.add(s.activity);
+    }
+  }
+  return [...set];
+}
+
+export function getResolvedGears(settings: Settings | null | undefined, sessions?: SkiSessionRecord[]): string[] {
+  const set = new Set<string>(settings?.gears ?? []);
+  if (sessions) {
+    for (const s of sessions) {
+      if (s.gear?.trim()) set.add(s.gear.trim());
+    }
+  }
+  return [...set].sort((a, b) => a.localeCompare(b));
+}
+
+export function getResolvedWeatherOptions(settings: Settings | null | undefined): string[] {
+  return settings?.weatherOptions ?? DEFAULT_WEATHER_OPTION_IDS;
+}
+
+export function getResolvedSnowOptions(settings: Settings | null | undefined): string[] {
+  return settings?.snowOptions ?? DEFAULT_SNOW_OPTION_IDS;
 }
 
 export async function loadDb(): Promise<DbDocument> {
@@ -184,7 +307,8 @@ export async function loadDb(): Promise<DbDocument> {
       };
       const resortsMigrated = canonicalizeDbResorts(cache);
       const notesMigrated = migrateNoteConditions(cache);
-      const dirty = resortsMigrated || notesMigrated;
+      const optionsMigrated = reconcileUserOptions(cache);
+      const dirty = resortsMigrated || notesMigrated || optionsMigrated;
       if (oldSchema < DB_SCHEMA_VERSION || dirty) {
         await saveDb(cache, { markDirty: dirty });
       }
@@ -194,6 +318,7 @@ export async function loadDb(): Promise<DbDocument> {
     }
   }
   cache = { schemaVersion: DB_SCHEMA_VERSION, sessions: [], settings: { ...DEFAULT_SETTINGS } };
+  reconcileUserOptions(cache);
   await saveDb(cache);
   return cache;
 }
@@ -201,6 +326,7 @@ export async function loadDb(): Promise<DbDocument> {
 export async function saveDb(doc: DbDocument, opts?: { markDirty?: boolean }): Promise<void> {
   canonicalizeDbResorts(doc);
   migrateNoteConditions(doc);
+  reconcileUserOptions(doc);
   if (opts?.markDirty) {
     doc.settings.lastModifiedAt = Date.now();
   }
@@ -299,6 +425,163 @@ export async function removeResortOption(name: string): Promise<string[]> {
   }
   await saveDb(doc, { markDirty: true });
   return doc.settings.resorts;
+}
+
+export async function addActivityOption(name: string): Promise<string[]> {
+  const doc = await loadDb();
+  const trimmed = name.trim();
+  const cur = getResolvedActivities(doc.settings);
+  if (trimmed && !cur.some((a) => a.toLowerCase() === trimmed.toLowerCase())) {
+    doc.settings.activities = [...cur, trimmed];
+    await saveDb(doc, { markDirty: true });
+  }
+  return getResolvedActivities(doc.settings);
+}
+
+export async function renameActivityOption(oldName: string, newName: string): Promise<string[]> {
+  const doc = await loadDb();
+  const trimmed = newName.trim();
+  const cur = getResolvedActivities(doc.settings);
+  if (!trimmed || trimmed === oldName) return cur;
+  doc.settings.activities = dedupeStrings(cur.map((a) => (a === oldName ? trimmed : a)));
+  for (const s of doc.sessions) {
+    if (s.activity === oldName) s.activity = trimmed;
+  }
+  await saveDb(doc, { markDirty: true });
+  return getResolvedActivities(doc.settings);
+}
+
+export async function removeActivityOption(name: string): Promise<string[]> {
+  const doc = await loadDb();
+  const cur = getResolvedActivities(doc.settings);
+  const next = cur.filter((a) => a !== name);
+  doc.settings.activities = next.length > 0 ? next : ["ski"];
+  const fallback = doc.settings.activities[0];
+  for (const s of doc.sessions) {
+    if (s.activity === name) s.activity = fallback;
+  }
+  await saveDb(doc, { markDirty: true });
+  return doc.settings.activities;
+}
+
+export async function addGearOption(name: string): Promise<string[]> {
+  const doc = await loadDb();
+  const trimmed = name.trim();
+  const cur = doc.settings.gears ?? [];
+  if (trimmed && !cur.some((g) => g.toLowerCase() === trimmed.toLowerCase())) {
+    doc.settings.gears = [...cur, trimmed].sort((a, b) => a.localeCompare(b));
+    await saveDb(doc, { markDirty: true });
+  }
+  return doc.settings.gears ?? [];
+}
+
+export async function renameGearOption(oldName: string, newName: string): Promise<string[]> {
+  const doc = await loadDb();
+  const trimmed = newName.trim();
+  const cur = doc.settings.gears ?? [];
+  if (!trimmed || trimmed === oldName) return cur;
+  doc.settings.gears = dedupeStrings(cur.map((g) => (g === oldName ? trimmed : g))).sort((a, b) =>
+    a.localeCompare(b),
+  );
+  for (const s of doc.sessions) {
+    if (s.gear === oldName) s.gear = trimmed;
+  }
+  await saveDb(doc, { markDirty: true });
+  return doc.settings.gears;
+}
+
+export async function removeGearOption(name: string): Promise<string[]> {
+  const doc = await loadDb();
+  doc.settings.gears = (doc.settings.gears ?? []).filter((g) => g !== name);
+  for (const s of doc.sessions) {
+    if (s.gear === name) s.gear = undefined;
+  }
+  await saveDb(doc, { markDirty: true });
+  return doc.settings.gears;
+}
+
+export async function addWeatherOption(name: string): Promise<string[]> {
+  const doc = await loadDb();
+  const trimmed = name.trim();
+  if (!trimmed) return getResolvedWeatherOptions(doc.settings);
+  const canonical = normalizeWeatherTag(trimmed) ?? trimmed;
+  const cur = getResolvedWeatherOptions(doc.settings);
+  if (!cur.some((w) => w.toLowerCase() === canonical.toLowerCase())) {
+    doc.settings.weatherOptions = [...cur, canonical];
+    await saveDb(doc, { markDirty: true });
+  }
+  return getResolvedWeatherOptions(doc.settings);
+}
+
+export async function renameWeatherOption(oldId: string, newName: string): Promise<string[]> {
+  const doc = await loadDb();
+  const trimmed = newName.trim();
+  const cur = getResolvedWeatherOptions(doc.settings);
+  if (!trimmed || trimmed === oldId) return cur;
+  const canonical = normalizeWeatherTag(trimmed) ?? trimmed;
+  doc.settings.weatherOptions = dedupeStrings(cur.map((w) => (w === oldId ? canonical : w)));
+  for (const s of doc.sessions) {
+    if (s.weather?.includes(oldId)) {
+      s.weather = normalizeWeatherList(s.weather.map((w) => (w === oldId ? canonical : w)));
+    }
+  }
+  await saveDb(doc, { markDirty: true });
+  return getResolvedWeatherOptions(doc.settings);
+}
+
+export async function removeWeatherOption(id: string): Promise<string[]> {
+  const doc = await loadDb();
+  doc.settings.weatherOptions = getResolvedWeatherOptions(doc.settings).filter((w) => w !== id);
+  for (const s of doc.sessions) {
+    if (s.weather?.includes(id)) {
+      const next = s.weather.filter((w) => w !== id);
+      s.weather = next.length > 0 ? next : undefined;
+    }
+  }
+  await saveDb(doc, { markDirty: true });
+  return doc.settings.weatherOptions;
+}
+
+export async function addSnowOption(name: string): Promise<string[]> {
+  const doc = await loadDb();
+  const trimmed = name.trim();
+  if (!trimmed) return getResolvedSnowOptions(doc.settings);
+  const canonical = normalizeSnowCondition(trimmed) ?? trimmed;
+  const cur = getResolvedSnowOptions(doc.settings);
+  if (!cur.some((sn) => sn.toLowerCase() === canonical.toLowerCase())) {
+    doc.settings.snowOptions = [...cur, canonical];
+    await saveDb(doc, { markDirty: true });
+  }
+  return getResolvedSnowOptions(doc.settings);
+}
+
+export async function renameSnowOption(oldId: string, newName: string): Promise<string[]> {
+  const doc = await loadDb();
+  const trimmed = newName.trim();
+  const cur = getResolvedSnowOptions(doc.settings);
+  if (!trimmed || trimmed === oldId) return cur;
+  const canonical = normalizeSnowCondition(trimmed) ?? trimmed;
+  doc.settings.snowOptions = dedupeStrings(cur.map((sn) => (sn === oldId ? canonical : sn)));
+  for (const s of doc.sessions) {
+    if (s.snow?.includes(oldId)) {
+      s.snow = normalizeSnowList(s.snow.map((sn) => (sn === oldId ? canonical : sn)));
+    }
+  }
+  await saveDb(doc, { markDirty: true });
+  return getResolvedSnowOptions(doc.settings);
+}
+
+export async function removeSnowOption(id: string): Promise<string[]> {
+  const doc = await loadDb();
+  doc.settings.snowOptions = getResolvedSnowOptions(doc.settings).filter((sn) => sn !== id);
+  for (const s of doc.sessions) {
+    if (s.snow?.includes(id)) {
+      const next = s.snow.filter((sn) => sn !== id);
+      s.snow = next.length > 0 ? next : undefined;
+    }
+  }
+  await saveDb(doc, { markDirty: true });
+  return doc.settings.snowOptions;
 }
 
 export async function clearAllData(): Promise<void> {

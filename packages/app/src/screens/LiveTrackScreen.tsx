@@ -16,7 +16,16 @@ import {
   UnitToggle,
   type MapBase,
 } from "@skinalyzer/ui";
-import { getSettings, listSessions, loadDb, saveSettings } from "../data/db";
+import {
+  getResolvedActivities,
+  getResolvedGears,
+  getSettings,
+  listSessions,
+  loadDb,
+  saveSettings,
+} from "../data/db";
+import { ActivitySelect } from "../components/ActivitySelect";
+import { GearSelect } from "../components/GearSelect";
 import { buildLiveParsedTrack, finalizeAndImportLiveTrack } from "../data/liveTrack";
 import { getPlatform, type LiveTrackerStatus } from "../platform";
 import { analyzeOptions, type Settings } from "../data/model";
@@ -37,6 +46,8 @@ export function LiveTrackScreen() {
 
   const [activity, setActivity] = useState<ActivityType>("ski");
   const [gear, setGear] = useState("");
+  const [activities, setActivities] = useState<string[]>([]);
+  const [gears, setGears] = useState<string[]>([]);
   const [status, setStatus] = useState<LiveTrackerStatus | null>(null);
   const [fixes, setFixes] = useState<Fix[]>([]);
   const [gpsAccuracy, setGpsAccuracy] = useState<number | null>(null);
@@ -141,8 +152,11 @@ export function LiveTrackScreen() {
       setUnits(cfg.units);
       setMapBase(cfg.mapBase ?? "topo");
       setShowPistes(cfg.showPistes ?? true);
+      const allSessions = listSessions();
+      setActivities(getResolvedActivities(cfg, allSessions));
+      setGears(getResolvedGears(cfg, allSessions));
 
-      const recent = listSessions().find((s) => s.gear);
+      const recent = allSessions.find((s) => s.gear);
       if (recent?.gear) setGear(recent.gear);
 
       if (tracker?.getBatteryOptimizationStatus) {
@@ -588,24 +602,18 @@ export function LiveTrackScreen() {
               <div className="live-setup-row">
                 <div className="detail-field">
                   <label className="detail-field-label">Activity</label>
-                  <select
-                    className="site-select"
+                  <ActivitySelect
                     value={activity}
-                    onChange={(e) => setActivity(e.target.value as ActivityType)}
-                  >
-                    <option value="ski">Ski</option>
-                    <option value="snowboard">Snowboard</option>
-                    <option value="backcountry">Backcountry</option>
-                  </select>
+                    activities={activities}
+                    onActivityChange={(a, list) => { setActivity(a); setActivities(list); }}
+                  />
                 </div>
                 <div className="detail-field">
                   <label className="detail-field-label">Gear</label>
-                  <input
-                    className="site-select"
-                    type="text"
+                  <GearSelect
                     value={gear}
-                    onChange={(e) => setGear(e.target.value)}
-                    placeholder="e.g. Salomon QST 100"
+                    gears={gears}
+                    onGearChange={(g, list) => { setGear(g); setGears(list); }}
                   />
                 </div>
               </div>

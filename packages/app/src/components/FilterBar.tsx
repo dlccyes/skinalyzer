@@ -8,17 +8,17 @@ import {
   type FilterRule,
 } from "../data/model";
 import {
+  DEFAULT_ACTIVITY_OPTIONS,
+  DEFAULT_SNOW_OPTION_IDS,
+  DEFAULT_WEATHER_OPTION_IDS,
+  formatActivityLabel,
   formatHhMm,
   formatResortName,
+  getSnowDisplay,
+  getWeatherDisplay,
   normalizeResortName,
   parseHhMm,
-  SNOW_META,
-  SNOW_OPTIONS,
-  WEATHER_META,
-  WEATHER_OPTIONS,
-  type SnowCondition,
   type UnitSystem,
-  type WeatherTag,
 } from "@skinalyzer/core";
 
 interface Props {
@@ -28,7 +28,10 @@ interface Props {
   resorts: string[];
   resortAliases?: Record<string, string>;
   seasons: string[];
+  activities?: string[];
   gears: string[];
+  weatherOptions?: string[];
+  snowOptions?: string[];
   creators: string[];
 }
 
@@ -87,21 +90,37 @@ interface ValueInputProps {
   resorts: string[];
   resortAliases?: Record<string, string>;
   seasons: string[];
+  activities: string[];
   gears: string[];
+  weatherOptions: string[];
+  snowOptions: string[];
   creators: string[];
   onChange: (value: FilterRule["value"]) => void;
 }
 
-function ValueInput({ rule, type, units, resorts, resortAliases, seasons, gears, creators, onChange }: ValueInputProps) {
+function ValueInput({
+  rule,
+  type,
+  units,
+  resorts,
+  resortAliases,
+  seasons,
+  activities,
+  gears,
+  weatherOptions,
+  snowOptions,
+  creators,
+  onChange,
+}: ValueInputProps) {
   const ul = unitLabel(type, units);
 
   if (type === "enum") {
     const opts =
       rule.field === "resort" ? resorts
         : rule.field === "season" ? seasons
-          : rule.field === "activity" ? ["ski", "snowboard", "backcountry"]
-            : rule.field === "weather" ? WEATHER_OPTIONS.map((w) => w.id)
-              : rule.field === "snow" ? SNOW_OPTIONS.map((s) => s.id)
+          : rule.field === "activity" ? activities
+            : rule.field === "weather" ? weatherOptions
+              : rule.field === "snow" ? snowOptions
                 : rule.field === "gear" ? gears
                   : rule.field === "creator" ? creators
                     : [];
@@ -111,13 +130,14 @@ function ValueInput({ rule, type, units, resorts, resortAliases, seasons, gears,
         : String(rule.value);
     const labelFor = (o: string) => {
       if (rule.field === "resort") return formatResortName(o, resortAliases);
+      if (rule.field === "activity") return formatActivityLabel(o);
       if (rule.field === "weather") {
-        const m = WEATHER_META[o as WeatherTag];
-        return m ? `${m.icon} ${m.label}` : o;
+        const m = getWeatherDisplay(o);
+        return m.icon ? `${m.icon} ${m.label}` : m.label;
       }
       if (rule.field === "snow") {
-        const m = SNOW_META[o as SnowCondition];
-        return m ? `${m.icon} ${m.label}` : o;
+        const m = getSnowDisplay(o);
+        return m.icon ? `${m.icon} ${m.label}` : m.label;
       }
       return o;
     };
@@ -200,7 +220,19 @@ function ValueInput({ rule, type, units, resorts, resortAliases, seasons, gears,
   );
 }
 
-export function FilterBar({ filters, onChange, units, resorts, resortAliases, seasons, gears, creators }: Props) {
+export function FilterBar({
+  filters,
+  onChange,
+  units,
+  resorts,
+  resortAliases,
+  seasons,
+  activities = DEFAULT_ACTIVITY_OPTIONS,
+  gears,
+  weatherOptions = DEFAULT_WEATHER_OPTION_IDS,
+  snowOptions = DEFAULT_SNOW_OPTION_IDS,
+  creators,
+}: Props) {
   const addFilter = () => {
     onChange([...filters, { field: "resort", op: "equals", value: "" }]);
   };
@@ -252,7 +284,10 @@ export function FilterBar({ filters, onChange, units, resorts, resortAliases, se
                 resorts={resorts}
                 resortAliases={resortAliases}
                 seasons={seasons}
+                activities={activities}
                 gears={gears}
+                weatherOptions={weatherOptions}
+                snowOptions={snowOptions}
                 creators={creators}
                 onChange={(value) => updateFilter(i, { value })}
               />

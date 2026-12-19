@@ -1,12 +1,12 @@
 import { buildSessionRecord, parseGPXTracks, serializeTrackGPX } from "@skinalyzer/core";
 import {
+  addGearOption,
   addResortOption,
   addSession,
   deleteSession,
   findSessionByStartTime,
   getSettings,
   listSessions,
-  updateSession,
 } from "./db";
 import { deleteTrack, saveTrack } from "./trackStore";
 import { getPlatform, type PickedTrackFile } from "../platform";
@@ -14,7 +14,6 @@ import { analyzeWithSettings } from "./analyze";
 import { clearDemoSessions } from "./demo";
 import { generateId } from "./id";
 import { computeAndPersistSessionTrails } from "./trailMap";
-import { fetchWeatherForSession } from "./weatherSync";
 import type { SkiSessionRecord } from "./model";
 
 export interface DuplicateInfo {
@@ -68,6 +67,7 @@ export async function importRawTrackFiles(
           const storedText = isMultiTrack ? serializeTrackGPX(parsed) : file.text;
 
           if (rec.resort) await addResortOption(rec.resort);
+          if (rec.gear) await addGearOption(rec.gear);
 
           const existing = findSessionByStartTime(rec.startTime);
           if (existing) {
@@ -84,13 +84,8 @@ export async function importRawTrackFiles(
             const trackRef = await saveTrack(id, "gpx", storedText);
             const savedRec = { ...rec, trackRef };
             await addSession(savedRec);
-            // Best-effort background trail matching and historical weather lookup
+            // Best-effort background trail matching
             void computeAndPersistSessionTrails(id, session, false).catch(() => {});
-            void fetchWeatherForSession(savedRec)
-              .then((w) => {
-                if (w) return updateSession(id, { weather: w.weather, snow: w.snow, weatherMeta: w.weatherMeta });
-              })
-              .catch(() => {});
             results.push({ id });
           }
         } catch (err) {

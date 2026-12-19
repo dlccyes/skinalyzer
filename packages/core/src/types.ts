@@ -2,7 +2,16 @@
 
 import type { SessionWeatherMeta, SnowCondition, WeatherTag } from "./weather";
 
-export type ActivityType = "ski" | "snowboard" | "backcountry";
+export type BuiltinActivityType = "ski" | "snowboard" | "backcountry";
+export type ActivityType = BuiltinActivityType | (string & {});
+
+export const DEFAULT_ACTIVITY_OPTIONS: string[] = ["ski", "snowboard", "backcountry"];
+
+export function formatActivityLabel(activity: string): string {
+  const s = activity.trim();
+  if (!s) return "";
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
 
 /** A single GPS fix from a ski GPX track log. */
 export interface Fix {

@@ -90,6 +90,14 @@ export interface Settings {
   resorts: string[];
   /** Optional map of official resort name -> user-chosen display alias (e.g. "Palisades Tahoe" -> "Palisades"). */
   resortAliases?: Record<string, string>;
+  /** User-manageable activity options (defaults: ski, snowboard, backcountry). */
+  activities?: string[];
+  /** User-manageable gear options (single-select; seeded from sessions). */
+  gears?: string[];
+  /** User-manageable weather tag options (built-in IDs and/or custom labels). */
+  weatherOptions?: string[];
+  /** User-manageable snow condition options (built-in IDs and/or custom labels). */
+  snowOptions?: string[];
   minRunVertM: number;
   minLiftVertM: number;
   runBridgeGapSec: number;

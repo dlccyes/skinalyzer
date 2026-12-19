@@ -1,7 +1,17 @@
 import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { normalizeResortName } from "@skinalyzer/core";
-import { deleteSession, getSettings, loadDb, onDbChanged, saveSettings } from "../data/db";
+import {
+  deleteSession,
+  getResolvedActivities,
+  getResolvedGears,
+  getResolvedSnowOptions,
+  getResolvedWeatherOptions,
+  getSettings,
+  loadDb,
+  onDbChanged,
+  saveSettings,
+} from "../data/db";
 import { deleteTrack } from "../data/trackStore";
 import { ANALYSIS_VERSION, type FilterRule, type Settings, type SkiSessionRecord } from "../data/model";
 import { recalcAll } from "../data/recalc";
@@ -11,7 +21,6 @@ import { importRawTrackFiles } from "../data/importSession";
 import { clearDemoSessions, ensureDemoSeeded, loadDemoSession } from "../data/demo";
 import { getGitHubSyncState, pullFromGitHub } from "../data/github";
 import { checkForAppUpdate } from "../data/updater";
-import { backfillMissingWeather, needsWeatherBackfill } from "../data/weatherSync";
 import { getPlatform, type LiveTrackerStatus } from "../platform";
 import { AppTabs } from "../components/AppTabs";
 import { SessionsTable } from "../components/SessionsTable";
@@ -27,8 +36,6 @@ import {
   type ResortMetric,
 } from "@skinalyzer/ui";
 
-let autoWeatherBackfillStarted = false;
-
 export function SessionsListScreen() {
   const navigate = useNavigate();
   const [sessions, setSessions] = useState<SkiSessionRecord[]>([]);
@@ -38,7 +45,6 @@ export function SessionsListScreen() {
   const [showOverflowMenu, setShowOverflowMenu] = useState(false);
   const [resortMetric, setResortMetric] = useState<ResortMetric>("vertical");
   const [breakdownDim, setBreakdownDim] = useState<BreakdownDimension | "time_split">("season");
-  const [weatherBackfillStatus, setWeatherBackfillStatus] = useState<string | null>(null);
   const [dragActive, setDragActive] = useState(false);
   const [dropBusy, setDropBusy] = useState(false);
   const [sampleLoading, setSampleLoading] = useState(false);
@@ -75,34 +81,10 @@ export function SessionsListScreen() {
         setSettings(cfg);
       }
       const stale = doc.sessions.some((s) => !s.manual && s.analysisVersion < ANALYSIS_VERSION);
-      let currentSessions = doc.sessions;
       if (stale) {
         await recalcAll();
         const refreshed = await loadDb();
-        currentSessions = refreshed.sessions;
-        if (!cancelled) setSessions([...currentSessions]);
-      }
-      if (
-        !autoWeatherBackfillStarted &&
-        currentSessions.length > 0 &&
-        !currentSessions.every((s) => s.isDemo) &&
-        currentSessions.some(needsWeatherBackfill)
-      ) {
-        autoWeatherBackfillStarted = true;
-        void backfillMissingWeather(currentSessions, (done, total) => {
-          if (!cancelled) {
-            setWeatherBackfillStatus(done < total ? `Backfilling weather ${done}/${total}…` : null);
-          }
-        })
-          .then(async ({ updated }) => {
-            if (!cancelled) {
-              setWeatherBackfillStatus(null);
-              if (updated > 0) await reload();
-            }
-          })
-          .catch(() => {
-            if (!cancelled) setWeatherBackfillStatus(null);
-          });
+        if (!cancelled) setSessions([...refreshed.sessions]);
       }
     })();
     const unsubDb = onDbChanged(() => {
@@ -212,9 +194,21 @@ export function SessionsListScreen() {
     () => [...new Set(sessions.map((s) => s.season).filter((v): v is string => !!v))].sort().reverse(),
     [sessions],
   );
+  const activities = useMemo(
+    () => getResolvedActivities(settings, sessions),
+    [settings, sessions],
+  );
   const gears = useMemo(
-    () => [...new Set(sessions.map((s) => s.gear).filter((v): v is string => !!v))].sort(),
-    [sessions],
+    () => getResolvedGears(settings, sessions),
+    [settings, sessions],
+  );
+  const weatherOptions = useMemo(
+    () => getResolvedWeatherOptions(settings),
+    [settings],
+  );
+  const snowOptions = useMemo(
+    () => getResolvedSnowOptions(settings),
+    [settings],
   );
   const creators = useMemo(
     () => [...new Set(sessions.map((s) => s.creator).filter((v): v is string => !!v))].sort(),
@@ -368,9 +362,10 @@ export function SessionsListScreen() {
           )}
           <button
             type="button"
-            className="btn btn-sm btn-ghost header-btn-wide"
+            className="btn btn-sm btn-ghost"
             onClick={() => navigate("/settings")}
             title="Settings"
+            aria-label="Settings"
           >
             ⚙️
           </button>
@@ -378,6 +373,7 @@ export function SessionsListScreen() {
             type="button"
             className="btn btn-sm btn-ghost header-btn-narrow"
             onClick={() => setShowOverflowMenu(true)}
+            aria-label="More actions"
           >
             ⋯
           </button>
@@ -419,7 +415,10 @@ export function SessionsListScreen() {
           resorts={resorts}
           resortAliases={settings.resortAliases}
           seasons={seasons}
+          activities={activities}
           gears={gears}
+          weatherOptions={weatherOptions}
+          snowOptions={snowOptions}
           creators={creators}
         />
       )}
@@ -433,10 +432,7 @@ export function SessionsListScreen() {
       >
         <details className="dashboard-panel list-dashboard card" open>
           <summary>
-            <div className="panel-title">
-              <span>Dashboard</span>
-              {weatherBackfillStatus && <span className="count">{weatherBackfillStatus}</span>}
-            </div>
+            <div className="panel-title">Dashboard</div>
           </summary>
           <div className="dashboard-controls" role="toolbar" aria-label="Dashboard breakdown controls">
             <div className="metric-pills">

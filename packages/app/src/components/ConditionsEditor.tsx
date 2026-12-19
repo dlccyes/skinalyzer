@@ -1,82 +1,199 @@
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  SNOW_OPTIONS,
-  WEATHER_OPTIONS,
-  type SessionWeatherMeta,
+  DEFAULT_SNOW_OPTION_IDS,
+  DEFAULT_WEATHER_OPTION_IDS,
+  getSnowDisplay,
+  getWeatherDisplay,
   type SnowCondition,
-  type UnitSystem,
   type WeatherTag,
 } from "@skinalyzer/core";
 
-interface TagOption<T extends string> {
-  id: T;
+interface TagOption {
+  id: string;
   label: string;
   icon: string;
 }
 
-interface TagSelectProps<T extends string> {
-  selected: T[];
-  options: TagOption<T>[];
-  placeholderEmpty: string;
-  placeholderMore?: string;
+interface TagSelectProps {
+  selected: string[];
+  options: TagOption[];
+  addLabel: string;
   ariaLabel: string;
-  onChange: (next: T[]) => void;
+  onChange: (next: string[]) => void;
+  onCreateOption?: (label: string) => Promise<string | null>;
 }
 
-function TagSelect<T extends string>({
+function TagSelect({
   selected,
   options,
-  placeholderEmpty,
-  placeholderMore = "+ Add…",
+  addLabel,
   ariaLabel,
   onChange,
-}: TagSelectProps<T>) {
-  const selectedSet = new Set<T>(selected);
-  const selectedOpts = options.filter((o) => selectedSet.has(o.id));
-  const availableOpts = options.filter((o) => !selectedSet.has(o.id));
+  onCreateOption,
+}: TagSelectProps) {
+  const [open, setOpen] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [draft, setDraft] = useState("");
+  const wrapRef = useRef<HTMLDivElement>(null);
 
-  const addTag = (id: T) => {
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent | TouchEvent) => {
+      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) {
+        setOpen(false);
+        setCreating(false);
+        setDraft("");
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setOpen(false);
+        setCreating(false);
+        setDraft("");
+      }
+    };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("touchstart", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("touchstart", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  const optMap = useMemo(() => new Map(options.map((o) => [o.id, o])), [options]);
+  const selectedSet = useMemo(() => new Set(selected), [selected]);
+
+  const selectedItems = useMemo(
+    () =>
+      selected.map((id) => optMap.get(id) ?? { id, label: id, icon: "" }),
+    [selected, optMap],
+  );
+
+  const availableOpts = useMemo(
+    () => options.filter((o) => !selectedSet.has(o.id)),
+    [options, selectedSet],
+  );
+
+  const addTag = (id: string) => {
     if (!id || selectedSet.has(id)) return;
-    const nextSet = new Set<T>(selected);
+    const nextSet = new Set(selected);
     nextSet.add(id);
-    onChange(options.map((o) => o.id).filter((optId) => nextSet.has(optId)));
+    const ordered = options.map((o) => o.id).filter((optId) => nextSet.has(optId));
+    for (const s of nextSet) {
+      if (!ordered.includes(s)) ordered.push(s);
+    }
+    onChange(ordered);
+    setOpen(false);
   };
 
-  const removeTag = (id: T) => {
+  const removeTag = (id: string) => {
     onChange(selected.filter((s) => s !== id));
   };
 
+  const commitCustom = async () => {
+    const trimmed = draft.trim();
+    if (!trimmed || !onCreateOption) return;
+    const createdId = await onCreateOption(trimmed);
+    setCreating(false);
+    setDraft("");
+    setOpen(false);
+    if (createdId && !selectedSet.has(createdId)) {
+      onChange([...selected, createdId]);
+    }
+  };
+
+  const canOpen = availableOpts.length > 0 || !!onCreateOption;
+
   return (
-    <div className="tag-select-box" role="group" aria-label={ariaLabel}>
-      {selectedOpts.map((opt) => (
-        <span key={opt.id} className="tag-pill">
-          <span aria-hidden="true">{opt.icon}</span>
-          <span>{opt.label}</span>
+    <div className="tag-select-wrap" ref={wrapRef}>
+      <div className="tag-select-box" role="group" aria-label={ariaLabel}>
+        {selectedItems.map((opt) => (
+          <span key={opt.id} className="tag-pill">
+            {opt.icon && <span aria-hidden="true">{opt.icon}</span>}
+            <span>{opt.label}</span>
+            <button
+              type="button"
+              className="tag-pill-remove"
+              aria-label={`Remove ${opt.label}`}
+              onClick={() => removeTag(opt.id)}
+            >
+              ✕
+            </button>
+          </span>
+        ))}
+        {canOpen && (
           <button
             type="button"
-            className="tag-pill-remove"
-            aria-label={`Remove ${opt.label}`}
-            onClick={() => removeTag(opt.id)}
+            className="tag-add-btn"
+            aria-haspopup="listbox"
+            aria-expanded={open}
+            onClick={() => {
+              setOpen((v) => !v);
+              setCreating(false);
+            }}
           >
-            ✕
+            {selectedItems.length === 0 ? addLabel : "+ Add"}
           </button>
-        </span>
-      ))}
-      {availableOpts.length > 0 && (
-        <select
-          className={`tag-add-select${selectedOpts.length === 0 ? " is-empty" : ""}`}
-          aria-label={`Add ${ariaLabel.toLowerCase()}`}
-          value=""
-          onChange={(e) => {
-            if (e.target.value) addTag(e.target.value as T);
-          }}
-        >
-          <option value="">{selectedOpts.length === 0 ? placeholderEmpty : placeholderMore}</option>
+        )}
+      </div>
+
+      {open && (
+        <div className="tag-popover" role="listbox" aria-label={`Select ${ariaLabel.toLowerCase()}`}>
           {availableOpts.map((opt) => (
-            <option key={opt.id} value={opt.id}>
-              {opt.icon} {opt.label}
-            </option>
+            <button
+              key={opt.id}
+              type="button"
+              role="option"
+              aria-selected={false}
+              className="tag-popover-item"
+              onClick={() => addTag(opt.id)}
+            >
+              {opt.icon && <span className="tag-popover-icon" aria-hidden="true">{opt.icon}</span>}
+              <span>{opt.label}</span>
+            </button>
           ))}
-        </select>
+          {availableOpts.length === 0 && !creating && (
+            <div className="tag-popover-empty">All options selected</div>
+          )}
+          {onCreateOption && (
+            creating ? (
+              <div className="tag-popover-create">
+                <input
+                  className="site-add-input"
+                  autoFocus
+                  placeholder={`New ${ariaLabel.toLowerCase()}…`}
+                  value={draft}
+                  onChange={(e) => setDraft(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") void commitCustom();
+                    if (e.key === "Escape") {
+                      setCreating(false);
+                      setDraft("");
+                    }
+                  }}
+                />
+                <button
+                  type="button"
+                  className="btn btn-xs"
+                  disabled={!draft.trim()}
+                  onClick={() => void commitCustom()}
+                >
+                  Add
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                className="tag-popover-item tag-popover-add-custom"
+                onClick={() => setCreating(true)}
+              >
+                + New {ariaLabel.toLowerCase()} option…
+              </button>
+            )
+          )}
+        </div>
       )}
     </div>
   );
@@ -85,55 +202,37 @@ function TagSelect<T extends string>({
 interface Props {
   weather: WeatherTag[];
   snow: SnowCondition[];
-  weatherMeta?: SessionWeatherMeta;
-  units: UnitSystem;
-  autoBusy?: boolean;
+  weatherOptions?: string[];
+  snowOptions?: string[];
   stacked?: boolean;
   onWeatherChange: (next: WeatherTag[]) => void;
   onSnowChange: (next: SnowCondition[]) => void;
-  onAutoFill?: () => void;
-}
-
-function formatMetaSummary(meta: SessionWeatherMeta, units: UnitSystem): string {
-  const parts: string[] = [];
-  if (meta.tempMinC != null && meta.tempMaxC != null) {
-    if (units === "imperial") {
-      const lo = Math.round((meta.tempMinC * 9) / 5 + 32);
-      const hi = Math.round((meta.tempMaxC * 9) / 5 + 32);
-      parts.push(`${lo}–${hi}°F`);
-    } else {
-      parts.push(`${Math.round(meta.tempMinC)}–${Math.round(meta.tempMaxC)}°C`);
-    }
-  }
-  if (meta.snowfall48hCm != null && meta.snowfall48hCm >= 1) {
-    if (units === "imperial") {
-      parts.push(`${(meta.snowfall48hCm / 2.54).toFixed(1)}" 48h snow`);
-    } else {
-      parts.push(`${Math.round(meta.snowfall48hCm)} cm 48h snow`);
-    }
-  }
-  if (meta.windMaxKmh != null && meta.windMaxKmh > 0) {
-    if (units === "imperial") {
-      parts.push(`${Math.round(meta.windMaxKmh * 0.621371)} mph wind`);
-    } else {
-      parts.push(`${Math.round(meta.windMaxKmh)} km/h wind`);
-    }
-  }
-  return parts.join(" · ");
+  onAddWeatherOption?: (name: string) => Promise<string | null>;
+  onAddSnowOption?: (name: string) => Promise<string | null>;
 }
 
 export function ConditionsEditor({
   weather,
   snow,
-  weatherMeta,
-  units,
-  autoBusy = false,
+  weatherOptions,
+  snowOptions,
   stacked = false,
   onWeatherChange,
   onSnowChange,
-  onAutoFill,
+  onAddWeatherOption,
+  onAddSnowOption,
 }: Props) {
-  const metaLine = weatherMeta ? formatMetaSummary(weatherMeta, units) : "";
+  const weatherList = useMemo<TagOption[]>(() => {
+    const ids = weatherOptions && weatherOptions.length > 0 ? weatherOptions : DEFAULT_WEATHER_OPTION_IDS;
+    const merged = new Set<string>([...ids, ...weather]);
+    return [...merged].map((id) => ({ id, ...getWeatherDisplay(id) }));
+  }, [weatherOptions, weather]);
+
+  const snowList = useMemo<TagOption[]>(() => {
+    const ids = snowOptions && snowOptions.length > 0 ? snowOptions : DEFAULT_SNOW_OPTION_IDS;
+    const merged = new Set<string>([...ids, ...snow]);
+    return [...merged].map((id) => ({ id, ...getSnowDisplay(id) }));
+  }, [snowOptions, snow]);
 
   return (
     <div className="conditions-editor">
@@ -142,10 +241,11 @@ export function ConditionsEditor({
           <label className={stacked ? undefined : "detail-field-label"}>Weather</label>
           <TagSelect
             selected={weather}
-            options={WEATHER_OPTIONS}
-            placeholderEmpty="+ Add weather…"
+            options={weatherList}
+            addLabel="+ Add weather"
             ariaLabel="Weather"
             onChange={onWeatherChange}
+            onCreateOption={onAddWeatherOption}
           />
         </div>
 
@@ -153,30 +253,14 @@ export function ConditionsEditor({
           <label className={stacked ? undefined : "detail-field-label"}>Snow</label>
           <TagSelect
             selected={snow}
-            options={SNOW_OPTIONS}
-            placeholderEmpty="+ Add snow…"
+            options={snowList}
+            addLabel="+ Add snow"
             ariaLabel="Snow"
             onChange={onSnowChange}
+            onCreateOption={onAddSnowOption}
           />
         </div>
       </div>
-
-      {(metaLine || onAutoFill) && (
-        <div className="conditions-meta-row">
-          {metaLine && <span className="weather-meta-hint">{metaLine}</span>}
-          {onAutoFill && (
-            <button
-              type="button"
-              className="btn btn-xs btn-ghost conditions-auto-btn"
-              disabled={autoBusy}
-              onClick={onAutoFill}
-              title="Auto-fill weather & snow from Open-Meteo historical archive"
-            >
-              {autoBusy ? "Fetching…" : "↻ Open-Meteo"}
-            </button>
-          )}
-        </div>
-      )}
     </div>
   );
 }

@@ -9,6 +9,7 @@ import type {
   WeatherTag,
 } from "@skinalyzer/core";
 import {
+  formatActivityLabel,
   formatClockHM,
   formatDate,
   formatDuration,
@@ -17,13 +18,22 @@ import {
   formatSnowCondition,
   formatWeatherList,
   makeFormatter,
+  normalizeSnowCondition,
+  normalizeWeatherTag,
   parseGPX,
 } from "@skinalyzer/core";
 import { AnalysisView, TimeBreakdownChart, type MapBase } from "@skinalyzer/ui";
 import {
+  addSnowOption,
+  addWeatherOption,
   deleteSession,
+  getResolvedActivities,
+  getResolvedGears,
+  getResolvedSnowOptions,
+  getResolvedWeatherOptions,
   getSession,
   getSettings,
+  listSessions,
   loadDb,
   saveSettings,
   updateSession,
@@ -31,8 +41,9 @@ import {
 import { deleteTrack, readTrack } from "../data/trackStore";
 import { analyzeWithSettings } from "../data/analyze";
 import { computeAndPersistSessionTrails } from "../data/trailMap";
-import { fetchWeatherForSession } from "../data/weatherSync";
+import { ActivitySelect } from "../components/ActivitySelect";
 import { ConditionsEditor } from "../components/ConditionsEditor";
+import { GearSelect } from "../components/GearSelect";
 import { ResortSelect } from "../components/ResortSelect";
 import { DriveSyncPill } from "../components/DriveSyncPill";
 import type { Settings, SkiSessionRecord } from "../data/model";
@@ -47,7 +58,10 @@ export function SessionDetailScreen() {
   const [units, setUnits] = useState<UnitSystem>("imperial");
   const [dateFormat, setDateFormat] = useState<"dmy" | "ymd">("ymd");
   const [resorts, setResorts] = useState<string[]>([]);
-  const [gearDraft, setGearDraft] = useState("");
+  const [activities, setActivities] = useState<string[]>([]);
+  const [gears, setGears] = useState<string[]>([]);
+  const [weatherOptions, setWeatherOptions] = useState<string[]>([]);
+  const [snowOptions, setSnowOptions] = useState<string[]>([]);
   const [noteDraft, setNoteDraft] = useState("");
   const [noteSaving, setNoteSaving] = useState(false);
   const [mapBase, setMapBase] = useState<MapBase>("topo");
@@ -55,7 +69,6 @@ export function SessionDetailScreen() {
   const [fullSettings, setFullSettings] = useState<Settings | null>(null);
   const [trailAnalysis, setTrailAnalysis] = useState<SessionTrailAnalysis | null>(null);
   const [trailStatus, setTrailStatus] = useState<"idle" | "loading" | "ready" | "error">("idle");
-  const [weatherBusy, setWeatherBusy] = useState(false);
 
   const runTrailLookup = useCallback(async (sessionId: string, target: SkiSession, forceRefresh = false) => {
     if (target.runs.length === 0 && target.lifts.length === 0) return;
@@ -121,13 +134,16 @@ export function SessionDetailScreen() {
         setUnits(cfg.units);
         setDateFormat(cfg.dateFormat ?? "ymd");
         setResorts(cfg.resorts);
+        setActivities(getResolvedActivities(cfg, listSessions()));
+        setGears(getResolvedGears(cfg, listSessions()));
+        setWeatherOptions(getResolvedWeatherOptions(cfg));
+        setSnowOptions(getResolvedSnowOptions(cfg));
         setMapBase(cfg.mapBase ?? "topo");
         setShowPistes(cfg.showPistes ?? true);
 
         const record = getSession(id);
         if (!record) { setNotFound(true); return; }
         setRec(record);
-        setGearDraft(record.gear ?? "");
         setNoteDraft(record.note ?? "");
 
         if (record.manual) return;
@@ -164,57 +180,55 @@ export function SessionDetailScreen() {
     setResorts(updatedResorts);
   };
 
-  const handleActivityChange = async (activity: ActivityType) => {
+  const handleActivityChange = async (activity: ActivityType, updatedActivities: string[]) => {
     if (!rec) return;
     await updateSession(rec.id, { activity });
     setRec((r) => (r ? { ...r, activity } : r));
     setSession((s) => (s ? { ...s, meta: { ...s.meta, activity } } : s));
+    setActivities(updatedActivities);
   };
 
-  const handleGearBlur = async () => {
+  const handleGearChange = async (gearVal: string, updatedGears: string[]) => {
     if (!rec) return;
-    const gear = gearDraft.trim() || undefined;
-    if (gear === rec.gear) return;
+    const gear = gearVal.trim() || undefined;
     await updateSession(rec.id, { gear });
     setRec((r) => (r ? { ...r, gear } : r));
     setSession((s) => (s ? { ...s, meta: { ...s.meta, gear } } : s));
+    setGears(updatedGears);
   };
 
   const handleWeatherChange = async (next: WeatherTag[]) => {
     if (!rec) return;
     const weather = next.length > 0 ? next : undefined;
-    await updateSession(rec.id, { weather });
-    setRec((r) => (r ? { ...r, weather } : r));
-    setSession((s) => (s ? { ...s, meta: { ...s.meta, weather } } : s));
+    const weatherMeta = weather || (rec.snow && rec.snow.length > 0) ? { source: "manual" as const } : undefined;
+    await updateSession(rec.id, { weather, weatherMeta });
+    setRec((r) => (r ? { ...r, weather, weatherMeta } : r));
+    setSession((s) => (s ? { ...s, meta: { ...s.meta, weather, weatherMeta } } : s));
   };
 
   const handleSnowChange = async (next: SnowCondition[]) => {
     if (!rec) return;
     const snow = next.length > 0 ? next : undefined;
-    await updateSession(rec.id, { snow });
-    setRec((r) => (r ? { ...r, snow } : r));
-    setSession((s) => (s ? { ...s, meta: { ...s.meta, snow } } : s));
+    const weatherMeta = (rec.weather && rec.weather.length > 0) || snow ? { source: "manual" as const } : undefined;
+    await updateSession(rec.id, { snow, weatherMeta });
+    setRec((r) => (r ? { ...r, snow, weatherMeta } : r));
+    setSession((s) => (s ? { ...s, meta: { ...s.meta, snow, weatherMeta } } : s));
   };
 
-  const handleAutoFillWeather = async () => {
-    if (!rec || weatherBusy) return;
-    setWeatherBusy(true);
-    try {
-      const res = await fetchWeatherForSession(rec);
-      if (res) {
-        await updateSession(rec.id, {
-          weather: res.weather,
-          snow: res.snow,
-          weatherMeta: res.weatherMeta,
-        });
-        setRec((r) => (r ? { ...r, weather: res.weather, snow: res.snow, weatherMeta: res.weatherMeta } : r));
-        setSession((s) =>
-          s ? { ...s, meta: { ...s.meta, weather: res.weather, snow: res.snow, weatherMeta: res.weatherMeta } } : s,
-        );
-      }
-    } finally {
-      setWeatherBusy(false);
-    }
+  const handleAddWeatherOption = async (name: string): Promise<string | null> => {
+    const trimmed = name.trim();
+    if (!trimmed) return null;
+    const updated = await addWeatherOption(trimmed);
+    setWeatherOptions(updated);
+    return normalizeWeatherTag(trimmed) ?? trimmed;
+  };
+
+  const handleAddSnowOption = async (name: string): Promise<string | null> => {
+    const trimmed = name.trim();
+    if (!trimmed) return null;
+    const updated = await addSnowOption(trimmed);
+    setSnowOptions(updated);
+    return normalizeSnowCondition(trimmed) ?? trimmed;
   };
 
   const handleUnitsChange = async (next: UnitSystem) => {
@@ -278,37 +292,30 @@ export function SessionDetailScreen() {
         <div className="detail-field-pair">
           <div className="detail-field">
             <label className="detail-field-label">Activity</label>
-            <select
-              className="site-select"
+            <ActivitySelect
               value={rec.activity}
-              onChange={(e) => handleActivityChange(e.target.value as ActivityType)}
-            >
-              <option value="ski">Ski</option>
-              <option value="snowboard">Snowboard</option>
-              <option value="backcountry">Backcountry</option>
-            </select>
+              activities={activities}
+              onActivityChange={handleActivityChange}
+            />
           </div>
           <div className="detail-field">
             <label className="detail-field-label">Gear</label>
-            <input
-              className="site-select"
-              type="text"
-              value={gearDraft}
-              onChange={(e) => setGearDraft(e.target.value)}
-              onBlur={handleGearBlur}
-              placeholder="e.g. Dynastar Pro 90"
+            <GearSelect
+              value={rec.gear ?? ""}
+              gears={gears}
+              onGearChange={handleGearChange}
             />
           </div>
         </div>
         <ConditionsEditor
           weather={rec.weather ?? []}
           snow={rec.snow ?? []}
-          weatherMeta={rec.weatherMeta}
-          units={units}
-          autoBusy={weatherBusy}
+          weatherOptions={weatherOptions}
+          snowOptions={snowOptions}
           onWeatherChange={handleWeatherChange}
           onSnowChange={handleSnowChange}
-          onAutoFill={handleAutoFillWeather}
+          onAddWeatherOption={handleAddWeatherOption}
+          onAddSnowOption={handleAddSnowOption}
         />
       </div>
 
@@ -447,7 +454,7 @@ function ManualDetailView({
           {stat("Date", `${formatDate(rec.startTime, rec.tzOffsetMinutes ?? 0, dateFormat)} ${formatClockHM(rec.startTime, rec.tzOffsetMinutes ?? 0)}`)}
           {stat("Resort", displayResort)}
           {stat("Season", rec.season ?? "")}
-          {stat("Activity", rec.activity)}
+          {stat("Activity", formatActivityLabel(rec.activity))}
           {stat("Gear", rec.gear ?? "")}
           {stat("Weather", formatWeatherList(rec.weather))}
           {stat("Snow", formatSnowCondition(rec.snow))}

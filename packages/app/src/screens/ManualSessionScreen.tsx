@@ -5,20 +5,32 @@ import {
   deriveSeason,
   formatHhMm,
   normalizeResortName,
+  normalizeSnowCondition,
+  normalizeWeatherTag,
   parseHhMm,
   type ActivityType,
   type SnowCondition,
   type WeatherTag,
 } from "@skinalyzer/core";
 import {
+  addGearOption,
   addResortOption,
   addSession,
+  addSnowOption,
+  addWeatherOption,
+  getResolvedActivities,
+  getResolvedGears,
+  getResolvedSnowOptions,
+  getResolvedWeatherOptions,
   getSession,
   getSettings,
+  listSessions,
   loadDb,
   updateSession,
 } from "../data/db";
+import { ActivitySelect } from "../components/ActivitySelect";
 import { ConditionsEditor } from "../components/ConditionsEditor";
+import { GearSelect } from "../components/GearSelect";
 import { ResortSelect } from "../components/ResortSelect";
 import { generateId } from "../data/id";
 import type { SkiSessionRecord } from "../data/model";
@@ -36,6 +48,10 @@ export function ManualSessionScreen() {
   const [units, setUnits] = useState<"metric" | "imperial">("imperial");
   const [resorts, setResorts] = useState<string[]>([]);
   const [resortAliases, setResortAliases] = useState<Record<string, string>>({});
+  const [activities, setActivities] = useState<string[]>([]);
+  const [gears, setGears] = useState<string[]>([]);
+  const [weatherOptions, setWeatherOptions] = useState<string[]>([]);
+  const [snowOptions, setSnowOptions] = useState<string[]>([]);
   const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [resort, setResort] = useState("");
   const [activity, setActivity] = useState<ActivityType>("ski");
@@ -53,9 +69,14 @@ export function ManualSessionScreen() {
     (async () => {
       await loadDb();
       const cfg = await getSettings();
+      const allSessions = listSessions();
       setUnits(cfg.units);
       setResorts(cfg.resorts);
       setResortAliases(cfg.resortAliases ?? {});
+      setActivities(getResolvedActivities(cfg, allSessions));
+      setGears(getResolvedGears(cfg, allSessions));
+      setWeatherOptions(getResolvedWeatherOptions(cfg));
+      setSnowOptions(getResolvedSnowOptions(cfg));
       if (id) {
         const rec = getSession(id);
         if (!rec) return;
@@ -88,6 +109,8 @@ export function ManualSessionScreen() {
 
     const normalizedResort = resort.trim() ? normalizeResortName(resort.trim()) : "";
     if (normalizedResort) await addResortOption(normalizedResort);
+    const trimmedGear = gear.trim();
+    if (trimmedGear) await addGearOption(trimmedGear);
 
     const base: SkiSessionRecord = {
       id: id ?? generateId(),
@@ -101,9 +124,10 @@ export function ManualSessionScreen() {
       resort: normalizedResort || undefined,
       season: deriveSeason(startTime),
       activity,
-      gear: gear.trim() || undefined,
+      gear: trimmedGear || undefined,
       ...(weather.length > 0 ? { weather } : {}),
       ...(snow.length > 0 ? { snow } : {}),
+      ...(weather.length > 0 || snow.length > 0 ? { weatherMeta: { source: "manual" as const } } : {}),
       totalDuration,
       timeSkiing: Math.round(totalDuration * 0.35),
       timeOnLift: Math.round(totalDuration * 0.4),
@@ -160,23 +184,42 @@ export function ManualSessionScreen() {
         </div>
         <div className="form-field">
           <label>Activity</label>
-          <select className="site-select" value={activity} onChange={(e) => setActivity(e.target.value as ActivityType)}>
-            <option value="ski">Ski</option>
-            <option value="snowboard">Snowboard</option>
-            <option value="backcountry">Backcountry</option>
-          </select>
+          <ActivitySelect
+            value={activity}
+            activities={activities}
+            onActivityChange={(a, list) => { setActivity(a); setActivities(list); }}
+          />
         </div>
         <div className="form-field">
           <label>Gear</label>
-          <input type="text" className="site-select" value={gear} onChange={(e) => setGear(e.target.value)} placeholder="Skis or snowboard" />
+          <GearSelect
+            value={gear}
+            gears={gears}
+            onGearChange={(g, list) => { setGear(g); setGears(list); }}
+          />
         </div>
         <ConditionsEditor
           weather={weather}
           snow={snow}
-          units={units}
+          weatherOptions={weatherOptions}
+          snowOptions={snowOptions}
           stacked
           onWeatherChange={setWeather}
           onSnowChange={setSnow}
+          onAddWeatherOption={async (name) => {
+            const trimmed = name.trim();
+            if (!trimmed) return null;
+            const updated = await addWeatherOption(trimmed);
+            setWeatherOptions(updated);
+            return normalizeWeatherTag(trimmed) ?? trimmed;
+          }}
+          onAddSnowOption={async (name) => {
+            const trimmed = name.trim();
+            if (!trimmed) return null;
+            const updated = await addSnowOption(trimmed);
+            setSnowOptions(updated);
+            return normalizeSnowCondition(trimmed) ?? trimmed;
+          }}
         />
         <div className="form-grid-2">
           <div className="form-field">

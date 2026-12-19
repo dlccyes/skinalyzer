@@ -778,7 +778,7 @@ function makeSyntheticSkiDay(): string {
     rainDayMm: 0,
   });
   assert.deepEqual(spring.weather, ["bluebird", "warm"]);
-  assert.deepEqual(spring.snow, ["spring"]);
+  assert.deepEqual(spring.snow, ["slush"]);
   assert.ok(lookupResortCoords("Palisades") != null);
   assert.ok(lookupResortCoords("Whistler") != null);
   console.log("Multi-select weather/snow note parser & inference test: PASS");
