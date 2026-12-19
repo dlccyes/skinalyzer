@@ -7,12 +7,88 @@ import {
   type WeatherTag,
 } from "@skinalyzer/core";
 
+interface TagOption<T extends string> {
+  id: T;
+  label: string;
+  icon: string;
+}
+
+interface TagSelectProps<T extends string> {
+  selected: T[];
+  options: TagOption<T>[];
+  placeholderEmpty: string;
+  placeholderMore?: string;
+  ariaLabel: string;
+  onChange: (next: T[]) => void;
+}
+
+function TagSelect<T extends string>({
+  selected,
+  options,
+  placeholderEmpty,
+  placeholderMore = "+ Add…",
+  ariaLabel,
+  onChange,
+}: TagSelectProps<T>) {
+  const selectedSet = new Set<T>(selected);
+  const selectedOpts = options.filter((o) => selectedSet.has(o.id));
+  const availableOpts = options.filter((o) => !selectedSet.has(o.id));
+
+  const addTag = (id: T) => {
+    if (!id || selectedSet.has(id)) return;
+    const nextSet = new Set<T>(selected);
+    nextSet.add(id);
+    onChange(options.map((o) => o.id).filter((optId) => nextSet.has(optId)));
+  };
+
+  const removeTag = (id: T) => {
+    onChange(selected.filter((s) => s !== id));
+  };
+
+  return (
+    <div className="tag-select-box" role="group" aria-label={ariaLabel}>
+      {selectedOpts.map((opt) => (
+        <span key={opt.id} className="tag-pill">
+          <span aria-hidden="true">{opt.icon}</span>
+          <span>{opt.label}</span>
+          <button
+            type="button"
+            className="tag-pill-remove"
+            aria-label={`Remove ${opt.label}`}
+            onClick={() => removeTag(opt.id)}
+          >
+            ✕
+          </button>
+        </span>
+      ))}
+      {availableOpts.length > 0 && (
+        <select
+          className={`tag-add-select${selectedOpts.length === 0 ? " is-empty" : ""}`}
+          aria-label={`Add ${ariaLabel.toLowerCase()}`}
+          value=""
+          onChange={(e) => {
+            if (e.target.value) addTag(e.target.value as T);
+          }}
+        >
+          <option value="">{selectedOpts.length === 0 ? placeholderEmpty : placeholderMore}</option>
+          {availableOpts.map((opt) => (
+            <option key={opt.id} value={opt.id}>
+              {opt.icon} {opt.label}
+            </option>
+          ))}
+        </select>
+      )}
+    </div>
+  );
+}
+
 interface Props {
   weather: WeatherTag[];
   snow: SnowCondition[];
   weatherMeta?: SessionWeatherMeta;
   units: UnitSystem;
   autoBusy?: boolean;
+  stacked?: boolean;
   onWeatherChange: (next: WeatherTag[]) => void;
   onSnowChange: (next: SnowCondition[]) => void;
   onAutoFill?: () => void;
@@ -52,33 +128,41 @@ export function ConditionsEditor({
   weatherMeta,
   units,
   autoBusy = false,
+  stacked = false,
   onWeatherChange,
   onSnowChange,
   onAutoFill,
 }: Props) {
-  const toggleWeather = (tag: WeatherTag) => {
-    const set = new Set(weather);
-    if (set.has(tag)) set.delete(tag);
-    else set.add(tag);
-    const ordered = WEATHER_OPTIONS.map((o) => o.id).filter((id) => set.has(id));
-    onWeatherChange(ordered);
-  };
-
-  const toggleSnow = (cond: SnowCondition) => {
-    const set = new Set(snow);
-    if (set.has(cond)) set.delete(cond);
-    else set.add(cond);
-    const ordered = SNOW_OPTIONS.map((o) => o.id).filter((id) => set.has(id));
-    onSnowChange(ordered);
-  };
-
   const metaLine = weatherMeta ? formatMetaSummary(weatherMeta, units) : "";
 
   return (
     <div className="conditions-editor">
-      <div className="detail-field">
-        <div className="conditions-field-head">
-          <label className="detail-field-label">Weather</label>
+      <div className={stacked ? "form-grid-2" : "detail-field-pair"}>
+        <div className={stacked ? "form-field" : "detail-field detail-field-top"}>
+          <label className={stacked ? undefined : "detail-field-label"}>Weather</label>
+          <TagSelect
+            selected={weather}
+            options={WEATHER_OPTIONS}
+            placeholderEmpty="+ Add weather…"
+            ariaLabel="Weather"
+            onChange={onWeatherChange}
+          />
+        </div>
+
+        <div className={stacked ? "form-field" : "detail-field detail-field-top"}>
+          <label className={stacked ? undefined : "detail-field-label"}>Snow</label>
+          <TagSelect
+            selected={snow}
+            options={SNOW_OPTIONS}
+            placeholderEmpty="+ Add snow…"
+            ariaLabel="Snow"
+            onChange={onSnowChange}
+          />
+        </div>
+      </div>
+
+      {(metaLine || onAutoFill) && (
+        <div className="conditions-meta-row">
           {metaLine && <span className="weather-meta-hint">{metaLine}</span>}
           {onAutoFill && (
             <button
@@ -92,45 +176,7 @@ export function ConditionsEditor({
             </button>
           )}
         </div>
-        <div className="conditions-chips" role="group" aria-label="Weather conditions">
-          {WEATHER_OPTIONS.map((opt) => {
-            const active = weather.includes(opt.id);
-            return (
-              <button
-                key={opt.id}
-                type="button"
-                className={`condition-chip${active ? " active" : ""}`}
-                aria-pressed={active}
-                onClick={() => toggleWeather(opt.id)}
-              >
-                <span aria-hidden="true">{opt.icon}</span>
-                <span>{opt.label}</span>
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      <div className="detail-field">
-        <label className="detail-field-label">Snow</label>
-        <div className="conditions-chips" role="group" aria-label="Snow conditions">
-          {SNOW_OPTIONS.map((opt) => {
-            const active = snow.includes(opt.id);
-            return (
-              <button
-                key={opt.id}
-                type="button"
-                className={`condition-chip${active ? " active" : ""}`}
-                aria-pressed={active}
-                onClick={() => toggleSnow(opt.id)}
-              >
-                <span aria-hidden="true">{opt.icon}</span>
-                <span>{opt.label}</span>
-              </button>
-            );
-          })}
-        </div>
-      </div>
+      )}
     </div>
   );
 }

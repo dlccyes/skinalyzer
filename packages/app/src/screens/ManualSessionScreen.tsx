@@ -170,15 +170,14 @@ export function ManualSessionScreen() {
           <label>Gear</label>
           <input type="text" className="site-select" value={gear} onChange={(e) => setGear(e.target.value)} placeholder="Skis or snowboard" />
         </div>
-        <div className="form-field">
-          <ConditionsEditor
-            weather={weather}
-            snow={snow}
-            units={units}
-            onWeatherChange={setWeather}
-            onSnowChange={setSnow}
-          />
-        </div>
+        <ConditionsEditor
+          weather={weather}
+          snow={snow}
+          units={units}
+          stacked
+          onWeatherChange={setWeather}
+          onSnowChange={setSnow}
+        />
         <div className="form-grid-2">
           <div className="form-field">
             <label>Runs</label>
