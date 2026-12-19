@@ -210,7 +210,10 @@ export function computeDerived(fixes: Fix[], opts?: DeriveOptions): Derived {
       hs = Math.sqrt(Math.max(0, rawSpd * rawSpd - vs * vs));
     } else {
       hs = rawSpd;
-      speed[i] = hs >= 0.5 ? Math.min(Math.hypot(hs, vs), MAX_PLAUSIBLE_SPEED_MS) : hs;
+      // Ignore corrupt verticalSpeed spikes (e.g. a +1000 m GPS altitude re-lock jump where
+      // |vs| > 25 m/s or steeper than 60 deg) so they never inflate 3D speed or distance.
+      const vsPlausible = Math.abs(vs) <= 25 && Math.abs(vs) <= hs * 1.75 ? vs : 0;
+      speed[i] = hs >= 0.5 ? Math.min(Math.hypot(hs, vsPlausible), MAX_PLAUSIBLE_SPEED_MS) : hs;
     }
 
     if (i > 0) {
@@ -218,7 +221,8 @@ export function computeDerived(fixes: Fix[], opts?: DeriveOptions): Derived {
       if (d2 <= 0) {
         cumDist[i] = cumDist[i - 1];
       } else if (dt[i] <= GAP_BREAK_SEC && hs >= 0.5) {
-        const dzSmooth = vs * dt[i];
+        const vsPlausible = Math.abs(vs) <= 25 && Math.abs(vs) <= hs * 1.75 ? vs : 0;
+        const dzSmooth = vsPlausible * dt[i];
         cumDist[i] = cumDist[i - 1] + Math.hypot(d2, dzSmooth);
       } else {
         cumDist[i] = cumDist[i - 1] + d2;

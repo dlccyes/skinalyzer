@@ -649,6 +649,42 @@ function makeSyntheticSkiDay(): string {
   console.log("Balanced median, sparse 1-fix despike & post-gap guard test: PASS");
 }
 
+// 1o. Huge +1000 m altitude re-lock jump during a slow traverse must NOT inflate maxSpeed to 198 km/h,
+//     and a fast shallow parking-lot drive (>30 km/h at <6°) must NOT be detected as a lift
+{
+  const pts: string[] = [];
+  let t = Date.parse("2026-12-18T22:00:00-08:00");
+  let lat = 39.250;
+  const lon = -120.145;
+  let alt = 1030;
+  const push = (dtSec: number, dLat: number, nextAlt: number) => {
+    t += dtSec * 1000;
+    lat += dLat;
+    alt = nextAlt;
+    const d = new Date(t - 8 * 3600_000);
+    const pad = (n: number) => String(n).padStart(2, "0");
+    const iso = `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}T${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}-08:00`;
+    pts.push(`<trkpt lat="${lat.toFixed(6)}" lon="${lon.toFixed(6)}"><ele>${alt.toFixed(1)}</ele><time>${iso}</time></trkpt>`);
+  };
+
+  // Normal ski run (~10 m/s = 36 km/h) with a mid-run +1000 m altitude jump during a slow 5 m/s stretch
+  for (let i = 0; i < 30; i++) push(2, -0.00018, 2500 - 5 * i);
+  for (let i = 0; i < 6; i++) push(3, -0.00013, 1030 + i);
+  for (let i = 0; i < 6; i++) push(3, -0.00013, 2040 + i);
+  for (let i = 0; i < 30; i++) push(2, -0.00018, 2040 - 5 * i);
+  // 70 s drive uphill on a 4.5° road at ~38 km/h (10.5 m/s, +58 m gain over ~735 m)
+  for (let i = 1; i <= 35; i++) push(2, 0.00019, 1890 + (58 * i) / 35);
+
+  const gpx = `<?xml version="1.0" encoding="UTF-8"?><gpx version="1.1" creator="Slopes" xmlns="http://www.topografix.com/GPX/1/1"><trk><name>Alt jump &amp; road drive</name><trkseg>${pts.join("")}</trkseg></trk></gpx>`;
+  const analysed = analyzeTrack(parseGPX(gpx, "alt-jump-road.gpx"));
+  assert.ok(
+    analysed.stats.maxSpeed * 3.6 < 55,
+    `Expected maxSpeed < 55 km/h despite +1000m altitude jump, got ${(analysed.stats.maxSpeed * 3.6).toFixed(1)} km/h`,
+  );
+  assert.equal(analysed.lifts.length, 0, `Expected fast shallow road drive rejected as lift, got ${analysed.lifts.length}`);
+  console.log("Vertical-glitch speed clamp & road-drive lift filter test: PASS");
+}
+
 // 2. Sample GPX test if bundled sample exists
 const samplePath = resolve(import.meta.dirname ?? ".", "../../../apps/web/public/sample-day.gpx");
 if (existsSync(samplePath)) {

@@ -18,6 +18,7 @@ const RUN_MIN_SPEED_MS = 1.2;
 const MIN_SKI_PITCH_DEG = 1.5;
 const MAX_SKI_PITCH_DEG = 52;
 const LIFT_VARIO_THRESHOLD = 0.25;
+const MAX_LIFT_VARIO_MS = 7.0; // even the fastest aerial trams climb <= ~5 m/s; rejects +1000 m GPS altitude jumps
 const MAX_LIFT_SPEED_MS = 15.0; // ~54 km/h (covers express chairs, gondolas, and fast aerial trams)
 const MAX_RUN_AVG_SPEED_MS = 40.0; // ~144 km/h (filters out highway drives)
 const OPPOSITE_EXCURSION_M = 20;
@@ -306,6 +307,7 @@ export function detectPhases(
       labels[i] = "run";
     } else if (
       d.verticalSpeed[i] > LIFT_VARIO_THRESHOLD &&
+      d.verticalSpeed[i] <= MAX_LIFT_VARIO_MS &&
       d.speed[i] >= 0.8 &&
       d.speed[i] <= MAX_LIFT_SPEED_MS
     ) {
@@ -334,9 +336,12 @@ export function detectPhases(
     const verticalGain = endAlt - startAlt;
     const distance = d.cumDist[e] - d.cumDist[s];
     const avgSpeed = duration > 0 ? distance / duration : 0;
-    if (duration < 30 || verticalGain < cfg.minLiftVertM || avgSpeed > MAX_LIFT_SPEED_MS) continue;
+    const climbRate = duration > 0 ? verticalGain / duration : 0;
+    if (duration < 30 || verticalGain < cfg.minLiftVertM || avgSpeed > MAX_LIFT_SPEED_MS || climbRate > MAX_LIFT_VARIO_MS) continue;
 
     const avgPitchDeg = Math.asin(Math.min(1, verticalGain / Math.max(distance, verticalGain, 1))) * (180 / Math.PI);
+    // Reject fast shallow road/parking-lot drives (no chairlift/gondola climbs >30 km/h at <6 deg)
+    if (avgPitchDeg < 6.0 && avgSpeed > 8.5) continue;
     const maxPitchDeg = Math.max(avgPitchDeg, maxGeometricPitchDeg(fixes, d, s, e, -1, 15));
     const straightDistance = haversine(fixes[s].lat, fixes[s].lon, fixes[e].lat, fixes[e].lon);
     lifts.push({
