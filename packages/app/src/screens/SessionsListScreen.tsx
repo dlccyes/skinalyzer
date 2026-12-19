@@ -27,7 +27,8 @@ import { AppTabs } from "../components/AppTabs";
 import { SessionsTable } from "../components/SessionsTable";
 import { ColumnConfigSheet } from "../components/ColumnConfigSheet";
 import { FilterBar } from "../components/FilterBar";
-import { ImportButton } from "../components/ImportButton";
+import { useTrackImport } from "../useTrackImport";
+import { DuplicateDialog } from "../components/DuplicateDialog";
 import { DriveSyncPill } from "../components/DriveSyncPill";
 import { PullToRefresh } from "../components/PullToRefresh";
 import {
@@ -73,6 +74,7 @@ export function SessionsListScreen() {
     setSessions([...doc.sessions]);
     setSettings({ ...cfg });
   };
+  const importer = useTrackImport(reload);
 
   useEffect(() => {
     let cancelled = false;
@@ -309,14 +311,13 @@ export function SessionsListScreen() {
             Columns
           </button>
           <DriveSyncPill />
-          <ImportButton onImported={reload} />
           {getPlatform().tracker && (
             <button
               type="button"
               className={`btn btn-sm header-record ${liveStatus?.active ? "btn-live-active" : "btn-ghost"}`}
               onClick={() => navigate("/live")}
               aria-label={liveStatus?.active ? "Return to live recording" : "Record"}
-              title={liveStatus?.active ? "Return to live recording" : "Record a GPS track"}
+              title={liveStatus?.active ? "Return to live recording" : "Live GPS Tracking"}
             >
               <span className={`live-dot${liveStatus?.active ? (liveStatus.paused ? " live-dot-paused" : "") : " live-dot-idle"}`} aria-hidden="true" />
             </button>
@@ -357,7 +358,8 @@ export function SessionsListScreen() {
           </button>
           <button
             type="button"
-            className="btn btn-sm btn-ghost header-btn-narrow"
+            className="btn btn-sm btn-ghost"
+            aria-expanded={showOverflowMenu}
             onClick={() => setShowOverflowMenu(true)}
             aria-label="More actions"
           >
@@ -370,6 +372,25 @@ export function SessionsListScreen() {
 
       {dragActive && (
         <div className="drop-banner">Drop GPX ski track files to import…</div>
+      )}
+      {importer.busy && (
+        <div className="drop-banner" role="status">
+          Importing GPX{importer.progress && ` ${importer.progress}`}…
+        </div>
+      )}
+      {importer.errors.length > 0 && (
+        <div className="error-banner import-errors" role="alert">
+          {importer.errors.map((error, i) => <div key={i}>{error}</div>)}
+          <button type="button" className="btn btn-xs btn-ghost" onClick={importer.dismissErrors}>Dismiss</button>
+        </div>
+      )}
+      {importer.pending && (
+        <DuplicateDialog
+          fileName={importer.pending.fileName}
+          onReplace={() => importer.resolveDuplicate("replace")}
+          onKeep={() => importer.resolveDuplicate("keep")}
+          onCancel={() => importer.resolveDuplicate("cancel")}
+        />
       )}
       {dropBusy && (
         <div className="drop-banner">Importing dropped GPX files…</div>
@@ -557,11 +578,17 @@ export function SessionsListScreen() {
               <button type="button" className="btn btn-sm btn-ghost" onClick={() => setShowOverflowMenu(false)}>✕</button>
             </div>
             <div className="overflow-menu-items">
-              {getPlatform().tracker && (
-                <button type="button" className="overflow-menu-item" onClick={() => { navigate("/live"); setShowOverflowMenu(false); }}>
-                  {liveStatus?.active ? "🔴 Return to Live Track" : "🔴 Live GPS Tracking"}
-                </button>
-              )}
+              <button
+                type="button"
+                className="overflow-menu-item"
+                disabled={importer.busy}
+                onClick={() => {
+                  setShowOverflowMenu(false);
+                  void importer.handleImport();
+                }}
+              >
+                + Import GPX
+              </button>
               <button type="button" className="overflow-menu-item" onClick={() => { setShowColumnSheet(true); setShowOverflowMenu(false); }}>
                 Columns
               </button>

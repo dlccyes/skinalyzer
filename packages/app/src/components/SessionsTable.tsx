@@ -239,7 +239,7 @@ export function SessionsTable({
               <tr>
                 <td colSpan={Math.max(1, columns.filter((c) => c.visible).length)} className="empty-row">
                   <div className="empty-state">
-                    <p>No ski days yet — drop Slopes or Ski Tracks <code>.gpx</code> files anywhere, or tap <b>+ Import GPX</b>.</p>
+                    <p>No ski days yet — drop Slopes or Ski Tracks <code>.gpx</code> files anywhere, or tap <b>⋯ → + Import GPX</b>.</p>
                     {onTrySample && (
                       <button
                         type="button"
