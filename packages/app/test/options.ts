@@ -79,3 +79,15 @@ assert.equal(gear.find((entry) => entry.label === "Other")?.value, 3);
 assert.equal(applyFilters(days, [missingSnow]).length, 2);
 assert.deepEqual(applyFilters(days, [missingSnow, { ...missingSnow, field: "gear" }]), [days[11]]);
 console.log("Unknown filters, blank values and Other totals: PASS");
+
+const mixed = [
+  { ...sessions[0], trackRef: "track-1", trackName: "Morning laps", fileName: "Tahoe.gpx" },
+  { ...sessions[1], trackRef: "", manual: true },
+];
+assert.deepEqual(applyFilters(mixed, [{ field: "trackRef", op: "hasTrack", value: "" }]), [mixed[0]]);
+assert.deepEqual(applyFilters(mixed, [{ field: "trackRef", op: "noTrack", value: "" }, missingSnow]), [mixed[1]]);
+for (const value of ["tahoe", "LAPS"]) {
+  assert.deepEqual(applyFilters(mixed, [{ field: "trackRef", op: "contains", value }]), [mixed[0]]);
+}
+assert.deepEqual(applyFilters(mixed, []), mixed);
+console.log("GPS availability, track search and reset: PASS");

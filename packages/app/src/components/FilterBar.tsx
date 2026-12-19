@@ -2,7 +2,6 @@ import {
   ALL_FIELDS,
   FIELD_LABELS,
   FIELD_TYPES,
-  type FieldId,
   type FilterFieldType,
   type FilterOp,
   type FilterRule,
@@ -39,6 +38,8 @@ const OP_LABELS: Record<FilterOp, string> = {
   contains: "contains",
   equals: "is",
   isUnknown: "is unknown",
+  hasTrack: "has GPS data",
+  noTrack: "has no GPS data",
   gte: "≥",
   lte: "≤",
   between: "between",
@@ -113,7 +114,7 @@ function ValueInput({
   creators,
   onChange,
 }: ValueInputProps) {
-  if (rule.op === "isUnknown") return null;
+  if (rule.op === "isUnknown" || rule.op === "hasTrack" || rule.op === "noTrack") return null;
   const ul = unitLabel(type, units);
 
   if (type === "enum") {
@@ -177,7 +178,7 @@ function ValueInput({
         className="filter-value"
         value={String(rule.value)}
         onChange={(e) => onChange(e.target.value)}
-        placeholder="value"
+        placeholder={rule.field === "trackRef" ? "Track name or filename" : "value"}
       />
     );
   }
@@ -235,35 +236,48 @@ export function FilterBar({
   snowOptions = DEFAULT_SNOW_OPTION_IDS,
   creators,
 }: Props) {
+  const track = filters.find((rule) => rule.field === "trackRef" && rule.op !== "contains");
+  const setTrack = (op?: "hasTrack" | "noTrack") => {
+    const rest = filters.filter((rule) => rule !== track);
+    onChange(op ? [...rest, { field: "trackRef", op, value: "" }] : rest);
+  };
+  const rules = filters.filter((rule) => rule !== track);
+
   const addFilter = () => {
     onChange([...filters, { field: "resort", op: "equals", value: "" }]);
   };
 
-  const updateFilter = (i: number, patch: Partial<FilterRule>) => {
-    onChange(filters.map((f, idx) => (idx === i ? { ...f, ...patch } : f)));
+  const updateFilter = (target: FilterRule, patch: Partial<FilterRule>) => {
+    onChange(filters.map((f) => (f === target ? { ...f, ...patch } : f)));
   };
 
-  const removeFilter = (i: number) => {
-    onChange(filters.filter((_, idx) => idx !== i));
+  const removeFilter = (target: FilterRule) => {
+    onChange(filters.filter((f) => f !== target));
   };
 
   return (
     <div className="filter-bar">
+      <div className="track-scope" role="group" aria-label="GPS track availability">
+        <button type="button" aria-pressed={!track} onClick={() => setTrack()}>All days</button>
+        <button type="button" aria-pressed={track?.op === "hasTrack"} onClick={() => setTrack("hasTrack")}>With GPS</button>
+        <button type="button" aria-pressed={track?.op === "noTrack"} onClick={() => setTrack("noTrack")}>Without GPS</button>
+      </div>
       <div className="filter-rules">
-        {filters.map((rule, i) => {
-          const type = FIELD_TYPES[rule.field];
-          const ops = opsFor(type);
+        {rules.map((rule, i) => {
+          const type = rule.field === "trackRef" ? "text" : FIELD_TYPES[rule.field];
+          const ops: FilterOp[] = rule.field === "trackRef" ? ["contains"] : opsFor(type);
           return (
             <div key={i} className="filter-rule">
               <select
                 className="filter-pill"
                 value={rule.field}
                 onChange={(e) => {
-                  const field = e.target.value as FieldId;
-                  const t = FIELD_TYPES[field];
-                  updateFilter(i, { field, op: opsFor(t)[0], value: "" });
+                  const field = e.target.value as FilterRule["field"];
+                  const t = field === "trackRef" ? "text" : FIELD_TYPES[field];
+                  updateFilter(rule, { field, op: opsFor(t)[0], value: "" });
                 }}
               >
+                <option value="trackRef">Track name</option>
                 {ALL_FIELDS.map((f) => (
                   <option key={f} value={f}>{FIELD_LABELS[f]}</option>
                 ))}
@@ -274,7 +288,7 @@ export function FilterBar({
                 onChange={(e) => {
                   const op = e.target.value as FilterOp;
                   const val = op === "between" ? ([0, 0] as [number, number]) : "";
-                  updateFilter(i, { op, value: val });
+                  updateFilter(rule, { op, value: val });
                 }}
               >
                 {ops.map((op) => <option key={op} value={op}>{OP_LABELS[op]}</option>)}
@@ -291,18 +305,16 @@ export function FilterBar({
                 weatherOptions={weatherOptions}
                 snowOptions={snowOptions}
                 creators={creators}
-                onChange={(value) => updateFilter(i, { value })}
+                onChange={(value) => updateFilter(rule, { value })}
               />
-              <button type="button" className="btn btn-xs btn-ghost filter-remove" onClick={() => removeFilter(i)}>✕</button>
+              <button type="button" className="btn btn-xs btn-ghost filter-remove" onClick={() => removeFilter(rule)}>✕</button>
             </div>
           );
         })}
       </div>
       <div className="filter-actions">
         <button type="button" className="btn btn-sm" onClick={addFilter}>+ Add filter</button>
-        {filters.length > 0 && (
-          <button type="button" className="btn btn-sm btn-ghost" onClick={() => onChange([])}>Clear all</button>
-        )}
+
       </div>
     </div>
   );

@@ -57,12 +57,12 @@ export interface ColumnConfig {
 }
 
 export type FilterOp =
-  | "contains" | "equals" | "isUnknown"
+  | "contains" | "equals" | "isUnknown" | "hasTrack" | "noTrack"
   | "gte" | "lte" | "between"
   | "dateOnOrAfter" | "dateOnOrBefore";
 
 export interface FilterRule {
-  field: FieldId;
+  field: FieldId | "trackRef";
   op: FilterOp;
   value: string | number | [number, number];
 }

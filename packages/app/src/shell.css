@@ -156,7 +156,6 @@ html, body, #root {
   font-weight: 500;
 }
 .btn-ghost:hover:not(:disabled) { border-color: var(--clr-accent); }
-.btn-active-filter { border-color: var(--clr-accent); color: var(--clr-accent); }
 
 .btn-sm { padding: 5px 10px; font-size: 13px; }
 .btn-xs { padding: 2px 6px; font-size: 11px; }
@@ -571,14 +570,6 @@ body:has(.picker-panel[open]) { overflow: hidden; }
   cursor: pointer;
 }
 .overflow-menu-item:last-child { border-bottom: none; }
-.overflow-menu-badge {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--clr-accent);
-  background: rgba(56, 189, 248, 0.16);
-  border-radius: 10px;
-  padding: 2px 8px;
-}
 
 .dialog-card {
   align-self: center;
@@ -596,7 +587,45 @@ body:has(.picker-panel[open]) { overflow: hidden; }
 .dialog-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
 
 /* ── Filter bar ───────────────────────────────────── */
+.track-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--clr-border);
+  font-size: 12px;
+  color: var(--clr-muted);
+  flex-wrap: wrap;
+}
+.track-tools .btn { gap: 6px; min-height: 34px; }
+.track-tools button[aria-expanded="true"], .track-tools .track-reset {
+  color: var(--clr-accent);
+  background: #38bdf815;
+  border-color: #38bdf84d;
+}
+.track-reset { margin-left: auto; }
+.track-scope {
+  display: flex;
+  padding: 3px;
+  max-width: 380px;
+  border-radius: 10px;
+  background: var(--clr-bg);
+}
+.track-scope button {
+  flex: 1;
+  border: 0;
+  border-radius: 8px;
+  min-height: 34px;
+  font: inherit;
+  font-size: 13px;
+  color: var(--clr-muted);
+  background: transparent;
+  cursor: pointer;
+}
+.track-scope button[aria-pressed="true"] { background: var(--clr-border); color: var(--clr-text); }
 .filter-bar {
+  max-height: 42dvh;
+  overflow-y: auto;
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -614,7 +643,7 @@ body:has(.picker-panel[open]) { overflow: hidden; }
   padding: 4px 8px;
   font-size: 13px;
 }
-.filter-value { min-width: 84px; }
+.filter-value { min-width: 84px; max-width: 100%; }
 .filter-value-sm { min-width: 60px; width: 74px; }
 .filter-sep { color: var(--clr-muted); padding: 0 2px; }
 .filter-unit { color: var(--clr-muted); font-size: 12px; }

@@ -307,13 +307,6 @@ export function SessionsListScreen() {
           </button>
           <button
             type="button"
-            className={`btn btn-sm btn-ghost header-btn-wide${settings.filters.length > 0 ? " btn-active-filter" : ""}`}
-            onClick={() => setShowFilters((v) => !v)}
-          >
-            {showFilters ? "Hide filters" : settings.filters.length > 0 ? `Filter (${settings.filters.length})` : "Filter"}
-          </button>
-          <button
-            type="button"
             className="btn btn-sm btn-ghost header-btn-wide"
             onClick={() => setShowColumnSheet(true)}
           >
@@ -404,6 +397,23 @@ export function SessionsListScreen() {
         </button>
       )}
 
+      <div className="track-tools">
+        <button type="button" className="btn btn-sm btn-ghost" aria-expanded={showFilters}
+          onClick={() => setShowFilters((v) => !v)}>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+            strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+            <path d="M3 6h18M6 12h12M10 18h4" />
+          </svg>
+          Filter tracks{settings.filters.length > 0 && ` (${settings.filters.length})`}
+        </button>
+        <span role="status">{filtered.length} of {sessions.length} days</span>
+        {settings.filters.length > 0 && (
+          <button type="button" className="btn btn-sm btn-ghost track-reset" onClick={() => {
+            void persistSettings({ ...settings, filters: [] });
+            setShowFilters(false);
+          }}>Reset</button>
+        )}
+      </div>
       {showFilters && (
         <FilterBar
           filters={settings.filters}
@@ -509,18 +519,22 @@ export function SessionsListScreen() {
           </div>
         )}
 
-        <SessionsTable
-          sessions={filtered}
-          sortRule={settings.sort}
-          columns={settings.columns}
-          units={settings.units}
-          dateFormat={settings.dateFormat}
-          resortAliases={settings.resortAliases}
-          onSortChange={(sort) => persistSettings({ ...settings, sort })}
-          onDeleteSession={handleDeleteSession}
-          onTrySample={getPlatform().loadSampleTrack ? handleTrySample : undefined}
-          sampleLoading={sampleLoading}
-        />
+        {settings.filters.length > 0 && !filtered.length ? (
+          <div className="empty-state">No ski days match these filters.</div>
+        ) : (
+          <SessionsTable
+            sessions={filtered}
+            sortRule={settings.sort}
+            columns={settings.columns}
+            units={settings.units}
+            dateFormat={settings.dateFormat}
+            resortAliases={settings.resortAliases}
+            onSortChange={(sort) => persistSettings({ ...settings, sort })}
+            onDeleteSession={handleDeleteSession}
+            onTrySample={getPlatform().loadSampleTrack ? handleTrySample : undefined}
+            sampleLoading={sampleLoading}
+          />
+        )}
       </PullToRefresh>
 
       {toastMsg && (
@@ -552,10 +566,6 @@ export function SessionsListScreen() {
               )}
               <button type="button" className="overflow-menu-item" onClick={() => { navigate("/heatmap"); setShowOverflowMenu(false); }}>
                 🗺️ Multi-day Heatmap
-              </button>
-              <button type="button" className="overflow-menu-item" onClick={() => { setShowFilters((v) => !v); setShowOverflowMenu(false); }}>
-                <span>Filter</span>
-                {settings.filters.length > 0 && <span className="overflow-menu-badge">{settings.filters.length}</span>}
               </button>
               <button type="button" className="overflow-menu-item" onClick={() => { setShowColumnSheet(true); setShowOverflowMenu(false); }}>
                 Columns

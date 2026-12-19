@@ -5,6 +5,13 @@ export function makeFilterFn(rule: FilterRule): (rec: SkiSessionRecord) => boole
   const { field, op, value } = rule;
   const key = field as keyof SkiSessionRecord;
   return (rec) => {
+    if (field === "trackRef") {
+      const hasTrack = !rec.manual && !!rec.trackRef;
+      if (op === "hasTrack") return hasTrack;
+      if (op === "noTrack") return !hasTrack;
+      const query = String(value).trim().toLowerCase();
+      return !query || (hasTrack && [rec.trackName, rec.fileName].some((name) => name?.toLowerCase().includes(query)));
+    }
     const raw = rec[key];
     if (op === "isUnknown") {
       return raw == null || (Array.isArray(raw) ? !raw.some((t) => t.trim()) : !String(raw).trim());
