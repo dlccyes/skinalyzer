@@ -1,3 +1,4 @@
+import { normalizeResortName } from "@skinalyzer/core";
 import type { FilterRule, SkiSessionRecord } from "./model";
 
 export function makeFilterFn(rule: FilterRule): (rec: SkiSessionRecord) => boolean {
@@ -7,6 +8,9 @@ export function makeFilterFn(rule: FilterRule): (rec: SkiSessionRecord) => boole
     const raw = rec[key];
     if (op === "equals" && value === "") return true;
     if (raw == null) return false;
+    if (field === "resort" && op === "equals") {
+      return normalizeResortName(String(raw)).toLowerCase() === normalizeResortName(String(value)).toLowerCase();
+    }
     if (op === "contains") return String(raw).toLowerCase().includes(String(value).toLowerCase());
     if (op === "equals") return String(raw).toLowerCase() === String(value).toLowerCase();
     const num = typeof raw === "number" ? raw : parseFloat(String(raw));

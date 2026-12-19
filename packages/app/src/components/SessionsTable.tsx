@@ -22,13 +22,18 @@ import {
   formatDate,
   formatDuration,
   formatDurationHM,
+  formatResortName,
   makeFormatter,
   type UnitSystem,
 } from "@skinalyzer/core";
 
 const helper = createColumnHelper<SkiSessionRecord>();
 
-function buildColumns(units: UnitSystem, dateFormat: "dmy" | "ymd") {
+function buildColumns(
+  units: UnitSystem,
+  dateFormat: "dmy" | "ymd",
+  resortAliases?: Record<string, string>,
+) {
   const fmt = makeFormatter(units);
 
   const col = (
@@ -56,7 +61,7 @@ function buildColumns(units: UnitSystem, dateFormat: "dmy" | "ymd") {
         `${formatDate(r.startTime, r.tzOffsetMinutes ?? 0, dateFormat)} ${formatClockHM(r.startTime, r.tzOffsetMinutes ?? 0)}`,
       (rows) => `Total · ${rows.length} day${rows.length === 1 ? "" : "s"}`,
     ),
-    col("resort", (r) => r.resort || "—"),
+    col("resort", (r) => (r.resort ? formatResortName(r.resort, resortAliases) : "—")),
     col("season", (r) => r.season || "—"),
     col("activity", (r) => <span style={{ textTransform: "capitalize" }}>{r.activity}</span>),
     col("gear", (r) => r.gear || "—"),
@@ -127,6 +132,7 @@ interface Props {
   columns: ColumnConfig[];
   units: UnitSystem;
   dateFormat: "dmy" | "ymd";
+  resortAliases?: Record<string, string>;
   onSortChange: (s: SortRule) => void;
   onDeleteSession: (id: string) => void;
   onTrySample?: () => void;
@@ -139,6 +145,7 @@ export function SessionsTable({
   columns,
   units,
   dateFormat,
+  resortAliases,
   onSortChange,
   onDeleteSession,
   onTrySample,
@@ -150,7 +157,10 @@ export function SessionsTable({
     { id: sortRule.field, desc: sortRule.dir === "desc" },
   ]);
 
-  const tableColumns = useMemo(() => buildColumns(units, dateFormat), [units, dateFormat]);
+  const tableColumns = useMemo(
+    () => buildColumns(units, dateFormat, resortAliases),
+    [units, dateFormat, resortAliases],
+  );
   const columnOrder = useMemo<ColumnOrderState>(() => columns.map((c) => c.id), [columns]);
   const columnVisibility = useMemo<VisibilityState>(
     () => Object.fromEntries(columns.map((c) => [c.id, c.visible])),

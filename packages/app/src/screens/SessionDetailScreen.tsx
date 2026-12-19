@@ -6,6 +6,7 @@ import {
   formatDate,
   formatDuration,
   formatDurationHM,
+  formatResortName,
   makeFormatter,
   parseGPX,
 } from "@skinalyzer/core";
@@ -291,8 +292,9 @@ export function SessionDetailScreen() {
     </>
   ) : null;
 
+  const displayResort = rec?.resort ? formatResortName(rec.resort, fullSettings?.resortAliases) : "";
   const title = rec
-    ? `${formatDate(rec.startTime, rec.tzOffsetMinutes ?? 0, dateFormat)}${rec.resort ? ` · ${rec.resort}` : ""}`
+    ? `${formatDate(rec.startTime, rec.tzOffsetMinutes ?? 0, dateFormat)}${displayResort ? ` · ${displayResort}` : ""}`
     : "Ski Day";
 
   return (

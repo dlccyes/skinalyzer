@@ -4,7 +4,9 @@ import { resolve } from "node:path";
 import {
   aggregateTrailAnalyses,
   analyzeTrack,
+  formatResortName,
   matchSessionToTrailMap,
+  normalizeResortName,
   parseGPX,
   parseGPXTracks,
   parseOverpassTrailMap,
@@ -555,7 +557,13 @@ function makeSyntheticSkiDay(): string {
   assert.equal(globalAgg.topTrails[0]?.visits, 2);
   const globalAdv = globalAgg.difficultyBreakdown.find((b) => b.difficulty === "advanced");
   assert.ok(globalAdv && Math.abs(globalAdv.fraction - adv.fraction) < 1e-6);
-  console.log("OSM trail/lift matching & global time-weighted difficulty test: PASS");
+  assert.equal(normalizeResortName("Palisades"), "Palisades Tahoe");
+  assert.equal(normalizeResortName("Squaw Valley"), "Palisades Tahoe");
+  assert.equal(normalizeResortName("Whistler"), "Whistler Blackcomb");
+  assert.equal(normalizeResortName("Les 3 Vallees"), "Les Trois Vallées");
+  assert.equal(formatResortName("Palisades", { "Palisades Tahoe": "Palisades" }), "Palisades");
+  assert.equal(formatResortName("Squaw Valley", { "Palisades Tahoe": "My Home Mtn" }), "My Home Mtn");
+  console.log("OSM trail/lift matching, resort aliases & global difficulty test: PASS");
 }
 
 // 2. Sample GPX test if bundled sample exists

@@ -1,0 +1,427 @@
+import { useEffect, useMemo, useState } from "react";
+import { useNavigate, useParams } from "react-router-dom";
+import {
+  aggregateTrailAnalyses,
+  formatDate,
+  formatDurationHM,
+  formatResortName,
+  makeFormatter,
+  normalizeResortName,
+} from "@skinalyzer/core";
+import { TimeBreakdownChart, TrailBreakdownPanel } from "@skinalyzer/ui";
+import { getSettings, loadDb, onDbChanged, saveSettings } from "../data/db";
+import { backfillMissingTrailAnalyses } from "../data/trailMap";
+import type { Settings, SkiSessionRecord } from "../data/model";
+import { DriveSyncPill } from "../components/DriveSyncPill";
+
+export function ResortDetailScreen() {
+  const { name } = useParams<{ name: string }>();
+  const navigate = useNavigate();
+  const officialName = useMemo(
+    () => normalizeResortName(decodeURIComponent(name ?? "")),
+    [name],
+  );
+
+  const [sessions, setSessions] = useState<SkiSessionRecord[]>([]);
+  const [settings, setSettings] = useState<Settings | null>(null);
+  const [aliasDraft, setAliasDraft] = useState("");
+  const [editingAlias, setEditingAlias] = useState(false);
+  const [aliasSaving, setAliasSaving] = useState(false);
+  const [trailMatchBusy, setTrailMatchBusy] = useState<{ done: number; total: number } | null>(null);
+
+  const reload = async () => {
+    const [doc, cfg] = await Promise.all([loadDb(), getSettings()]);
+    setSessions([...doc.sessions]);
+    setSettings({ ...cfg });
+    setAliasDraft(cfg.resortAliases?.[officialName] ?? "");
+  };
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      if (!cancelled) await reload();
+    })();
+    const unsub = onDbChanged(() => { void reload(); });
+    return () => { cancelled = true; unsub(); };
+  }, [officialName]);
+
+  const resortSessions = useMemo(
+    () =>
+      sessions
+        .filter((s) => s.resort && normalizeResortName(s.resort) === officialName)
+        .sort((a, b) => b.startTime - a.startTime),
+    [sessions, officialName],
+  );
+
+  const stats = useMemo(() => {
+    let totalDuration = 0;
+    let timeSkiing = 0;
+    let timeOnLift = 0;
+    let timeIdle = 0;
+    let totalVerticalDrop = 0;
+    let totalVerticalGain = 0;
+    let skiDistance = 0;
+    let runCount = 0;
+    let liftCount = 0;
+    let maxSpeed = 0;
+    let maxAlt = -Infinity;
+    let minAlt = Infinity;
+    let longestRunVert = 0;
+    let longestRunDist = 0;
+    let weightedAvgSpdNum = 0;
+    let weightedAvgSpdDen = 0;
+
+    for (const s of resortSessions) {
+      totalDuration += s.totalDuration;
+      timeSkiing += s.timeSkiing;
+      timeOnLift += s.timeOnLift;
+      timeIdle += s.timeIdle;
+      totalVerticalDrop += s.totalVerticalDrop;
+      totalVerticalGain += s.totalVerticalGain;
+      skiDistance += s.skiDistance;
+      runCount += s.runCount;
+      liftCount += s.liftCount;
+      if (s.maxSpeed > maxSpeed) maxSpeed = s.maxSpeed;
+      if (s.maxAlt > 0 && s.maxAlt > maxAlt) maxAlt = s.maxAlt;
+      if (s.minAlt > 0 && s.minAlt < minAlt) minAlt = s.minAlt;
+      if (s.longestRunVert > longestRunVert) longestRunVert = s.longestRunVert;
+      if (s.longestRunDist > longestRunDist) longestRunDist = s.longestRunDist;
+      if (s.avgSkiSpeed > 0 && s.skiDistance > 0) {
+        weightedAvgSpdNum += s.skiDistance;
+        weightedAvgSpdDen += s.skiDistance / s.avgSkiSpeed;
+      }
+    }
+
+    return {
+      days: resortSessions.length,
+      totalDuration,
+      timeSkiing,
+      timeOnLift,
+      timeIdle,
+      totalVerticalDrop,
+      totalVerticalGain,
+      skiDistance,
+      runCount,
+      liftCount,
+      maxSpeed,
+      avgSkiSpeed: weightedAvgSpdDen > 0 ? weightedAvgSpdNum / weightedAvgSpdDen : 0,
+      maxAlt: Number.isFinite(maxAlt) ? maxAlt : 0,
+      minAlt: Number.isFinite(minAlt) ? minAlt : 0,
+      longestRunVert,
+      longestRunDist,
+    };
+  }, [resortSessions]);
+
+  const bySeason = useMemo(() => {
+    const map = new Map<string, { season: string; days: number; vertical: number; runs: number; maxSpeed: number }>();
+    for (const s of resortSessions) {
+      const season = s.season ?? "Unknown";
+      const cur = map.get(season) ?? { season, days: 0, vertical: 0, runs: 0, maxSpeed: 0 };
+      cur.days += 1;
+      cur.vertical += s.totalVerticalDrop;
+      cur.runs += s.runCount;
+      if (s.maxSpeed > cur.maxSpeed) cur.maxSpeed = s.maxSpeed;
+      map.set(season, cur);
+    }
+    return [...map.values()].sort((a, b) => b.season.localeCompare(a.season));
+  }, [resortSessions]);
+
+  const gpxSessions = useMemo(() => resortSessions.filter((s) => !s.manual), [resortSessions]);
+  const matchedDays = useMemo(() => gpxSessions.filter((s) => !!s.trailAnalysis), [gpxSessions]);
+  const unmatchedCount = gpxSessions.length - matchedDays.length;
+  const trailAnalysis = useMemo(
+    () => (matchedDays.length > 0 ? aggregateTrailAnalyses(matchedDays) : null),
+    [matchedDays],
+  );
+
+  const fmt = useMemo(() => makeFormatter(settings?.units ?? "imperial"), [settings?.units]);
+  const dateFormat = settings?.dateFormat ?? "ymd";
+  const currentAlias = settings?.resortAliases?.[officialName]?.trim() || "";
+  const displayName = formatResortName(officialName, settings?.resortAliases);
+
+  const handleSaveAlias = async () => {
+    if (!settings) return;
+    setAliasSaving(true);
+    try {
+      const nextAliases = { ...(settings.resortAliases ?? {}) };
+      const trimmed = aliasDraft.trim();
+      if (!trimmed || trimmed.toLowerCase() === officialName.toLowerCase()) {
+        delete nextAliases[officialName];
+      } else {
+        nextAliases[officialName] = trimmed;
+      }
+      const updated: Settings = { ...settings, resortAliases: nextAliases };
+      await saveSettings(updated);
+      setSettings(updated);
+      setAliasDraft(nextAliases[officialName] ?? "");
+      setEditingAlias(false);
+    } finally {
+      setAliasSaving(false);
+    }
+  };
+
+  const handleBackfill = async () => {
+    if (trailMatchBusy || unmatchedCount <= 0) return;
+    setTrailMatchBusy({ done: 0, total: unmatchedCount });
+    try {
+      await backfillMissingTrailAnalyses(gpxSessions, (done, total) => {
+        setTrailMatchBusy({ done, total });
+      });
+      await reload();
+    } finally {
+      setTrailMatchBusy(null);
+    }
+  };
+
+  return (
+    <div className="screen">
+      <header className="app-header">
+        <button type="button" className="btn btn-sm btn-ghost" onClick={() => navigate("/resorts")}>
+          ← Resorts
+        </button>
+        <span className="app-title">{displayName}</span>
+        <div className="header-actions">
+          <DriveSyncPill />
+        </div>
+      </header>
+
+      <div className="tab-screen-body resort-detail-body">
+        {/* Official name & user alias card */}
+        <div className="card resort-identity-card">
+          <div className="resort-identity-row">
+            <div>
+              <div className="resort-identity-name">{displayName}</div>
+              <div className="resort-identity-sub">
+                Official name: <b>{officialName}</b>
+                {currentAlias ? ` · Alias: "${currentAlias}"` : " · No alias set"}
+              </div>
+            </div>
+            {!editingAlias && (
+              <button
+                type="button"
+                className="btn btn-xs btn-ghost"
+                onClick={() => {
+                  setAliasDraft(currentAlias);
+                  setEditingAlias(true);
+                }}
+              >
+                {currentAlias ? "Edit alias" : "+ Set alias"}
+              </button>
+            )}
+          </div>
+          {editingAlias && (
+            <div className="resort-alias-form">
+              <input
+                type="text"
+                className="site-select"
+                value={aliasDraft}
+                onChange={(e) => setAliasDraft(e.target.value)}
+                placeholder={`Display alias for ${officialName} (e.g. Palisades)`}
+              />
+              <button
+                type="button"
+                className="btn btn-sm"
+                disabled={aliasSaving}
+                onClick={handleSaveAlias}
+              >
+                {aliasSaving ? "Saving…" : "Save"}
+              </button>
+              {currentAlias && (
+                <button
+                  type="button"
+                  className="btn btn-sm btn-ghost"
+                  disabled={aliasSaving}
+                  onClick={() => {
+                    setAliasDraft("");
+                    void (async () => {
+                      if (!settings) return;
+                      const nextAliases = { ...(settings.resortAliases ?? {}) };
+                      delete nextAliases[officialName];
+                      const updated: Settings = { ...settings, resortAliases: nextAliases };
+                      await saveSettings(updated);
+                      setSettings(updated);
+                      setEditingAlias(false);
+                    })();
+                  }}
+                >
+                  Clear
+                </button>
+              )}
+              <button
+                type="button"
+                className="btn btn-sm btn-ghost"
+                onClick={() => setEditingAlias(false)}
+              >
+                Cancel
+              </button>
+            </div>
+          )}
+        </div>
+
+        {resortSessions.length === 0 ? (
+          <div className="empty-state">
+            <div className="empty-title">No sessions found for {officialName}</div>
+          </div>
+        ) : (
+          <>
+            {/* KPI summary grid */}
+            <div className="card">
+              <div className="stat-grid resort-stat-grid">
+                <div className="stat">
+                  <div className="stat-value">{stats.days}</div>
+                  <div className="stat-label">Ski days</div>
+                  <div className="stat-sub">{bySeason.length} {bySeason.length === 1 ? "season" : "seasons"}</div>
+                </div>
+                <div className="stat">
+                  <div className="stat-value">{fmt.vertical(stats.totalVerticalDrop)}</div>
+                  <div className="stat-label">Total vertical</div>
+                  <div className="stat-sub">{fmt.vertical(stats.totalVerticalDrop / Math.max(1, stats.days))} / day</div>
+                </div>
+                <div className="stat">
+                  <div className="stat-value">{stats.runCount}</div>
+                  <div className="stat-label">Total runs</div>
+                  <div className="stat-sub">{stats.liftCount} lifts</div>
+                </div>
+                <div className="stat">
+                  <div className="stat-value">{fmt.distance(stats.skiDistance, 1)}</div>
+                  <div className="stat-label">Ski distance</div>
+                  <div className="stat-sub">{fmt.distance(stats.skiDistance / Math.max(1, stats.days), 1)} / day</div>
+                </div>
+                <div className="stat">
+                  <div className="stat-value fast-val">{stats.maxSpeed > 0 ? fmt.speed(stats.maxSpeed) : "—"}</div>
+                  <div className="stat-label">Max speed PR</div>
+                  <div className="stat-sub">{stats.avgSkiSpeed > 0 ? `avg ${fmt.speed(stats.avgSkiSpeed)}` : ""}</div>
+                </div>
+                <div className="stat">
+                  <div className="stat-value">{formatDurationHM(stats.timeSkiing)}</div>
+                  <div className="stat-label">Skiing time</div>
+                  <div className="stat-sub">{formatDurationHM(stats.totalDuration)} total</div>
+                </div>
+                <div className="stat">
+                  <div className="stat-value">{stats.longestRunVert > 0 ? fmt.vertical(stats.longestRunVert) : "—"}</div>
+                  <div className="stat-label">Biggest run</div>
+                  <div className="stat-sub">{stats.longestRunDist > 0 ? fmt.distance(stats.longestRunDist, 1) : ""}</div>
+                </div>
+                <div className="stat">
+                  <div className="stat-value">{stats.maxAlt > 0 ? fmt.altitude(stats.maxAlt) : "—"}</div>
+                  <div className="stat-label">Peak altitude</div>
+                  <div className="stat-sub">{stats.minAlt > 0 ? `min ${fmt.altitude(stats.minAlt)}` : ""}</div>
+                </div>
+              </div>
+            </div>
+
+            {/* Time breakdown */}
+            <div className="card">
+              <div className="panel-title"><span>Time breakdown</span></div>
+              <div style={{ padding: "8px 16px 14px" }}>
+                <TimeBreakdownChart
+                  breakdown={{
+                    total: stats.totalDuration,
+                    skiing: stats.timeSkiing,
+                    lift: stats.timeOnLift,
+                    idle: stats.timeIdle,
+                  }}
+                />
+              </div>
+            </div>
+
+            {/* Trails & Difficulty at this resort */}
+            {gpxSessions.length > 0 && (
+              <TrailBreakdownPanel
+                analysis={trailAnalysis}
+                status={trailMatchBusy ? "loading" : trailAnalysis ? "ready" : "idle"}
+                fmt={fmt}
+                subtitle={
+                  matchedDays.length > 0
+                    ? `${matchedDays.length}/${gpxSessions.length} days matched · by skiing time`
+                    : "Match GPX days to OpenStreetMap trails"
+                }
+                actionSlot={
+                  unmatchedCount > 0 ? (
+                    <button
+                      type="button"
+                      className="btn btn-xs btn-ghost trail-refresh-btn"
+                      disabled={!!trailMatchBusy}
+                      onClick={handleBackfill}
+                    >
+                      {trailMatchBusy
+                        ? `Matching ${trailMatchBusy.done}/${trailMatchBusy.total}…`
+                        : `Match ${unmatchedCount} day${unmatchedCount === 1 ? "" : "s"}`}
+                    </button>
+                  ) : undefined
+                }
+              />
+            )}
+
+            {/* By season */}
+            {bySeason.length > 1 && (
+              <div className="card">
+                <div className="panel-title"><span>By season</span></div>
+                <div className="table-scroll">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Season</th>
+                        <th>Days</th>
+                        <th>Vertical</th>
+                        <th>Runs</th>
+                        <th>Max spd</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {bySeason.map((row) => (
+                        <tr key={row.season}>
+                          <td><b>{row.season}</b></td>
+                          <td>{row.days}</td>
+                          <td>{fmt.vertical(row.vertical)}</td>
+                          <td>{row.runs}</td>
+                          <td className="fast-val">{row.maxSpeed > 0 ? fmt.speed(row.maxSpeed) : "—"}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+
+            {/* Ski days list */}
+            <div className="card">
+              <div className="panel-title">
+                <span>Ski days</span>
+                <span className="count">{resortSessions.length}</span>
+              </div>
+              <div className="table-scroll">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Date</th>
+                      <th>Season</th>
+                      <th>Runs</th>
+                      <th>Vertical</th>
+                      <th>Ski dist</th>
+                      <th>Max spd</th>
+                      <th>Skiing</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {resortSessions.map((s) => (
+                      <tr key={s.id} onClick={() => navigate(`/session/${s.id}`)}>
+                        <td><b>{formatDate(s.startTime, s.tzOffsetMinutes ?? 0, dateFormat)}</b></td>
+                        <td className="dim">{s.season ?? "—"}</td>
+                        <td>{s.runCount}</td>
+                        <td className="run-val">{fmt.vertical(s.totalVerticalDrop)}</td>
+                        <td>{fmt.distance(s.skiDistance, 1)}</td>
+                        <td className="fast-val">{s.maxSpeed > 0 ? fmt.speed(s.maxSpeed) : "—"}</td>
+                        <td>{formatDurationHM(s.timeSkiing)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}

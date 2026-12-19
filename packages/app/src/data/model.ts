@@ -86,6 +86,8 @@ export interface Settings {
   units: "metric" | "imperial";
   dateFormat: "dmy" | "ymd";
   resorts: string[];
+  /** Optional map of official resort name -> user-chosen display alias (e.g. "Palisades Tahoe" -> "Palisades"). */
+  resortAliases?: Record<string, string>;
   minRunVertM: number;
   minLiftVertM: number;
   runBridgeGapSec: number;

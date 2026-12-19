@@ -1,0 +1,184 @@
+import { useEffect, useMemo, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import {
+  aggregateTrailAnalyses,
+  formatResortName,
+  makeFormatter,
+  normalizeResortName,
+} from "@skinalyzer/core";
+import { TrailBreakdownPanel } from "@skinalyzer/ui";
+import { getSettings, loadDb, onDbChanged } from "../data/db";
+import { ensureDemoSeeded } from "../data/demo";
+import { backfillMissingTrailAnalyses } from "../data/trailMap";
+import type { Settings, SkiSessionRecord } from "../data/model";
+import { AppTabs } from "../components/AppTabs";
+import { DriveSyncPill } from "../components/DriveSyncPill";
+
+export function TrailsScreen() {
+  const navigate = useNavigate();
+  const [sessions, setSessions] = useState<SkiSessionRecord[]>([]);
+  const [settings, setSettings] = useState<Settings | null>(null);
+  const [seasonFilter, setSeasonFilter] = useState<string>("");
+  const [resortFilter, setResortFilter] = useState<string>("");
+  const [trailMatchBusy, setTrailMatchBusy] = useState<{ done: number; total: number } | null>(null);
+
+  const reload = async () => {
+    const [doc, cfg] = await Promise.all([loadDb(), getSettings()]);
+    setSessions([...doc.sessions]);
+    setSettings({ ...cfg });
+  };
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      await ensureDemoSeeded();
+      if (!cancelled) await reload();
+    })();
+    const unsub = onDbChanged(() => { void reload(); });
+    return () => { cancelled = true; unsub(); };
+  }, []);
+
+  const seasons = useMemo(
+    () => [...new Set(sessions.map((s) => s.season).filter((v): v is string => !!v))].sort().reverse(),
+    [sessions],
+  );
+  const resorts = useMemo(
+    () =>
+      [...new Set(sessions.map((s) => (s.resort ? normalizeResortName(s.resort) : "")).filter(Boolean))].sort(),
+    [sessions],
+  );
+
+  const gpxFiltered = useMemo(
+    () =>
+      sessions.filter((s) => {
+        if (s.manual) return false;
+        if (seasonFilter && s.season !== seasonFilter) return false;
+        if (resortFilter && (!s.resort || normalizeResortName(s.resort) !== resortFilter)) return false;
+        return true;
+      }),
+    [sessions, seasonFilter, resortFilter],
+  );
+
+  const matchedDays = useMemo(
+    () => gpxFiltered.filter((s) => !!s.trailAnalysis),
+    [gpxFiltered],
+  );
+  const unmatchedCount = gpxFiltered.length - matchedDays.length;
+  const analysis = useMemo(
+    () =>
+      matchedDays.length > 0
+        ? aggregateTrailAnalyses(
+            matchedDays.map((s) => ({
+              trailAnalysis: s.trailAnalysis,
+              resort: s.resort ? formatResortName(s.resort, settings?.resortAliases) : undefined,
+            })),
+          )
+        : null,
+    [matchedDays, settings?.resortAliases],
+  );
+
+  const fmt = useMemo(() => makeFormatter(settings?.units ?? "imperial"), [settings?.units]);
+
+  const handleBackfill = async () => {
+    if (trailMatchBusy || unmatchedCount <= 0) return;
+    setTrailMatchBusy({ done: 0, total: unmatchedCount });
+    try {
+      await backfillMissingTrailAnalyses(gpxFiltered, (done, total) => {
+        setTrailMatchBusy({ done, total });
+      });
+      await reload();
+    } finally {
+      setTrailMatchBusy(null);
+    }
+  };
+
+  return (
+    <div className="screen">
+      <header className="app-header">
+        <span className="app-title app-brand">
+          <span className="app-brand-mark" aria-hidden="true">⛷️</span>
+          <span className="app-brand-text">Skinalyzer</span>
+        </span>
+        <div className="header-actions">
+          <DriveSyncPill />
+          <button
+            type="button"
+            className="btn btn-sm btn-ghost"
+            onClick={() => navigate("/settings")}
+            title="Settings"
+          >
+            ⚙️
+          </button>
+        </div>
+      </header>
+
+      <AppTabs active="trails" />
+
+      <div className="tab-screen-body">
+        <div className="resorts-toolbar">
+          {seasons.length > 1 && (
+            <select
+              className="site-select resorts-season-select"
+              value={seasonFilter}
+              onChange={(e) => setSeasonFilter(e.target.value)}
+              aria-label="Filter by season"
+            >
+              <option value="">All seasons</option>
+              {seasons.map((s) => (
+                <option key={s} value={s}>{s}</option>
+              ))}
+            </select>
+          )}
+          {resorts.length > 1 && (
+            <select
+              className="site-select resorts-season-select"
+              value={resortFilter}
+              onChange={(e) => setResortFilter(e.target.value)}
+              aria-label="Filter by resort"
+            >
+              <option value="">All resorts</option>
+              {resorts.map((official) => (
+                <option key={official} value={official}>
+                  {formatResortName(official, settings?.resortAliases)}
+                </option>
+              ))}
+            </select>
+          )}
+        </div>
+
+        {gpxFiltered.length === 0 ? (
+          <div className="empty-state">
+            <div className="empty-title">No GPX ski days to analyze</div>
+            <div className="empty-sub">Import GPX tracks or record a ski day to view global trail &amp; difficulty stats.</div>
+          </div>
+        ) : (
+          <TrailBreakdownPanel
+            defaultListsCollapsed
+            analysis={analysis}
+            status={trailMatchBusy ? "loading" : analysis ? "ready" : "idle"}
+            fmt={fmt}
+            subtitle={
+              matchedDays.length > 0
+                ? `${matchedDays.length}/${gpxFiltered.length} days matched · by skiing time`
+                : "Match GPX days to OpenStreetMap trails"
+            }
+            actionSlot={
+              unmatchedCount > 0 ? (
+                <button
+                  type="button"
+                  className="btn btn-xs btn-ghost trail-refresh-btn"
+                  disabled={!!trailMatchBusy}
+                  onClick={handleBackfill}
+                >
+                  {trailMatchBusy
+                    ? `Matching ${trailMatchBusy.done}/${trailMatchBusy.total}…`
+                    : `Match ${unmatchedCount} day${unmatchedCount === 1 ? "" : "s"}`}
+                </button>
+              ) : undefined
+            }
+          />
+        )}
+      </div>
+    </div>
+  );
+}

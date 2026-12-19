@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import { useNavigate } from "react-router-dom";
-import { aggregateTrailAnalyses, makeFormatter } from "@skinalyzer/core";
 import { deleteSession, getSettings, loadDb, onDbChanged, saveSettings } from "../data/db";
 import { deleteTrack } from "../data/trackStore";
 import { ANALYSIS_VERSION, type FilterRule, type Settings, type SkiSessionRecord } from "../data/model";
@@ -11,8 +10,8 @@ import { importRawTrackFiles } from "../data/importSession";
 import { clearDemoSessions, ensureDemoSeeded, loadDemoSession } from "../data/demo";
 import { getGitHubSyncState, pullFromGitHub } from "../data/github";
 import { checkForAppUpdate } from "../data/updater";
-import { backfillMissingTrailAnalyses } from "../data/trailMap";
 import { getPlatform, type LiveTrackerStatus } from "../platform";
+import { AppTabs } from "../components/AppTabs";
 import { SessionsTable } from "../components/SessionsTable";
 import { ColumnConfigSheet } from "../components/ColumnConfigSheet";
 import { FilterBar } from "../components/FilterBar";
@@ -22,7 +21,6 @@ import { PullToRefresh } from "../components/PullToRefresh";
 import {
   ResortBreakdownChart,
   TimeBreakdownChart,
-  TrailBreakdownPanel,
   type BreakdownDimension,
   type ResortMetric,
 } from "@skinalyzer/ui";
@@ -36,12 +34,10 @@ export function SessionsListScreen() {
   const [showOverflowMenu, setShowOverflowMenu] = useState(false);
   const [resortMetric, setResortMetric] = useState<ResortMetric>("vertical");
   const [breakdownDim, setBreakdownDim] = useState<BreakdownDimension>("resort");
-  const [dashboardTab, setDashboardTab] = useState<"overview" | "trails">("overview");
   const [dragActive, setDragActive] = useState(false);
   const [dropBusy, setDropBusy] = useState(false);
   const [sampleLoading, setSampleLoading] = useState(false);
   const [liveStatus, setLiveStatus] = useState<LiveTrackerStatus | null>(null);
-  const [trailMatchBusy, setTrailMatchBusy] = useState<{ done: number; total: number } | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
 
@@ -221,39 +217,9 @@ export function SessionsListScreen() {
   );
 
   const breakdownData = useMemo(
-    () => groupBreakdown(filtered, resortMetric, breakdownDim),
-    [filtered, resortMetric, breakdownDim],
+    () => groupBreakdown(filtered, resortMetric, breakdownDim, settings?.resortAliases),
+    [filtered, resortMetric, breakdownDim, settings?.resortAliases],
   );
-
-  const gpxFiltered = useMemo(() => filtered.filter((s) => !s.manual), [filtered]);
-  const matchedTrailDays = useMemo(
-    () => gpxFiltered.filter((s) => !!s.trailAnalysis),
-    [gpxFiltered],
-  );
-  const unmatchedTrailCount = gpxFiltered.length - matchedTrailDays.length;
-  const globalTrailAnalysis = useMemo(
-    () => (matchedTrailDays.length > 0 ? aggregateTrailAnalyses(matchedTrailDays) : null),
-    [matchedTrailDays],
-  );
-  const fmt = useMemo(() => makeFormatter(settings?.units ?? "imperial"), [settings?.units]);
-
-  const handleBackfillTrails = async () => {
-    if (trailMatchBusy || unmatchedTrailCount <= 0) return;
-    setTrailMatchBusy({ done: 0, total: unmatchedTrailCount });
-    try {
-      const res = await backfillMissingTrailAnalyses(gpxFiltered, (done, total) => {
-        setTrailMatchBusy({ done, total });
-      });
-      await reload();
-      if (res.matched > 0) {
-        showToast(`Matched trails for ${res.matched} ski day${res.matched === 1 ? "" : "s"}`);
-      } else if (res.failed > 0) {
-        showToast("Could not reach OpenStreetMap; try again when online");
-      }
-    } finally {
-      setTrailMatchBusy(null);
-    }
-  };
 
   const activeDimFilter = settings?.filters.find(
     (f) => f.field === breakdownDim && f.op === "equals",
@@ -382,6 +348,8 @@ export function SessionsListScreen() {
         </div>
       </header>
 
+      <AppTabs active="sessions" />
+
       {dragActive && (
         <div className="drop-banner">Drop GPX ski track files to import…</div>
       )}
@@ -432,120 +400,62 @@ export function SessionsListScreen() {
               <span>Dashboard</span>
             </div>
           </summary>
-          <div className="dashboard-controls" role="toolbar" aria-label="Dashboard controls">
-            <div className="metric-pills" role="tablist" aria-label="Dashboard tab">
-              <button
-                type="button"
-                role="tab"
-                aria-selected={dashboardTab === "overview"}
-                className={`metric-pill${dashboardTab === "overview" ? " active" : ""}`}
-                onClick={() => setDashboardTab("overview")}
-              >
-                Overview
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={dashboardTab === "trails"}
-                className={`metric-pill${dashboardTab === "trails" ? " active" : ""}`}
-                onClick={() => setDashboardTab("trails")}
-              >
-                Trails{matchedTrailDays.length > 0 ? ` (${matchedTrailDays.length})` : ""}
-              </button>
+          <div className="dashboard-controls" role="toolbar" aria-label="Dashboard breakdown controls">
+            <div className="metric-pills">
+              {(
+                [
+                  ["vertical", "Vertical"],
+                  ["days", "Days"],
+                  ["distance", "Distance"],
+                  ["time", "Time"],
+                ] as const
+              ).map(([m, label]) => (
+                <button
+                  key={m}
+                  type="button"
+                  className={`metric-pill${resortMetric === m ? " active" : ""}`}
+                  onClick={() => setResortMetric(m)}
+                >
+                  {label}
+                </button>
+              ))}
             </div>
-            {dashboardTab === "overview" && (
-              <>
-                <span className="dashboard-controls-sep" aria-hidden="true" />
-                <div className="metric-pills">
-                  {(
-                    [
-                      ["vertical", "Vertical"],
-                      ["days", "Days"],
-                      ["distance", "Distance"],
-                      ["time", "Time"],
-                    ] as const
-                  ).map(([m, label]) => (
-                    <button
-                      key={m}
-                      type="button"
-                      className={`metric-pill${resortMetric === m ? " active" : ""}`}
-                      onClick={() => setResortMetric(m)}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
-                <span className="dashboard-controls-sep" aria-hidden="true" />
-                <div className="metric-pills">
-                  {(
-                    [
-                      ["resort", "Resort"],
-                      ["activity", "Activity"],
-                      ["season", "Season"],
-                      ["gear", "Gear"],
-                    ] as const
-                  ).map(([dim, label]) => (
-                    <button
-                      key={dim}
-                      type="button"
-                      className={`metric-pill${breakdownDim === dim ? " active" : ""}`}
-                      onClick={() => setBreakdownDim(dim)}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
-              </>
-            )}
+            <span className="dashboard-controls-sep" aria-hidden="true" />
+            <div className="metric-pills">
+              {(
+                [
+                  ["resort", "Resort"],
+                  ["activity", "Activity"],
+                  ["season", "Season"],
+                  ["gear", "Gear"],
+                ] as const
+              ).map(([dim, label]) => (
+                <button
+                  key={dim}
+                  type="button"
+                  className={`metric-pill${breakdownDim === dim ? " active" : ""}`}
+                  onClick={() => setBreakdownDim(dim)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
           </div>
-          {dashboardTab === "overview" ? (
-            <div className="dashboard-charts">
-              <TimeBreakdownChart
-                breakdown={timeBreakdown}
-                activeKey={activeTimeKey}
-                onSegmentClick={selectTimeSegment}
-              />
-              <ResortBreakdownChart
-                data={breakdownData}
-                metric={resortMetric}
-                dimension={breakdownDim}
-                units={settings.units}
-                activeKey={activeDimFilter ?? null}
-                onSegmentClick={toggleDimensionFilter}
-              />
-            </div>
-          ) : gpxFiltered.length > 0 ? (
-            <TrailBreakdownPanel
-              flat
-              defaultListsCollapsed
-              analysis={globalTrailAnalysis}
-              status={trailMatchBusy ? "loading" : globalTrailAnalysis ? "ready" : "idle"}
-              fmt={fmt}
-              subtitle={
-                matchedTrailDays.length > 0
-                  ? `${matchedTrailDays.length}/${gpxFiltered.length} days matched · by skiing time`
-                  : "Match GPX days to OpenStreetMap trails"
-              }
-              actionSlot={
-                unmatchedTrailCount > 0 ? (
-                  <button
-                    type="button"
-                    className="btn btn-xs btn-ghost trail-refresh-btn"
-                    disabled={!!trailMatchBusy}
-                    onClick={handleBackfillTrails}
-                  >
-                    {trailMatchBusy
-                      ? `Matching ${trailMatchBusy.done}/${trailMatchBusy.total}…`
-                      : `Match ${unmatchedTrailCount} day${unmatchedTrailCount === 1 ? "" : "s"}`}
-                  </button>
-                ) : undefined
-              }
+          <div className="dashboard-charts">
+            <TimeBreakdownChart
+              breakdown={timeBreakdown}
+              activeKey={activeTimeKey}
+              onSegmentClick={selectTimeSegment}
             />
-          ) : (
-            <div className="empty" style={{ padding: "14px 16px" }}>
-              No GPX ski days in the current filter.
-            </div>
-          )}
+            <ResortBreakdownChart
+              data={breakdownData}
+              metric={resortMetric}
+              dimension={breakdownDim}
+              units={settings.units}
+              activeKey={activeDimFilter ?? null}
+              onSegmentClick={toggleDimensionFilter}
+            />
+          </div>
         </details>
 
         {sessions.length > 0 && sessions.every((s) => s.isDemo) && (
@@ -569,6 +479,7 @@ export function SessionsListScreen() {
           columns={settings.columns}
           units={settings.units}
           dateFormat={settings.dateFormat}
+          resortAliases={settings.resortAliases}
           onSortChange={(sort) => persistSettings({ ...settings, sort })}
           onDeleteSession={handleDeleteSession}
           onTrySample={getPlatform().loadSampleTrack ? handleTrySample : undefined}

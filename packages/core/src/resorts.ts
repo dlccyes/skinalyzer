@@ -21,6 +21,7 @@ const KNOWN_RESORTS: KnownResort[] = [
   { name: "Sugar Bowl", lat: 39.3042, lon: -120.3358, radiusKm: 8 },
   { name: "Mammoth Mountain", lat: 37.6308, lon: -119.0326, radiusKm: 14 },
   { name: "Mt. Rose", lat: 39.3282, lon: -119.8856, radiusKm: 8 },
+  { name: "Boreal Mountain", lat: 39.3328, lon: -120.3470, radiusKm: 4 },
 
   // Utah / Rockies / PNW
   { name: "Park City", lat: 40.6514, lon: -111.5080, radiusKm: 8 },
@@ -48,7 +49,7 @@ const KNOWN_RESORTS: KnownResort[] = [
   // Canada
   { name: "Whistler Blackcomb", lat: 50.1163, lon: -122.9574, radiusKm: 16 },
   { name: "Kicking Horse", lat: 51.2975, lon: -117.0480, radiusKm: 12 },
-  { name: "Fernie", lat: 49.4628, lon: -115.0872, radiusKm: 12 },
+  { name: "Fernie Alpine Resort", lat: 49.4628, lon: -115.0872, radiusKm: 12 },
   { name: "Revelstoke", lat: 50.9584, lon: -118.1631, radiusKm: 12 },
   { name: "Lake Louise", lat: 51.4419, lon: -116.1622, radiusKm: 12 },
   { name: "Banff Sunshine", lat: 51.0790, lon: -115.7820, radiusKm: 10 },
@@ -63,12 +64,14 @@ const KNOWN_RESORTS: KnownResort[] = [
   { name: "Verbier", lat: 46.0961, lon: 7.2286, radiusKm: 12 },
   { name: "St. Anton", lat: 47.1296, lon: 10.2682, radiusKm: 14 },
   { name: "Dolomiti Superski", lat: 46.5405, lon: 11.8550, radiusKm: 25 },
+  { name: "Cairngorm Mountain", lat: 57.1336, lon: -3.6683, radiusKm: 8 },
 
   // Japan
   { name: "Niseko United", lat: 42.8626, lon: 140.6995, radiusKm: 14 },
   { name: "Hakuba Valley", lat: 36.6982, lon: 137.8323, radiusKm: 18 },
   { name: "Rusutsu", lat: 42.7524, lon: 140.9038, radiusKm: 10 },
   { name: "Furano", lat: 43.3324, lon: 142.3578, radiusKm: 12 },
+  { name: "Naeba / Kagura", lat: 36.8240, lon: 138.7790, radiusKm: 14 },
 
   // New Zealand / Australia
   { name: "Coronet Peak", lat: -44.9269, lon: 168.7362, radiusKm: 8 },
@@ -80,16 +83,50 @@ const KNOWN_RESORTS: KnownResort[] = [
   { name: "Thredbo", lat: -36.5045, lon: 148.3037, radiusKm: 10 },
 ];
 
-/** Canonicalize Slopes/filename resort variants into cleaner short names. */
-function normalizeResortName(raw: string): string {
+/** Canonicalize resort name variants into consistent official resort names. */
+export function normalizeResortName(raw: string): string {
   const s = raw.trim();
+  if (!s) return "";
   const lower = s.toLowerCase();
-  if (lower === "palisades" || lower === "palisades tahoe" || lower === "squaw valley") return "Palisades Tahoe";
-  if (lower === "northstar california resort" || lower === "northstar") return "Northstar California";
-  if (lower === "heavenly mountain resort" || lower === "heavenly") return "Heavenly";
-  if (lower === "kirkwood mountain resort") return "Kirkwood";
-  if (lower === "park city mountain" || lower === "park city mountain resort") return "Park City";
+  if (lower === "palisades" || lower === "palisades tahoe" || lower === "squaw valley" || lower === "alpine meadows") {
+    return "Palisades Tahoe";
+  }
+  if (lower === "northstar" || lower === "northstar california" || lower === "northstar california resort") {
+    return "Northstar California";
+  }
+  if (lower === "heavenly" || lower === "heavenly mountain resort") return "Heavenly";
+  if (lower === "kirkwood" || lower === "kirkwood mountain resort") return "Kirkwood";
+  if (lower === "park city" || lower === "park city mountain" || lower === "park city mountain resort") {
+    return "Park City";
+  }
+  if (lower === "whistler" || lower === "whistler blackcomb") return "Whistler Blackcomb";
+  if (lower === "les 3 vallees" || lower === "les 3 vallées" || lower === "les trois vallees" || lower === "les trois vallées" || lower === "3 vallees") {
+    return "Les Trois Vallées";
+  }
+  if (lower === "fernie" || lower === "fernie alpine" || lower === "fernie alpine resort") {
+    return "Fernie Alpine Resort";
+  }
+  if (lower === "kicking horse" || lower === "kicking horse mountain resort") return "Kicking Horse";
+  if (lower === "mammoth" || lower === "mammoth mountain") return "Mammoth Mountain";
+  if (lower === "boreal" || lower === "boreal mountain") return "Boreal Mountain";
+  if (lower === "cairngorm" || lower === "cairngorm mountain") return "Cairngorm Mountain";
+  if (lower === "naeba-kagura" || lower === "naeba / kagura" || lower === "naeba") return "Naeba / Kagura";
+  if (lower === "niseko" || lower === "niseko united") return "Niseko United";
+  if (lower === "hakuba" || lower === "hakuba valley") return "Hakuba Valley";
+  if (lower === "zermatt" || lower === "zermatt matterhorn") return "Zermatt";
   return s;
+}
+
+/** Resolve display label for a resort: user alias (if configured) -> official resort name. */
+export function formatResortName(
+  raw?: string | null,
+  aliases?: Record<string, string>,
+): string {
+  if (!raw) return "";
+  const official = normalizeResortName(raw);
+  if (!official) return "";
+  const alias = aliases?.[official]?.trim() || aliases?.[raw.trim()]?.trim();
+  return alias || official;
 }
 
 /**

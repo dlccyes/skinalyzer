@@ -1,5 +1,10 @@
 import type { SkiSessionRecord } from "./model";
-import { RESORT_OTHER_COLOR, RESORT_PALETTE } from "@skinalyzer/core";
+import {
+  formatResortName,
+  normalizeResortName,
+  RESORT_OTHER_COLOR,
+  RESORT_PALETTE,
+} from "@skinalyzer/core";
 import type { BreakdownDimension, BreakdownEntry, ResortMetric } from "@skinalyzer/ui";
 
 const MAX_SLICES = 8;
@@ -30,15 +35,20 @@ function metricValue(rec: SkiSessionRecord, metric: ResortMetric): number {
 
 function dimensionKey(rec: SkiSessionRecord, dimension: BreakdownDimension): string {
   switch (dimension) {
-    case "resort": return rec.resort?.trim() || "";
+    case "resort": return rec.resort ? normalizeResortName(rec.resort) : "";
     case "activity": return rec.activity?.trim() || "";
     case "season": return rec.season?.trim() || "";
     case "gear": return rec.gear?.trim() || "";
   }
 }
 
-function dimensionLabel(key: string, dimension: BreakdownDimension): string {
+function dimensionLabel(
+  key: string,
+  dimension: BreakdownDimension,
+  resortAliases?: Record<string, string>,
+): string {
   if (dimension === "activity") return ACTIVITY_LABELS[key] ?? key;
+  if (dimension === "resort") return formatResortName(key, resortAliases);
   return key;
 }
 
@@ -46,6 +56,7 @@ export function groupBreakdown(
   sessions: SkiSessionRecord[],
   metric: ResortMetric,
   dimension: BreakdownDimension,
+  resortAliases?: Record<string, string>,
 ): BreakdownEntry[] {
   const totals = new Map<string, number>();
   for (const rec of sessions) {
@@ -59,7 +70,7 @@ export function groupBreakdown(
   const coloured: BreakdownEntry[] = sortedKeys
     .map((key, i) => ({
       key,
-      label: dimensionLabel(key, dimension),
+      label: dimensionLabel(key, dimension, resortAliases),
       value: totals.get(key) ?? 0,
       color:
         dimension === "activity" && ACTIVITY_COLORS[key]
