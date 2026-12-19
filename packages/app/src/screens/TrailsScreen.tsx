@@ -1,3 +1,4 @@
+import { usePageScroll, useViewState } from "../usePageScroll";
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
@@ -18,8 +19,9 @@ export function TrailsScreen() {
   const navigate = useNavigate();
   const [sessions, setSessions] = useState<SkiSessionRecord[]>([]);
   const [settings, setSettings] = useState<Settings | null>(null);
-  const [seasonFilter, setSeasonFilter] = useState<string>("");
-  const [resortFilter, setResortFilter] = useState<string>("");
+  const bodyRef = usePageScroll(Boolean(settings));
+  const [seasonFilter, setSeasonFilter] = useViewState<string>("seasonFilter", "");
+  const [resortFilter, setResortFilter] = useViewState<string>("resortFilter", "");
   const [trailMatchBusy, setTrailMatchBusy] = useState<{ done: number; total: number } | null>(null);
 
   const reload = async () => {
@@ -106,7 +108,7 @@ export function TrailsScreen() {
           <button
             type="button"
             className="btn btn-sm btn-ghost"
-            onClick={() => navigate("/settings")}
+            onClick={() => navigate("/settings", { state: { from: "/trails" } })}
             title="Settings"
           >
             ⚙️
@@ -116,7 +118,7 @@ export function TrailsScreen() {
 
       <AppTabs active="trails" />
 
-      <div className="tab-screen-body">
+      <div className="tab-screen-body" ref={bodyRef}>
         <div className="resorts-toolbar">
           {seasons.length > 1 && (
             <select

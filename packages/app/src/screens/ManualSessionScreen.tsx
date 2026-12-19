@@ -1,6 +1,6 @@
 import { OptionPicker } from "../components/OptionPicker";
 import { useEffect, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useLocation, useNavigate, useParams } from "react-router-dom";
 import {
   ANALYSIS_VERSION,
   deriveSeason,
@@ -38,6 +38,7 @@ const MS_TO_MPH = 2.236936292;
 export function ManualSessionScreen() {
   const { id } = useParams<{ id?: string }>();
   const navigate = useNavigate();
+  const { state } = useLocation();
   const isEdit = Boolean(id);
 
   const [units, setUnits] = useState<"metric" | "imperial">("imperial");
@@ -160,7 +161,7 @@ export function ManualSessionScreen() {
 
     if (isEdit && id) {
       await updateSession(id, base);
-      navigate(`/session/${id}`, { replace: true });
+      navigate(`/session/${id}`, { replace: true, state });
     } else {
       await addSession(base);
       navigate(`/session/${base.id}`, { replace: true });

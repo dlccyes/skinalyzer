@@ -1,3 +1,4 @@
+import { usePageScroll, useViewState } from "../usePageScroll";
 import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { normalizeResortName } from "@skinalyzer/core";
@@ -40,11 +41,13 @@ export function SessionsListScreen() {
   const navigate = useNavigate();
   const [sessions, setSessions] = useState<SkiSessionRecord[]>([]);
   const [settings, setSettings] = useState<Settings | null>(null);
+  const bodyRef = usePageScroll(Boolean(settings));
+  const [dashboardOpen, setDashboardOpen] = useViewState("dashboard", true);
   const [showColumnSheet, setShowColumnSheet] = useState(false);
-  const [showFilters, setShowFilters] = useState(false);
+  const [showFilters, setShowFilters] = useViewState("showFilters", false);
   const [showOverflowMenu, setShowOverflowMenu] = useState(false);
-  const [resortMetric, setResortMetric] = useState<ResortMetric>("vertical");
-  const [breakdownDim, setBreakdownDim] = useState<BreakdownDimension | "time_split">("season");
+  const [resortMetric, setResortMetric] = useViewState<ResortMetric>("resortMetric", "vertical");
+  const [breakdownDim, setBreakdownDim] = useViewState<BreakdownDimension | "time_split">("breakdownDim", "season");
   const [dragActive, setDragActive] = useState(false);
   const [dropBusy, setDropBusy] = useState(false);
   const [sampleLoading, setSampleLoading] = useState(false);
@@ -424,13 +427,15 @@ export function SessionsListScreen() {
       )}
 
       <PullToRefresh
+        scrollRef={bodyRef}
         className="list-body"
         onRefresh={handleRefresh}
         pullLabel={settings.github?.connected ? "Pull down to sync" : "Pull down to refresh"}
         releaseLabel={settings.github?.connected ? "Release to sync" : "Release to refresh"}
         refreshingLabel={settings.github?.connected ? "Syncing…" : "Refreshing…"}
       >
-        <details className="dashboard-panel list-dashboard card" open>
+        <details className="dashboard-panel list-dashboard card" open={dashboardOpen}
+          onToggle={event => setDashboardOpen(event.currentTarget.open)}>
           <summary>
             <div className="panel-title">Dashboard</div>
           </summary>

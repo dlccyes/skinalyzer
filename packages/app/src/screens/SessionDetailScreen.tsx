@@ -1,6 +1,7 @@
+import { usePageScroll } from "../usePageScroll";
 import { OptionPicker } from "../components/OptionPicker";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useCallback, useEffect, useState } from "react";
+import { useLocation, useNavigate, useParams } from "react-router-dom";
 import type {
   ActivityType,
   SessionTrailAnalysis,
@@ -45,11 +46,12 @@ import { DriveSyncPill } from "../components/DriveSyncPill";
 import type { Settings, SkiSessionRecord } from "../data/model";
 
 export function SessionDetailScreen() {
-  const bodyRef = useRef<HTMLDivElement>(null);
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const backTo = useLocation().state?.from ?? "/";
   const [rec, setRec] = useState<SkiSessionRecord | null>(null);
   const [session, setSession] = useState<SkiSession | null>(null);
+  const bodyRef = usePageScroll(Boolean(rec?.manual || session));
   const [error, setError] = useState<string | null>(null);
   const [notFound, setNotFound] = useState(false);
   const [units, setUnits] = useState<UnitSystem>("imperial");
@@ -255,14 +257,14 @@ export function SessionDetailScreen() {
     if (!confirm("Delete this ski day permanently?")) return;
     if (!rec.manual && rec.trackRef) await deleteTrack(rec.trackRef);
     await deleteSession(rec.id);
-    navigate("/", { replace: true });
+    navigate(backTo, { replace: true });
   };
 
   if (notFound) {
     return (
       <div className="screen">
         <header className="app-header">
-          <button type="button" className="btn btn-sm btn-ghost" onClick={() => navigate("/")}>← Back</button>
+          <button type="button" className="btn btn-sm btn-ghost" onClick={() => navigate(backTo)}>← Back</button>
           <span className="app-title">Ski day not found</span>
         </header>
       </div>
@@ -372,12 +374,12 @@ export function SessionDetailScreen() {
   return (
     <div className="screen">
       <header className="app-header">
-        <button type="button" className="btn btn-sm btn-ghost" onClick={() => navigate("/")}>← Back</button>
+        <button type="button" className="btn btn-sm btn-ghost" onClick={() => navigate(backTo)}>← Back</button>
         <span className="app-title">{title}</span>
         <div className="header-actions">
           <DriveSyncPill />
           {rec?.manual && (
-            <button type="button" className="btn btn-sm btn-ghost" onClick={() => navigate(`/session/${rec.id}/edit`)}>
+            <button type="button" className="btn btn-sm btn-ghost" onClick={() => navigate(`/session/${rec.id}/edit`, { state: { from: backTo } })}>
               Edit
             </button>
           )}

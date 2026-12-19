@@ -1,4 +1,5 @@
-import { useMemo, useState } from "react";
+import { useViewState } from "../useViewState";
+import { useMemo } from "react";
 import type {
   HikePhase,
   LiftPhase,
@@ -39,7 +40,7 @@ export function RunsTable({
   onSelect,
   onHover,
 }: Props) {
-  const [filter, setFilter] = useState<FilterMode>("all");
+  const [filter, setFilter] = useViewState<FilterMode>("segmentFilter", "all");
   const hasMultipleKinds = lifts.length > 0 || hikes.length > 0 || stops.length > 0;
 
   const items = useMemo<Phase[]>(() => {
@@ -74,7 +75,7 @@ export function RunsTable({
     [],
   );
 
-  const { sorted, toggle, indicator } = useSortableRows(items, columns);
+  const { sorted, toggle, indicator } = useSortableRows(items, columns, "segments");
 
   const countParts = [
     `${runs.length} ${runs.length === 1 ? "run" : "runs"}`,

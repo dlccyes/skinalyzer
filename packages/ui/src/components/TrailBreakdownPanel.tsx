@@ -7,6 +7,7 @@ import type {
   UnitFormatter,
 } from "@skinalyzer/core";
 import { DIFFICULTY_META, formatDuration, formatDurationHM } from "@skinalyzer/core";
+import { useViewState } from "../useViewState";
 import { useSortableRows } from "./useSortableRows";
 
 export interface TrailBreakdownPanelProps {
@@ -36,9 +37,9 @@ export function TrailBreakdownPanel({
   flat = false,
   defaultListsCollapsed = false,
 }: TrailBreakdownPanelProps) {
-  const [showAllTrails, setShowAllTrails] = useState(false);
+  const [showAllTrails, setShowAllTrails] = useViewState("expandedTrails", false);
   const [listsOpen, setListsOpen] = useState(!defaultListsCollapsed);
-  const [diffFilter, setDiffFilter] = useState<TrailDifficulty | "all">("all");
+  const [diffFilter, setDiffFilter] = useViewState<TrailDifficulty | "all">("difficulty", "all");
 
   const topTrails = analysis?.topTrails ?? [];
   const topLifts = analysis?.topLifts ?? [];
@@ -89,8 +90,8 @@ export function TrailBreakdownPanel({
     [],
   );
 
-  const trailSort = useSortableRows(filteredTrails, trailColumns);
-  const liftSort = useSortableRows(topLifts, liftColumns);
+  const trailSort = useSortableRows(filteredTrails, trailColumns, "trails");
+  const liftSort = useSortableRows(topLifts, liftColumns, "lifts");
 
   if (status === "idle" && !analysis && !actionSlot) return null;
 

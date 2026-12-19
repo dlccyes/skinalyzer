@@ -1,4 +1,5 @@
-import { useMemo, useState } from "react";
+import { useViewState } from "../useViewState";
+import { useMemo } from "react";
 
 type Dir = "asc" | "desc";
 
@@ -7,9 +8,9 @@ interface Column<T> {
   accessor: (row: T) => number | string | null | undefined;
 }
 
-export function useSortableRows<T>(rows: T[], columns: Column<T>[]) {
-  const [sortKey, setSortKey] = useState<string | null>(null);
-  const [sortDir, setSortDir] = useState<Dir>("asc");
+export function useSortableRows<T>(rows: T[], columns: Column<T>[], table?: string) {
+  const [sortKey, setSortKey] = useViewState<string | null>(table && table + ".sortKey", null);
+  const [sortDir, setSortDir] = useViewState<Dir>(table && table + ".sortDir", "asc");
 
   const colMap = useMemo(
     () => Object.fromEntries(columns.map((c) => [c.key, c.accessor])),

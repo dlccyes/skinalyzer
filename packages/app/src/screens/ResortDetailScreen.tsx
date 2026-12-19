@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { usePageScroll } from "../usePageScroll";
+import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import {
   aggregateTrailAnalyses,
@@ -17,7 +18,6 @@ import { SectionJumper } from "../components/SectionJumper";
 import { DriveSyncPill } from "../components/DriveSyncPill";
 
 export function ResortDetailScreen() {
-  const bodyRef = useRef<HTMLDivElement>(null);
   const { name } = useParams<{ name: string }>();
   const navigate = useNavigate();
   const officialName = useMemo(
@@ -27,6 +27,7 @@ export function ResortDetailScreen() {
 
   const [sessions, setSessions] = useState<SkiSessionRecord[]>([]);
   const [settings, setSettings] = useState<Settings | null>(null);
+  const bodyRef = usePageScroll(Boolean(settings));
   const [aliasDraft, setAliasDraft] = useState("");
   const [editingAlias, setEditingAlias] = useState(false);
   const [aliasSaving, setAliasSaving] = useState(false);
@@ -525,7 +526,7 @@ export function ResortDetailScreen() {
                   </thead>
                   <tbody>
                     {resortSessions.map((s) => (
-                      <tr key={s.id} onClick={() => navigate(`/session/${s.id}`)}>
+                      <tr key={s.id} onClick={() => navigate(`/session/${s.id}`, { state: { from: `/resorts/${encodeURIComponent(officialName)}` } })}>
                         <td><b>{formatDate(s.startTime, s.tzOffsetMinutes ?? 0, dateFormat)}</b></td>
                         <td className="dim">{s.season ?? "—"}</td>
                         <td>{s.runCount}</td>

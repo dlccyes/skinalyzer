@@ -1,5 +1,6 @@
+import { usePageScroll } from "../usePageScroll";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { OptionPicker } from "../components/OptionPicker";
 import {
   clearAllData,
@@ -43,7 +44,9 @@ function githubProgressLabel(p: GitHubProgress): string {
 
 export function SettingsScreen() {
   const navigate = useNavigate();
+  const backTo = useLocation().state?.from ?? "/";
   const [settings, setSettings] = useState<Settings | null>(null);
+  const bodyRef = usePageScroll(Boolean(settings));
   const [status, setStatus] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [recalcProgress, setRecalcProgress] = useState<string | null>(null);
@@ -207,11 +210,12 @@ export function SettingsScreen() {
   return (
     <div className="screen">
       <header className="app-header">
-        <button type="button" className="btn btn-sm btn-ghost" onClick={() => navigate("/")}>← Back</button>
+        <button type="button" className="btn btn-sm btn-ghost" onClick={() => navigate(backTo)}>← Back</button>
         <span className="app-title">Settings</span>
       </header>
 
       <PullToRefresh
+        scrollRef={bodyRef}
         onRefresh={handleRefresh}
         pullLabel={githubConnected ? "Pull down to sync" : "Pull down to refresh"}
         releaseLabel={githubConnected ? "Release to sync" : "Release to refresh"}

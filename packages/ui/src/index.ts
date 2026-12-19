@@ -21,3 +21,4 @@ export { ResortBreakdownChart } from "./components/ResortBreakdownChart";
 export type { BreakdownDimension, BreakdownEntry, ResortDataEntry, ResortMetric } from "./components/ResortBreakdownChart";
 export { MultiDayHeatmap } from "./components/MultiDayHeatmap";
 export type { HeatmapTrackInput, HeatmapBase } from "./components/MultiDayHeatmap";
+export { useViewState } from "./useViewState";

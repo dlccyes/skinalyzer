@@ -1,3 +1,4 @@
+import { usePageScroll, useViewState } from "../usePageScroll";
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
@@ -46,9 +47,10 @@ export function ResortsScreen() {
   const navigate = useNavigate();
   const [sessions, setSessions] = useState<SkiSessionRecord[]>([]);
   const [settings, setSettings] = useState<Settings | null>(null);
-  const [sortBy, setSortBy] = useState<ResortSort>("days");
-  const [chartMetric, setChartMetric] = useState<ResortMetric>("vertical");
-  const [seasonFilter, setSeasonFilter] = useState<string>("");
+  const bodyRef = usePageScroll(Boolean(settings));
+  const [sortBy, setSortBy] = useViewState<ResortSort>("sortBy", "days");
+  const [chartMetric, setChartMetric] = useViewState<ResortMetric>("chartMetric", "vertical");
+  const [seasonFilter, setSeasonFilter] = useViewState<string>("seasonFilter", "");
   const [trailMatchBusy, setTrailMatchBusy] = useState<{ done: number; total: number } | null>(null);
 
   const reload = async () => {
@@ -184,7 +186,7 @@ export function ResortsScreen() {
           <button
             type="button"
             className="btn btn-sm btn-ghost"
-            onClick={() => navigate("/settings")}
+            onClick={() => navigate("/settings", { state: { from: "/resorts" } })}
             title="Settings"
           >
             ⚙️
@@ -194,7 +196,7 @@ export function ResortsScreen() {
 
       <AppTabs active="resorts" />
 
-      <div className="tab-screen-body">
+      <div className="tab-screen-body" ref={bodyRef}>
         <div className="resorts-toolbar">
           <div className="resorts-sort-group">
             <span className="resorts-toolbar-label">Sort by</span>
