@@ -18,6 +18,7 @@ const RUN_MIN_SPEED_MS = 1.2;
 const MIN_SKI_PITCH_DEG = 1.5;
 const MAX_SKI_PITCH_DEG = 52;
 const LIFT_VARIO_THRESHOLD = 0.25;
+const MIN_LIFT_SPEED_MS = 0.8;
 const MAX_LIFT_VARIO_MS = 7.0; // even the fastest aerial trams climb <= ~5 m/s; rejects +1000 m GPS altitude jumps
 const MAX_LIFT_SPEED_MS = 15.0; // ~54 km/h (covers express chairs, gondolas, and fast aerial trams)
 const MAX_RUN_AVG_SPEED_MS = 40.0; // ~144 km/h (filters out highway drives)
@@ -309,7 +310,7 @@ export function detectPhases(
     } else if (
       d.verticalSpeed[i] > LIFT_VARIO_THRESHOLD &&
       d.verticalSpeed[i] <= MAX_LIFT_VARIO_MS &&
-      d.speed[i] >= 0.8 &&
+      d.speed[i] >= MIN_LIFT_SPEED_MS &&
       d.speed[i] <= MAX_LIFT_SPEED_MS
     ) {
       labels[i] = "lift";
@@ -483,10 +484,8 @@ export function detectPhases(
     }
   }
 
-  // Seamlessly partition [rangeStart, rangeEnd] into runs, lifts, and stops so that
-  // sum(runs.duration) + sum(lifts.duration) + sum(stops.duration) === totalDuration.
-  // Short (< minStopDurationSec) transition gaps touching a run snap onto that run;
-  // longer breaks (and lift-to-lift gaps) become explicit Stop phases.
+  // Partition the active range into runs, lifts, hikes and stops without losing time.
+  // Short transitions touching a run snap onto that run where possible.
   type ActiveSeg = { kind: "run" | "lift"; s: number; e: number };
   const activeSegs: ActiveSeg[] = [
     ...validRunSpans.map(([s, e]): ActiveSeg => ({ kind: "run", s, e })),
@@ -515,14 +514,16 @@ export function detectPhases(
     };
   };
 
-  /**
-   * Partition a non-run/non-lift gap `[sIdx, eIdx]` into stops and any genuine uphill
-   * hike / bootpack / skinning climb (backtested across 49 real resort GPX days to catch
-   * ridge bootpacks while rejecting lodge barometer drift, GPS dropouts, and shuttle buses).
-   */
-  const pushGapPhases = (sIdx: number, eIdx: number) => {
-    if (eIdx <= sIdx) return;
-    // Find best contiguous uphill climb without crossing a >60 s GPS recording dropout
+  const minHikeGain = 25;
+  const minHikeSpeed = 0.2;
+  const minHikePitch = 5.5;
+  const hikePitch = (gain: number, distance: number) =>
+    Math.asin(Math.min(1, gain / Math.max(distance, gain, 1))) / DEG_TO_RAD;
+
+  // Evaluate the strongest climb in one uninterrupted recording. A rejected
+  // climb must not suppress other climbs between the same two runs or lifts.
+  const findClimb = (sIdx: number, eIdx: number) => {
+    if (eIdx <= sIdx) return null;
     let bestGain = 0;
     let bestS = sIdx;
     let bestE = sIdx;
@@ -530,11 +531,6 @@ export function detectPhases(
     let minIdx = sIdx;
     for (let k = sIdx + 1; k <= eIdx; k++) {
       const a = d.smoothAlt[k];
-      if (d.dt[k] > UNRECORDED_LIFT_GAP_SEC) {
-        minA = a;
-        minIdx = k;
-        continue;
-      }
       if (a < minA) {
         minA = a;
         minIdx = k;
@@ -545,9 +541,15 @@ export function detectPhases(
       }
     }
 
-    // Trim flat stationary plateaus at the ends of the candidate climb
-    while (bestS < bestE && d.smoothAlt[bestS + 1] <= d.smoothAlt[bestS] + 0.5) bestS++;
-    while (bestE > bestS && d.smoothAlt[bestE - 1] >= d.smoothAlt[bestE] - 0.5) bestE--;
+    if (bestGain < minHikeGain) return null;
+
+    // A slow skin track may gain less than 0.5 m on every fix. Trim only
+    // stationary edges, so higher sampling rates don't erase the whole climb.
+    const stationary = (k: number) =>
+      d.smoothAlt[k] - d.smoothAlt[k - 1] <= 0.5 &&
+      d.cumDist[k] - d.cumDist[k - 1] < minHikeSpeed * d.dt[k];
+    while (bestS < bestE && stationary(bestS + 1)) bestS++;
+    while (bestE > bestS && stationary(bestE)) bestE--;
 
     const cDur = d.t[bestE] - d.t[bestS];
     const cGain = d.smoothAlt[bestE] - d.smoothAlt[bestS];
@@ -555,40 +557,27 @@ export function detectPhases(
     const cStraight = haversine(fixes[bestS].lat, fixes[bestS].lon, fixes[bestE].lat, fixes[bestE].lon);
     const cSpeed = cDur > 0 ? cDist / cDur : 0;
     const cRate = cDur > 0 ? cGain / cDur : 0;
-    const cPitch = Math.asin(Math.min(1, cGain / Math.max(cDist, cGain, 1))) * (180 / Math.PI);
+    const cPitch = hikePitch(cGain, cDist);
 
-    const isHike =
-      cGain >= 25 &&
+    // A short rope tow may never sustain a lift label for the minimum
+    // lift gain, even when its average speed and ascent rate are lift-like.
+    if (cSpeed >= MIN_LIFT_SPEED_MS && cRate > LIFT_VARIO_THRESHOLD) return null;
+    const plausible =
+      cGain >= minHikeGain &&
       cDur >= 120 &&
       cStraight >= 40 &&
       cDist >= cStraight * 0.7 &&
-      cSpeed >= 0.2 &&
+      cSpeed >= minHikeSpeed &&
       cSpeed <= 1.6 &&
       cRate >= 0.04 &&
       cRate <= 0.35 &&
-      cPitch >= 5.5 &&
       cPitch <= 45;
 
-    if (!isHike) {
-      stops.push(makeStop(sIdx, eIdx));
-      return;
-    }
+    if (!plausible) return null;
+    return { start: bestS, end: bestE, gain: cGain, distance: cDist, pitch: cPitch };
+  };
 
-    let hS = bestS;
-    let hE = bestE;
-    if (d.t[hS] - d.t[sIdx] >= cfg.minStopDurationSec) {
-      stops.push(makeStop(sIdx, hS));
-    } else {
-      hS = sIdx;
-    }
-
-    let trailingStopStart: number | null = null;
-    if (d.t[eIdx] - d.t[hE] >= cfg.minStopDurationSec) {
-      trailingStopStart = hE;
-    } else {
-      hE = eIdx;
-    }
-
+  const pushHike = (hS: number, hE: number) => {
     const hDur = d.t[hE] - d.t[hS];
     const hStartAlt = d.smoothAlt[hS];
     const hEndAlt = d.smoothAlt[hE];
@@ -597,7 +586,7 @@ export function detectPhases(
     const hStraight = haversine(fixes[hS].lat, fixes[hS].lon, fixes[hE].lat, fixes[hE].lon);
     const hAvgSpeed = hDur > 0 ? hDist / hDur : 0;
     const hClimbRate = hDur > 0 ? hGain / hDur : 0;
-    const hAvgPitch = Math.asin(Math.min(1, hGain / Math.max(hDist, hGain, 1))) * (180 / Math.PI);
+    const hAvgPitch = hikePitch(hGain, hDist);
     const hMaxPitch = Math.max(hAvgPitch, maxGeometricPitchDeg(fixes, d, hS, hE, -1, 15));
 
     hikes.push({
@@ -618,10 +607,43 @@ export function detectPhases(
       avgPitchDeg: hAvgPitch,
       maxPitchDeg: hMaxPitch,
     });
+  };
 
-    if (trailingStopStart != null) {
-      stops.push(makeStop(trailingStopStart, eIdx));
+  const pushGapPhases = (sIdx: number, eIdx: number) => {
+    const climbs = [];
+    let start = sIdx;
+    for (let k = sIdx + 1; k <= eIdx + 1; k++) {
+      if (k <= eIdx && d.dt[k] <= UNRECORDED_LIFT_GAP_SEC) continue;
+      const end = k - 1;
+      const climb = findClimb(start, end);
+      if (climb) {
+        // Absorb short transitions only at the outer edges, never across a dropout.
+        if (start === sIdx && d.t[climb.start] - d.t[sIdx] < cfg.minStopDurationSec) climb.start = sIdx;
+        if (end === eIdx && d.t[eIdx] - d.t[climb.end] < cfg.minStopDurationSec) climb.end = eIdx;
+        climbs.push(climb);
+      }
+      start = k;
     }
+
+    let cursor = sIdx;
+    for (let i = 0; i < climbs.length; i++) {
+      const leg = climbs[i];
+      if (leg.pitch < minHikePitch) {
+        // Accept a gradual traverse only between two independently qualifying
+        // climbs. Check their combined pitch without crediting unrecorded gain.
+        const prev = climbs[i - 1];
+        const next = climbs[i + 1];
+        if (!prev || !next || prev.pitch < minHikePitch || next.pitch < minHikePitch) continue;
+        if (d.smoothAlt[leg.start] < d.smoothAlt[prev.start] || d.smoothAlt[next.start] < d.smoothAlt[leg.start]) continue;
+        const gain = prev.gain + leg.gain + next.gain;
+        const distance = prev.distance + leg.distance + next.distance;
+        if (hikePitch(gain, distance) < minHikePitch) continue;
+      }
+      if (cursor < leg.start) stops.push(makeStop(cursor, leg.start));
+      pushHike(leg.start, leg.end);
+      cursor = leg.end;
+    }
+    if (cursor < eIdx) stops.push(makeStop(cursor, eIdx));
   };
 
   for (let i = 1; i < activeSegs.length; i++) {

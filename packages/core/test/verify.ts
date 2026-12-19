@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync, existsSync } from "node:fs";
 import { resolve } from "node:path";
 import {
+  type Fix,
   aggregateTrailAnalyses,
   analyzeTrack,
   extractConditionsFromNote,
@@ -732,6 +733,56 @@ function makeSyntheticSkiDay(): string {
     analysed.stats.timeIdle;
   assert.ok(Math.abs(sumAll - analysed.stats.totalDuration) < 1e-6);
   console.log("Hike / bootpack detection & lodge drift rejection test: PASS");
+}
+
+// GPS pauses during a skin tour. The biggest gain can be too shallow on its own.
+{
+  type Leg = [seconds: number, metres: number, gain: number];
+  function skinTour(legs: Leg[]) {
+    const fixes: Fix[] = [];
+    let time = Date.UTC(2026, 1, 28, 18);
+    let lat = 38.7;
+    let alt = 2800;
+    const step = (seconds: number, metres: number, gain: number) => {
+      time += seconds * 1000;
+      lat += metres / 111_200;
+      alt += gain;
+      fixes.push({ time, lat, lon: -120, alt });
+    };
+    for (let i = 0; i < 100; i++) step(2, 15, -4);
+    for (const [seconds, metres, gain] of legs) {
+      step(90, 0, 0);
+      // Gentler approach followed by a steeper ramp.
+      for (let i = 0; i < seconds; i += 2) {
+        const weight = i < seconds / 2 ? 0.6 : 1.4;
+        step(2, (2 * metres) / seconds, (2 * gain * weight) / seconds);
+      }
+    }
+    step(90, 0, 0);
+    for (let i = 0; i < 100; i++) step(2, 15, -4);
+    return analyzeTrack({ meta: { source: "gpx" }, fixes });
+  }
+
+  const climb: Leg = [400, 200, 40];
+  const traverse: Leg = [1200, 900, 72];
+  assert.equal(skinTour([traverse]).hikes.length, 0, "A shallow leg alone stays idle");
+  assert.equal(skinTour([climb, traverse]).hikes.length, 1, "A larger rejected leg must not hide a climb");
+  const tour = skinTour([climb, traverse, climb]);
+  assert.deepEqual(tour.hikes.map(h => h.index), [1, 2, 3]);
+  assert.equal(tour.runs.length, 2);
+  assert.equal(tour.lifts.length, 0);
+  assert.equal(tour.stats.timeHiking, 2000);
+  assert.equal(tour.stops.length, 4);
+  assert.ok(tour.stops.every(stop => stop.duration >= 90), "GPS pauses must not be charged to hikes");
+  assert.equal(tour.stats.timeSkiing + tour.stats.timeHiking + tour.stats.timeIdle, tour.stats.totalDuration);
+  for (let i = 1; i < tour.phases.length; i++) {
+    assert.equal(tour.phases[i].startIdx, tour.phases[i - 1].endIdx);
+  }
+  assert.equal(skinTour([climb, [1200, 1800, 72], climb]).hikes.length, 2, "Combined pitch still matters");
+  // A rope tow can climb fast enough for a lift on average while its steep
+  // section alone falls short of the minimum lift gain.
+  assert.equal(skinTour([[140, 210, 38]]).hikes.length, 0, "A rope tow is not a hike");
+  console.log("Interrupted skin tour, traverse and rope tow tests: PASS");
 }
 
 // 1q. Multi-select Weather & Snow inference + note extraction & stripping + known resort coords

@@ -3,7 +3,7 @@ import type { SessionTrailAnalysis } from "./trails/types";
 import type { SessionWeatherMeta, SnowCondition, WeatherTag } from "./weather";
 import { normalizeResortName } from "./resorts";
 
-export const ANALYSIS_VERSION = 16;
+export const ANALYSIS_VERSION = 17;
 
 export interface SkiSessionRecord {
   id: string;
