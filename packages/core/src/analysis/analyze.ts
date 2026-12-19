@@ -10,8 +10,8 @@ export function analyzeTrack(parsed: ParsedTrack, opts?: AnalyzeOptions): SkiSes
 
   const speedIs3D = Boolean(parsed.meta.creator && /slopes/i.test(parsed.meta.creator));
   const derived = computeDerived(parsed.fixes, { speedIs3D });
-  const { runs, lifts, stops, phases, fixPhase, range } = detectPhases(parsed.fixes, derived, opts);
-  const stats = computeStats(parsed.fixes, derived, range, runs, lifts, stops);
+  const { runs, lifts, hikes, stops, phases, fixPhase, range } = detectPhases(parsed.fixes, derived, opts);
+  const stats = computeStats(parsed.fixes, derived, range, runs, lifts, hikes, stops);
 
   return {
     meta: parsed.meta,
@@ -20,6 +20,7 @@ export function analyzeTrack(parsed: ParsedTrack, opts?: AnalyzeOptions): SkiSes
     stats,
     runs,
     lifts,
+    hikes,
     stops,
     phases,
     range,

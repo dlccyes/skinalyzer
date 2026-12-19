@@ -1,6 +1,13 @@
-import { useState, type ReactNode } from "react";
-import type { SessionTrailAnalysis, UnitFormatter } from "@skinalyzer/core";
+import { useMemo, useState, type ReactNode } from "react";
+import type {
+  NamedLiftStat,
+  NamedTrailStat,
+  SessionTrailAnalysis,
+  TrailDifficulty,
+  UnitFormatter,
+} from "@skinalyzer/core";
 import { DIFFICULTY_META, formatDuration, formatDurationHM } from "@skinalyzer/core";
+import { useSortableRows } from "./useSortableRows";
 
 export interface TrailBreakdownPanelProps {
   analysis: SessionTrailAnalysis | null;
@@ -13,9 +20,11 @@ export interface TrailBreakdownPanelProps {
   actionSlot?: ReactNode;
   /** Omit outer card wrapper when embedded inside an existing dashboard panel. */
   flat?: boolean;
-  /** Collapse the Top Trails & Lifts lists by default (keeps difficulty bar visible). */
+  /** Collapse the Top Trails & Lifts tables by default (keeps difficulty bar visible). */
   defaultListsCollapsed?: boolean;
 }
+
+const DIFF_FILTERS: TrailDifficulty[] = ["easy", "intermediate", "advanced", "expert", "unmapped"];
 
 export function TrailBreakdownPanel({
   analysis,
@@ -29,12 +38,65 @@ export function TrailBreakdownPanel({
 }: TrailBreakdownPanelProps) {
   const [showAllTrails, setShowAllTrails] = useState(false);
   const [listsOpen, setListsOpen] = useState(!defaultListsCollapsed);
+  const [diffFilter, setDiffFilter] = useState<TrailDifficulty | "all">("all");
+
+  const topTrails = analysis?.topTrails ?? [];
+  const topLifts = analysis?.topLifts ?? [];
+  const difficultyBreakdown = analysis?.difficultyBreakdown ?? [];
+
+  const availableDiffs = useMemo(() => {
+    const present = new Set(topTrails.map((t) => t.difficulty));
+    return DIFF_FILTERS.filter((d) => present.has(d));
+  }, [topTrails]);
+
+  const filteredTrails = useMemo(
+    () => (diffFilter === "all" ? topTrails : topTrails.filter((t) => t.difficulty === diffFilter)),
+    [topTrails, diffFilter],
+  );
+
+  const hasRichMetrics = useMemo(
+    () => topTrails.some((t) => (t.maxSpeed ?? 0) > 0 || (t.maxPitchDeg ?? 0) > 0),
+    [topTrails],
+  );
+  const hasMultiDay = useMemo(
+    () => topTrails.some((t) => (t.days ?? 1) > 1),
+    [topTrails],
+  );
+
+  const trailColumns = useMemo(
+    () => [
+      { key: "name", accessor: (t: NamedTrailStat) => t.name },
+      { key: "visits", accessor: (t: NamedTrailStat) => t.visits },
+      { key: "vert", accessor: (t: NamedTrailStat) => t.verticalDropM },
+      { key: "dist", accessor: (t: NamedTrailStat) => t.distanceM },
+      { key: "time", accessor: (t: NamedTrailStat) => t.timeSec },
+      { key: "avgSpd", accessor: (t: NamedTrailStat) => (t.timeSec > 0 ? t.distanceM / t.timeSec : 0) },
+      { key: "maxSpd", accessor: (t: NamedTrailStat) => t.maxSpeed ?? 0 },
+      { key: "maxPitch", accessor: (t: NamedTrailStat) => t.maxPitchDeg ?? 0 },
+    ],
+    [],
+  );
+
+  const liftColumns = useMemo(
+    () => [
+      { key: "name", accessor: (l: NamedLiftStat) => l.name },
+      { key: "rides", accessor: (l: NamedLiftStat) => l.rides },
+      { key: "vert", accessor: (l: NamedLiftStat) => l.verticalGainM },
+      { key: "avgVert", accessor: (l: NamedLiftStat) => l.verticalGainM / Math.max(1, l.rides) },
+      { key: "time", accessor: (l: NamedLiftStat) => l.timeSec },
+      { key: "avgTime", accessor: (l: NamedLiftStat) => l.timeSec / Math.max(1, l.rides) },
+    ],
+    [],
+  );
+
+  const trailSort = useSortableRows(filteredTrails, trailColumns);
+  const liftSort = useSortableRows(topLifts, liftColumns);
 
   if (status === "idle" && !analysis && !actionSlot) return null;
 
   const wrapperClass = flat ? "trail-panel trail-panel-flat" : "card trail-panel";
 
-  if (!analysis || (analysis.difficultyBreakdown.length === 0 && analysis.topTrails.length === 0 && analysis.topLifts.length === 0)) {
+  if (!analysis || (difficultyBreakdown.length === 0 && topTrails.length === 0 && topLifts.length === 0)) {
     return (
       <div className={wrapperClass}>
         <div className="panel-title">
@@ -57,8 +119,7 @@ export function TrailBreakdownPanel({
     );
   }
 
-  const { difficultyBreakdown, topTrails, topLifts } = analysis;
-  const visibleTrails = showAllTrails ? topTrails : topTrails.slice(0, 8);
+  const visibleTrails = showAllTrails ? trailSort.sorted : trailSort.sorted.slice(0, 12);
 
   return (
     <div className={wrapperClass}>
@@ -123,70 +184,194 @@ export function TrailBreakdownPanel({
                 onClick={() => setListsOpen((v) => !v)}
               >
                 {listsOpen
-                  ? "▾ Hide top trails & lifts"
-                  : `▸ Show top trails & lifts (${topTrails.length} trails · ${topLifts.length} lifts)`}
+                  ? "▾ Hide trail & lift stats"
+                  : `▸ Show trail & lift stats (${topTrails.length} trails · ${topLifts.length} lifts)`}
               </button>
             </div>
           )}
+
           {listsOpen && (
-            <div className="trail-lists-grid">
+            <div className="trail-stats-sections">
               {topTrails.length > 0 && (
-                <div className="trail-list-col">
-                  <div className="trail-list-head">
-                    <span>Top Trails</span>
-                    <span className="muted">by time</span>
+                <div className="trail-stats-section">
+                  <div className="trail-stats-header">
+                    <div className="trail-stats-title">
+                      <span>Trail Stats</span>
+                      <span className="count">
+                        {filteredTrails.length === topTrails.length
+                          ? `${topTrails.length} unique`
+                          : `${filteredTrails.length} of ${topTrails.length}`}
+                      </span>
+                    </div>
+                    {availableDiffs.length > 1 && (
+                      <div className="trail-diff-filters" role="group" aria-label="Filter trails by difficulty">
+                        <button
+                          type="button"
+                          className={`trail-filter-chip${diffFilter === "all" ? " active" : ""}`}
+                          onClick={() => { setDiffFilter("all"); setShowAllTrails(false); }}
+                        >
+                          All
+                        </button>
+                        {availableDiffs.map((d) => {
+                          const meta = DIFFICULTY_META[d];
+                          return (
+                            <button
+                              key={d}
+                              type="button"
+                              className={`trail-filter-chip${diffFilter === d ? " active" : ""}`}
+                              onClick={() => { setDiffFilter(d); setShowAllTrails(false); }}
+                            >
+                              <span className={`diff-sym diff-${d}`}>{meta.symbol}</span>
+                              <span>{meta.shortLabel}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
-                  <ul className="trail-list">
-                    {visibleTrails.map((t) => {
-                      const meta = DIFFICULTY_META[t.difficulty];
-                      return (
-                        <li key={`${t.name}|${t.difficulty}`} className="trail-list-row">
-                          <span className={`diff-sym diff-${t.difficulty}`} title={meta.label}>
-                            {meta.symbol}
-                          </span>
-                          <span className="trail-row-name">{t.name}</span>
-                          <span className="trail-row-meta">
-                            <b>{formatDuration(t.timeSec)}</b>
-                            <span className="muted">
-                              {t.visits > 1 ? ` · ${t.visits}×` : ""}
-                            </span>
-                          </span>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                  {topTrails.length > 8 && (
-                    <button
-                      type="button"
-                      className="btn btn-xs btn-ghost trail-more-btn"
-                      onClick={() => setShowAllTrails((v) => !v)}
-                    >
-                      {showAllTrails ? "Show less" : `Show all ${topTrails.length} trails`}
-                    </button>
+
+                  <div className="table-scroll">
+                    <table className="trail-stats-table">
+                      <thead>
+                        <tr>
+                          <th className="sortable" onClick={() => trailSort.toggle("name")}>
+                            Trail{trailSort.indicator("name")}
+                          </th>
+                          <th className="sortable" onClick={() => trailSort.toggle("visits")}>
+                            {hasMultiDay ? "Runs / Days" : "Runs"}{trailSort.indicator("visits")}
+                          </th>
+                          <th className="sortable" onClick={() => trailSort.toggle("vert")}>
+                            Vertical{trailSort.indicator("vert")}
+                          </th>
+                          <th className="sortable" onClick={() => trailSort.toggle("dist")}>
+                            Distance{trailSort.indicator("dist")}
+                          </th>
+                          <th className="sortable" onClick={() => trailSort.toggle("time")}>
+                            Time{trailSort.indicator("time")}
+                          </th>
+                          <th className="sortable" onClick={() => trailSort.toggle("avgSpd")}>
+                            Avg spd{trailSort.indicator("avgSpd")}
+                          </th>
+                          {hasRichMetrics && (
+                            <>
+                              <th className="sortable" onClick={() => trailSort.toggle("maxSpd")}>
+                                Max spd{trailSort.indicator("maxSpd")}
+                              </th>
+                              <th className="sortable" onClick={() => trailSort.toggle("maxPitch")}>
+                                Max pitch{trailSort.indicator("maxPitch")}
+                              </th>
+                            </>
+                          )}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {visibleTrails.map((t) => {
+                          const meta = DIFFICULTY_META[t.difficulty];
+                          const avgSpd = t.timeSec > 0 ? t.distanceM / t.timeSec : 0;
+                          return (
+                            <tr key={`${t.name}|${t.difficulty}`}>
+                              <td>
+                                <span className="trail-table-name">
+                                  <span className={`diff-sym diff-${t.difficulty}`} title={meta.label}>
+                                    {meta.symbol}
+                                  </span>
+                                  <span className="trail-table-label">{t.name}</span>
+                                </span>
+                              </td>
+                              <td>
+                                <b>{t.visits}×</b>
+                                {hasMultiDay && t.days && (
+                                  <span className="muted"> · {t.days}d</span>
+                                )}
+                              </td>
+                              <td className="run-val">
+                                {t.verticalDropM > 0 ? fmt.vertical(t.verticalDropM) : "—"}
+                              </td>
+                              <td>{t.distanceM > 0 ? fmt.distance(t.distanceM, 2) : "—"}</td>
+                              <td>{formatDuration(t.timeSec)}</td>
+                              <td>{avgSpd > 0 ? fmt.speed(avgSpd) : "—"}</td>
+                              {hasRichMetrics && (
+                                <>
+                                  <td className="fast-val">
+                                    {t.maxSpeed && t.maxSpeed > 0 ? fmt.speed(t.maxSpeed) : "—"}
+                                  </td>
+                                  <td>
+                                    {t.maxPitchDeg && t.maxPitchDeg > 0 ? fmt.pitch(t.maxPitchDeg) : "—"}
+                                  </td>
+                                </>
+                              )}
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  {trailSort.sorted.length > 12 && (
+                    <div className="trail-more-wrap">
+                      <button
+                        type="button"
+                        className="btn btn-xs btn-ghost"
+                        onClick={() => setShowAllTrails((v) => !v)}
+                      >
+                        {showAllTrails ? "Show top 12" : `Show all ${trailSort.sorted.length} trails`}
+                      </button>
+                    </div>
                   )}
                 </div>
               )}
 
               {topLifts.length > 0 && (
-                <div className="trail-list-col">
-                  <div className="trail-list-head">
-                    <span>Lifts Ridden</span>
-                    <span className="muted">{topLifts.length} unique</span>
+                <div className="trail-stats-section">
+                  <div className="trail-stats-header">
+                    <div className="trail-stats-title">
+                      <span>Lifts Ridden</span>
+                      <span className="count">{topLifts.length} unique</span>
+                    </div>
                   </div>
-                  <ul className="trail-list">
-                    {topLifts.map((l) => (
-                      <li key={l.name} className="trail-list-row">
-                        <span className="trail-lift-icon" aria-hidden="true">▲</span>
-                        <span className="trail-row-name">{l.name}</span>
-                        <span className="trail-row-meta">
-                          <b>{l.rides}×</b>
-                          <span className="muted">
-                            {" "}· {formatDurationHM(l.timeSec)} · +{fmt.vertical(l.verticalGainM)}
-                          </span>
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
+                  <div className="table-scroll">
+                    <table className="trail-stats-table">
+                      <thead>
+                        <tr>
+                          <th className="sortable" onClick={() => liftSort.toggle("name")}>
+                            Lift{liftSort.indicator("name")}
+                          </th>
+                          <th className="sortable" onClick={() => liftSort.toggle("rides")}>
+                            Rides{liftSort.indicator("rides")}
+                          </th>
+                          <th className="sortable" onClick={() => liftSort.toggle("vert")}>
+                            Total vert{liftSort.indicator("vert")}
+                          </th>
+                          <th className="sortable" onClick={() => liftSort.toggle("avgVert")}>
+                            Avg climb{liftSort.indicator("avgVert")}
+                          </th>
+                          <th className="sortable" onClick={() => liftSort.toggle("time")}>
+                            Total time{liftSort.indicator("time")}
+                          </th>
+                          <th className="sortable" onClick={() => liftSort.toggle("avgTime")}>
+                            Avg ride{liftSort.indicator("avgTime")}
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {liftSort.sorted.map((l) => (
+                          <tr key={l.name}>
+                            <td>
+                              <span className="trail-table-name">
+                                <span className="trail-lift-icon" aria-hidden="true">▲</span>
+                                <span className="trail-table-label">{l.name}</span>
+                              </span>
+                            </td>
+                            <td><b>{l.rides}×</b></td>
+                            <td className="lift-val">+{fmt.vertical(l.verticalGainM)}</td>
+                            <td className="dim">+{fmt.vertical(l.verticalGainM / Math.max(1, l.rides))}</td>
+                            <td>{formatDurationHM(l.timeSec)}</td>
+                            <td className="dim">{formatDuration(l.timeSec / Math.max(1, l.rides))}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
                 </div>
               )}
             </div>

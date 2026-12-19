@@ -1,4 +1,4 @@
-import type { Derived, Fix, LiftPhase, RunPhase, SkiStats, StopPhase } from "../types";
+import type { Derived, Fix, HikePhase, LiftPhase, RunPhase, SkiStats, StopPhase } from "../types";
 
 export function computeStats(
   fixes: Fix[],
@@ -6,6 +6,7 @@ export function computeStats(
   range: [number, number],
   runs: RunPhase[],
   lifts: LiftPhase[],
+  hikes: HikePhase[],
   stops: StopPhase[],
 ): SkiStats {
   const [startIdx, endIdx] = range;
@@ -15,17 +16,20 @@ export function computeStats(
 
   const timeSkiing = runs.reduce((s, r) => s + r.duration, 0);
   const timeOnLift = lifts.reduce((s, l) => s + l.duration, 0);
+  const timeHiking = hikes.reduce((s, h) => s + h.duration, 0);
   const timeIdle =
-    runs.length > 0 || lifts.length > 0 || stops.length > 0
+    runs.length > 0 || lifts.length > 0 || hikes.length > 0 || stops.length > 0
       ? stops.reduce((s, st) => s + st.duration, 0)
       : totalDuration;
 
   const totalVerticalDrop = runs.reduce((s, r) => s + r.verticalDrop, 0);
   const totalVerticalGain = lifts.reduce((s, l) => s + l.verticalGain, 0);
+  const hikeVerticalGain = hikes.reduce((s, h) => s + h.verticalGain, 0);
 
   const skiDistance = runs.reduce((s, r) => s + r.distance, 0);
   const liftDistance = lifts.reduce((s, l) => s + l.distance, 0);
-  const totalDistance = skiDistance + liftDistance;
+  const hikeDistance = hikes.reduce((s, h) => s + h.distance, 0);
+  const totalDistance = skiDistance + liftDistance + hikeDistance;
 
   let maxAlt = -Infinity;
   let minAlt = Infinity;
@@ -49,14 +53,18 @@ export function computeStats(
     totalDuration,
     timeSkiing,
     timeOnLift,
+    timeHiking,
     timeIdle,
     runCount: runs.length,
     liftCount: lifts.length,
+    hikeCount: hikes.length,
     stopCount: stops.length,
     totalVerticalDrop,
     totalVerticalGain,
+    hikeVerticalGain,
     skiDistance,
     liftDistance,
+    hikeDistance,
     totalDistance,
     maxAlt,
     minAlt,

@@ -5,6 +5,7 @@ import {
   matchSessionToTrailMap,
   parseGPX,
   parseOverpassTrailMap,
+  TRAIL_ANALYSIS_VERSION,
   type GeoBbox,
   type ResortTrailMap,
   type SessionTrailAnalysis,
@@ -232,15 +233,21 @@ export async function computeAndPersistSessionTrails(
   return analysis;
 }
 
+export function needsTrailBackfill(rec: SkiSessionRecord): boolean {
+  if (rec.manual || !rec.trackRef) return false;
+  if (!rec.trailAnalysis) return true;
+  return (rec.trailAnalysis.version ?? 1) < TRAIL_ANALYSIS_VERSION;
+}
+
 /**
- * Backfill saved `trailAnalysis` for all non-manual sessions missing it (persists to DB & GitHub).
+ * Backfill (or upgrade v1 -> v2) saved `trailAnalysis` for non-manual sessions (persists to DB & GitHub).
  * Reuses cached resort trail maps so multiple days at the same resort only hit Overpass once.
  */
 export async function backfillMissingTrailAnalyses(
   records: SkiSessionRecord[],
   onProgress?: (done: number, total: number) => void,
 ): Promise<{ matched: number; failed: number }> {
-  const targets = records.filter((r) => !r.manual && !r.trailAnalysis && !!r.trackRef);
+  const targets = records.filter(needsTrailBackfill);
   if (targets.length === 0) return { matched: 0, failed: 0 };
 
   const settings = await getSettings();

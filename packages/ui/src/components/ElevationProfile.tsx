@@ -285,6 +285,11 @@ export function ElevationProfile({
           <span className="baro-legend-item">
             <i className="baro-legend-swatch" style={{ background: PHASE_COLORS.lift }} /> Lift
           </span>
+          {session.hikes.length > 0 && (
+            <span className="baro-legend-item">
+              <i className="baro-legend-swatch" style={{ background: PHASE_COLORS.hike }} /> Hike
+            </span>
+          )}
           <span className="baro-legend-item">
             <i className="baro-legend-swatch" style={{ background: PHASE_COLORS.stop }} /> Stop
           </span>
@@ -386,14 +391,21 @@ export function ElevationProfile({
             {fixPhase[hover.idx] === "run" && (
               <div className="muted">Pitch {fmt.pitch(Math.max(0, derived.slopeDeg[hover.idx]))}</div>
             )}
-            {fixPhase[hover.idx] === "lift" && (
+            {(fixPhase[hover.idx] === "lift" || fixPhase[hover.idx] === "hike") && (
               <div className="muted">Pitch {fmt.pitch(Math.max(0, -derived.slopeDeg[hover.idx]))}</div>
             )}
             <div className="muted">
               {(() => {
                 const ph = phases.find((p) => hover.idx >= p.startIdx && hover.idx <= p.endIdx);
                 if (ph) {
-                  const base = ph.kind === "run" ? `Run ${ph.index}` : ph.kind === "lift" ? `Lift ${ph.index}` : `Stop ${ph.index}`;
+                  const base =
+                    ph.kind === "run"
+                      ? `Run ${ph.index}`
+                      : ph.kind === "lift"
+                        ? `Lift ${ph.index}`
+                        : ph.kind === "hike"
+                          ? `Hike ${ph.index}`
+                          : `Stop ${ph.index}`;
                   const extra =
                     ph.kind === "run"
                       ? trailAnalysis?.runs[ph.index]?.primaryName
@@ -485,7 +497,9 @@ function buildModel(
       ? PHASE_COLORS.run
       : phase === "lift"
         ? PHASE_COLORS.lift
-        : PHASE_COLORS.stop;
+        : phase === "hike"
+          ? PHASE_COLORS.hike
+          : PHASE_COLORS.stop;
     const xy = `${x},${y}`;
 
     if (color !== curColor || !cur) {

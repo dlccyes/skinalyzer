@@ -1,4 +1,4 @@
-import type { AnalyzeOptions, Derived, Fix, LiftPhase, Phase, RunPhase, StopPhase } from "../types";
+import type { AnalyzeOptions, Derived, Fix, HikePhase, LiftPhase, Phase, RunPhase, StopPhase } from "../types";
 import { bearing, haversine } from "./geo";
 
 export const DEFAULT_ANALYZE_OPTIONS: Required<AnalyzeOptions> = {
@@ -279,9 +279,10 @@ function maxGeometricPitchDeg(
 export interface DetectedPhases {
   runs: RunPhase[];
   lifts: LiftPhase[];
+  hikes: HikePhase[];
   stops: StopPhase[];
   phases: Phase[];
-  fixPhase: ("run" | "lift" | "idle")[];
+  fixPhase: ("run" | "lift" | "hike" | "idle")[];
   range: [number, number];
 }
 
@@ -493,6 +494,7 @@ export function detectPhases(
   ].sort((a, b) => a.s - b.s);
 
   const stops: StopPhase[] = [];
+  const hikes: HikePhase[] = [];
   const makeStop = (sIdx: number, eIdx: number): StopPhase => {
     let altSum = 0;
     for (let m = sIdx; m <= eIdx; m++) altSum += d.smoothAlt[m];
@@ -513,6 +515,115 @@ export function detectPhases(
     };
   };
 
+  /**
+   * Partition a non-run/non-lift gap `[sIdx, eIdx]` into stops and any genuine uphill
+   * hike / bootpack / skinning climb (backtested across 49 real resort GPX days to catch
+   * ridge bootpacks while rejecting lodge barometer drift, GPS dropouts, and shuttle buses).
+   */
+  const pushGapPhases = (sIdx: number, eIdx: number) => {
+    if (eIdx <= sIdx) return;
+    // Find best contiguous uphill climb without crossing a >60 s GPS recording dropout
+    let bestGain = 0;
+    let bestS = sIdx;
+    let bestE = sIdx;
+    let minA = d.smoothAlt[sIdx];
+    let minIdx = sIdx;
+    for (let k = sIdx + 1; k <= eIdx; k++) {
+      const a = d.smoothAlt[k];
+      if (d.dt[k] > UNRECORDED_LIFT_GAP_SEC) {
+        minA = a;
+        minIdx = k;
+        continue;
+      }
+      if (a < minA) {
+        minA = a;
+        minIdx = k;
+      } else if (a - minA > bestGain) {
+        bestGain = a - minA;
+        bestS = minIdx;
+        bestE = k;
+      }
+    }
+
+    // Trim flat stationary plateaus at the ends of the candidate climb
+    while (bestS < bestE && d.smoothAlt[bestS + 1] <= d.smoothAlt[bestS] + 0.5) bestS++;
+    while (bestE > bestS && d.smoothAlt[bestE - 1] >= d.smoothAlt[bestE] - 0.5) bestE--;
+
+    const cDur = d.t[bestE] - d.t[bestS];
+    const cGain = d.smoothAlt[bestE] - d.smoothAlt[bestS];
+    const cDist = d.cumDist[bestE] - d.cumDist[bestS];
+    const cStraight = haversine(fixes[bestS].lat, fixes[bestS].lon, fixes[bestE].lat, fixes[bestE].lon);
+    const cSpeed = cDur > 0 ? cDist / cDur : 0;
+    const cRate = cDur > 0 ? cGain / cDur : 0;
+    const cPitch = Math.asin(Math.min(1, cGain / Math.max(cDist, cGain, 1))) * (180 / Math.PI);
+
+    const isHike =
+      cGain >= 25 &&
+      cDur >= 120 &&
+      cStraight >= 40 &&
+      cDist >= cStraight * 0.7 &&
+      cSpeed >= 0.2 &&
+      cSpeed <= 1.6 &&
+      cRate >= 0.04 &&
+      cRate <= 0.35 &&
+      cPitch >= 5.5 &&
+      cPitch <= 45;
+
+    if (!isHike) {
+      stops.push(makeStop(sIdx, eIdx));
+      return;
+    }
+
+    let hS = bestS;
+    let hE = bestE;
+    if (d.t[hS] - d.t[sIdx] >= cfg.minStopDurationSec) {
+      stops.push(makeStop(sIdx, hS));
+    } else {
+      hS = sIdx;
+    }
+
+    let trailingStopStart: number | null = null;
+    if (d.t[eIdx] - d.t[hE] >= cfg.minStopDurationSec) {
+      trailingStopStart = hE;
+    } else {
+      hE = eIdx;
+    }
+
+    const hDur = d.t[hE] - d.t[hS];
+    const hStartAlt = d.smoothAlt[hS];
+    const hEndAlt = d.smoothAlt[hE];
+    const hGain = Math.max(0, hEndAlt - hStartAlt);
+    const hDist = d.cumDist[hE] - d.cumDist[hS];
+    const hStraight = haversine(fixes[hS].lat, fixes[hS].lon, fixes[hE].lat, fixes[hE].lon);
+    const hAvgSpeed = hDur > 0 ? hDist / hDur : 0;
+    const hClimbRate = hDur > 0 ? hGain / hDur : 0;
+    const hAvgPitch = Math.asin(Math.min(1, hGain / Math.max(hDist, hGain, 1))) * (180 / Math.PI);
+    const hMaxPitch = Math.max(hAvgPitch, maxGeometricPitchDeg(fixes, d, hS, hE, -1, 15));
+
+    hikes.push({
+      kind: "hike",
+      index: hikes.length + 1,
+      startIdx: hS,
+      endIdx: hE,
+      startTime: fixes[hS].time,
+      endTime: fixes[hE].time,
+      duration: hDur,
+      startAlt: hStartAlt,
+      endAlt: hEndAlt,
+      verticalGain: hGain,
+      distance: hDist,
+      straightDistance: hStraight,
+      avgSpeed: hAvgSpeed,
+      climbRate: hClimbRate,
+      avgPitchDeg: hAvgPitch,
+      maxPitchDeg: hMaxPitch,
+    });
+
+    if (trailingStopStart != null) {
+      stops.push(makeStop(trailingStopStart, eIdx));
+    }
+  };
+
   for (let i = 1; i < activeSegs.length; i++) {
     const prev = activeSegs[i - 1];
     const cur = activeSegs[i];
@@ -524,10 +635,10 @@ export function detectPhases(
       } else if (cur.kind === "run" && d.smoothAlt[prev.e] - d.smoothAlt[cur.e] >= cfg.minRunVertM) {
         cur.s = prev.e;
       } else if (gapDur > 0) {
-        stops.push(makeStop(prev.e, cur.s));
+        pushGapPhases(prev.e, cur.s);
       }
     } else {
-      stops.push(makeStop(prev.e, cur.s));
+      pushGapPhases(prev.e, cur.s);
     }
   }
 
@@ -538,8 +649,11 @@ export function detectPhases(
     if (run) runs.push(run);
   }
 
-  // Build per-fix phase map (runs take precedence over lifts on boundary ties)
-  const fixPhase: ("run" | "lift" | "idle")[] = new Array(n).fill("idle");
+  // Build per-fix phase map (runs take precedence over lifts/hikes on boundary ties)
+  const fixPhase: ("run" | "lift" | "hike" | "idle")[] = new Array(n).fill("idle");
+  for (const h of hikes) {
+    for (let k = h.startIdx; k <= h.endIdx; k++) fixPhase[k] = "hike";
+  }
   for (const l of lifts) {
     for (let k = l.startIdx; k <= l.endIdx; k++) fixPhase[k] = "lift";
   }
@@ -551,11 +665,12 @@ export function detectPhases(
   const rangeStart = activeSegs.length > 0 ? activeSegs[0].s : 0;
   const rangeEnd = activeSegs.length > 0 ? activeSegs[activeSegs.length - 1].e : n - 1;
 
-  const phases: Phase[] = [...runs, ...lifts, ...stops].sort((a, b) => a.startIdx - b.startIdx);
+  const phases: Phase[] = [...runs, ...lifts, ...hikes, ...stops].sort((a, b) => a.startIdx - b.startIdx);
 
   return {
     runs,
     lifts,
+    hikes,
     stops,
     phases,
     fixPhase,

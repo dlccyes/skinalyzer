@@ -4,15 +4,18 @@ import {
   aggregateTrailAnalyses,
   DIFFICULTY_META,
   formatDate,
+  formatDuration,
   formatResortName,
   makeFormatter,
   normalizeResortName,
   type DifficultyBreakdownItem,
+  type NamedTrailStat,
 } from "@skinalyzer/core";
 import { ResortBreakdownChart, type ResortMetric } from "@skinalyzer/ui";
 import { getSettings, loadDb, onDbChanged } from "../data/db";
 import { groupBreakdown } from "../data/breakdown";
 import { ensureDemoSeeded } from "../data/demo";
+import { backfillMissingTrailAnalyses, needsTrailBackfill } from "../data/trailMap";
 import type { Settings, SkiSessionRecord } from "../data/model";
 import { AppTabs } from "../components/AppTabs";
 import { DriveSyncPill } from "../components/DriveSyncPill";
@@ -24,6 +27,8 @@ interface ResortAggregate {
   displayName: string;
   hasAlias: boolean;
   days: number;
+  gpxDays: number;
+  matchedDays: number;
   runs: number;
   lifts: number;
   verticalDrop: number;
@@ -32,6 +37,9 @@ interface ResortAggregate {
   lastVisit: number;
   seasons: number;
   difficultyBreakdown: DifficultyBreakdownItem[];
+  uniqueTrails: number;
+  uniqueLifts: number;
+  topTrails: NamedTrailStat[];
 }
 
 export function ResortsScreen() {
@@ -41,6 +49,7 @@ export function ResortsScreen() {
   const [sortBy, setSortBy] = useState<ResortSort>("days");
   const [chartMetric, setChartMetric] = useState<ResortMetric>("vertical");
   const [seasonFilter, setSeasonFilter] = useState<string>("");
+  const [trailMatchBusy, setTrailMatchBusy] = useState<{ done: number; total: number } | null>(null);
 
   const reload = async () => {
     const [doc, cfg] = await Promise.all([loadDb(), getSettings()]);
@@ -101,14 +110,16 @@ export function ResortsScreen() {
         if (s.maxSpeed > maxSpeed) maxSpeed = s.maxSpeed;
         if (s.startTime > lastVisit) lastVisit = s.startTime;
       }
-      const matched = bucket.items.filter((s) => !!s.trailAnalysis);
-      const difficultyBreakdown =
-        matched.length > 0 ? aggregateTrailAnalyses(matched).difficultyBreakdown : [];
+      const gpxItems = bucket.items.filter((s) => !s.manual);
+      const matched = gpxItems.filter((s) => !!s.trailAnalysis);
+      const aggTrails = matched.length > 0 ? aggregateTrailAnalyses(matched) : null;
       list.push({
         officialName,
         displayName,
         hasAlias: displayName !== officialName,
         days: bucket.items.length,
+        gpxDays: gpxItems.length,
+        matchedDays: matched.length,
         runs,
         lifts,
         verticalDrop,
@@ -116,7 +127,10 @@ export function ResortsScreen() {
         maxSpeed,
         lastVisit,
         seasons: bucket.seasons.size,
-        difficultyBreakdown,
+        difficultyBreakdown: aggTrails?.difficultyBreakdown ?? [],
+        uniqueTrails: aggTrails?.topTrails.length ?? 0,
+        uniqueLifts: aggTrails?.topLifts.length ?? 0,
+        topTrails: aggTrails?.topTrails.slice(0, 3) ?? [],
       });
     }
 
@@ -135,6 +149,20 @@ export function ResortsScreen() {
     () => groupBreakdown(filtered, chartMetric, "resort", settings?.resortAliases),
     [filtered, chartMetric, settings?.resortAliases],
   );
+  const backfillTargets = useMemo(() => filtered.filter(needsTrailBackfill), [filtered]);
+
+  const handleBackfillAll = async () => {
+    if (trailMatchBusy || backfillTargets.length === 0) return;
+    setTrailMatchBusy({ done: 0, total: backfillTargets.length });
+    try {
+      await backfillMissingTrailAnalyses(filtered, (done, total) => {
+        setTrailMatchBusy({ done, total });
+      });
+      await reload();
+    } finally {
+      setTrailMatchBusy(null);
+    }
+  };
 
   return (
     <div className="screen">
@@ -192,6 +220,19 @@ export function ResortsScreen() {
                 <option key={s} value={s}>{s}</option>
               ))}
             </select>
+          )}
+
+          {backfillTargets.length > 0 && (
+            <button
+              type="button"
+              className="btn btn-xs btn-ghost"
+              disabled={!!trailMatchBusy}
+              onClick={handleBackfillAll}
+            >
+              {trailMatchBusy
+                ? `Matching trails ${trailMatchBusy.done}/${trailMatchBusy.total}…`
+                : `Match trails (${backfillTargets.length} day${backfillTargets.length === 1 ? "" : "s"})`}
+            </button>
           )}
         </div>
 
@@ -276,16 +317,46 @@ export function ResortsScreen() {
                   </div>
                 </div>
 
-                {r.difficultyBreakdown.length > 0 && (
-                  <div className="resort-card-diff-bar" aria-label="Difficulty breakdown">
-                    {r.difficultyBreakdown.map((d) => (
-                      <div
-                        key={d.difficulty}
-                        className={`trail-diff-seg diff-bg-${d.difficulty}`}
-                        style={{ width: `${Math.max(1, d.fraction * 100)}%` }}
-                        title={`${DIFFICULTY_META[d.difficulty].shortLabel}: ${Math.round(d.fraction * 100)}%`}
-                      />
-                    ))}
+                {(r.difficultyBreakdown.length > 0 || r.topTrails.length > 0) && (
+                  <div className="resort-card-trails">
+                    <div className="resort-card-trails-head">
+                      <span>
+                        {r.uniqueTrails} {r.uniqueTrails === 1 ? "trail" : "trails"}
+                        {r.uniqueLifts > 0 ? ` · ${r.uniqueLifts} ${r.uniqueLifts === 1 ? "lift" : "lifts"}` : ""}
+                      </span>
+                      {r.matchedDays < r.gpxDays && (
+                        <span>{r.matchedDays}/{r.gpxDays}d matched</span>
+                      )}
+                    </div>
+                    {r.difficultyBreakdown.length > 0 && (
+                      <div className="resort-card-diff-bar" aria-label="Difficulty breakdown">
+                        {r.difficultyBreakdown.map((d) => (
+                          <div
+                            key={d.difficulty}
+                            className={`trail-diff-seg diff-bg-${d.difficulty}`}
+                            style={{ width: `${Math.max(1, d.fraction * 100)}%` }}
+                            title={`${DIFFICULTY_META[d.difficulty].shortLabel}: ${Math.round(d.fraction * 100)}%`}
+                          />
+                        ))}
+                      </div>
+                    )}
+                    {r.topTrails.length > 0 && (
+                      <div className="resort-card-top-trails">
+                        {r.topTrails.map((t) => {
+                          const meta = DIFFICULTY_META[t.difficulty];
+                          return (
+                            <div key={`${t.name}|${t.difficulty}`} className="resort-card-trail-row">
+                              <span className={`diff-sym diff-${t.difficulty}`}>{meta.symbol}</span>
+                              <span className="resort-card-trail-name">{t.name}</span>
+                              <span className="resort-card-trail-meta">
+                                <b>{t.visits}×</b>
+                                {t.verticalDropM > 0 ? ` · ${fmt.vertical(t.verticalDropM)}` : ` · ${formatDuration(t.timeSec)}`}
+                              </span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
                 )}
 

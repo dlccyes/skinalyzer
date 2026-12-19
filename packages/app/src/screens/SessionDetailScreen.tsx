@@ -253,6 +253,7 @@ export function SessionDetailScreen() {
               total: session.stats.totalDuration,
               skiing: session.stats.timeSkiing,
               lift: session.stats.timeOnLift,
+              hiking: session.stats.timeHiking,
               idle: session.stats.timeIdle,
             }}
           />

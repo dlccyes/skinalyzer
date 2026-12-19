@@ -5,6 +5,7 @@ export interface SkiTimeBreakdown {
   total: number;
   skiing: number;
   lift: number;
+  hiking?: number;
   idle: number;
 }
 
@@ -19,6 +20,7 @@ export function TimeBreakdownChart({ breakdown, activeKey, onSegmentClick }: Pro
   const segments: DonutSegment[] = [
     { key: "skiing", label: "Skiing", value: Math.max(0, breakdown.skiing), color: PHASE_COLORS.run },
     { key: "lift", label: "Lifts", value: Math.max(0, breakdown.lift), color: PHASE_COLORS.lift },
+    { key: "hiking", label: "Hiking", value: Math.max(0, breakdown.hiking ?? 0), color: PHASE_COLORS.hike },
     { key: "idle", label: "Idle / rest", value: Math.max(0, breakdown.idle), color: PHASE_COLORS.idle },
   ]
     .filter((s) => s.value > 0)

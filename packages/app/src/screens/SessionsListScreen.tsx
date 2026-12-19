@@ -209,9 +209,10 @@ export function SessionsListScreen() {
           total: acc.total + s.totalDuration,
           skiing: acc.skiing + s.timeSkiing,
           lift: acc.lift + s.timeOnLift,
+          hiking: acc.hiking + (s.timeHiking ?? 0),
           idle: acc.idle + s.timeIdle,
         }),
-        { total: 0, skiing: 0, lift: 0, idle: 0 },
+        { total: 0, skiing: 0, lift: 0, hiking: 0, idle: 0 },
       ),
     [filtered],
   );

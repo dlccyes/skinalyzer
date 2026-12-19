@@ -63,7 +63,7 @@ export interface Derived {
   bearing: number[];
 }
 
-export type PhaseKind = "run" | "lift" | "stop";
+export type PhaseKind = "run" | "lift" | "hike" | "stop";
 
 interface PhaseBase {
   kind: PhaseKind;
@@ -121,13 +121,27 @@ export interface LiftPhase extends PhaseBase {
   maxPitchDeg: number;
 }
 
+export interface HikePhase extends PhaseBase {
+  kind: "hike";
+  /** Net vertical gain climbed on foot/skins in metres (endAlt - startAlt, positive). */
+  verticalGain: number;
+  /** Average hiking/bootpacking speed, m/s. */
+  avgSpeed: number;
+  /** Average vertical climb rate, m/s. */
+  climbRate: number;
+  /** Average uphill pitch angle in degrees. */
+  avgPitchDeg: number;
+  /** Steepest uphill pitch angle in degrees. */
+  maxPitchDeg: number;
+}
+
 export interface StopPhase extends PhaseBase {
   kind: "stop";
   /** Elevation where stopped (average), metres. */
   avgAlt: number;
 }
 
-export type Phase = RunPhase | LiftPhase | StopPhase;
+export type Phase = RunPhase | LiftPhase | HikePhase | StopPhase;
 
 /** Tunable detection thresholds. */
 export interface AnalyzeOptions {
@@ -155,23 +169,30 @@ export interface SkiStats {
   timeSkiing: number;
   /** Total time riding lifts, seconds. */
   timeOnLift: number;
+  /** Total time hiking / bootpacking uphill, seconds. */
+  timeHiking: number;
   /** Remaining idle/rest/queue time inside the session, seconds. */
   timeIdle: number;
 
   runCount: number;
   liftCount: number;
+  hikeCount: number;
   stopCount: number;
 
   /** Sum of vertical drop across detected runs, metres. */
   totalVerticalDrop: number;
   /** Sum of vertical gain across detected lifts, metres. */
   totalVerticalGain: number;
+  /** Sum of vertical gain climbed on foot/skins, metres. */
+  hikeVerticalGain: number;
 
   /** Sum of downhill run distances, metres. */
   skiDistance: number;
   /** Sum of lift distances, metres. */
   liftDistance: number;
-  /** skiDistance + liftDistance, metres. */
+  /** Sum of uphill hike/bootpack distances, metres. */
+  hikeDistance: number;
+  /** skiDistance + liftDistance + hikeDistance, metres. */
   totalDistance: number;
 
   maxAlt: number;
@@ -200,11 +221,12 @@ export interface SkiSession {
   stats: SkiStats;
   runs: RunPhase[];
   lifts: LiftPhase[];
+  hikes: HikePhase[];
   stops: StopPhase[];
-  /** All runs, lifts, and notable stops in chronological order. */
+  /** All runs, lifts, hikes, and notable stops in chronological order. */
   phases: Phase[];
   /** Active range [firstIdx, lastIdx] as inclusive fix indices. */
   range: [number, number];
-  /** Per-fix classification ("run" | "lift" | "idle") aligned with fixes. */
-  fixPhase: ("run" | "lift" | "idle")[];
+  /** Per-fix classification ("run" | "lift" | "hike" | "idle") aligned with fixes. */
+  fixPhase: ("run" | "lift" | "hike" | "idle")[];
 }

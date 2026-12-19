@@ -62,15 +62,25 @@ export interface DifficultyBreakdownItem {
   verticalDropM: number;
 }
 
+export const TRAIL_ANALYSIS_VERSION = 2;
+
 export interface NamedTrailStat {
   name: string;
   difficulty: TrailDifficulty;
-  /** Total moving skiing time on this trail across the session (seconds). */
+  /** Total moving skiing time on this trail across the session(s) (seconds). */
   timeSec: number;
   /** Distinct runs that visited this trail. */
   visits: number;
+  /** Distinct ski days that visited this trail. */
+  days?: number;
   distanceM: number;
   verticalDropM: number;
+  /** Peak speed recorded while skiing this trail (m/s). */
+  maxSpeed?: number;
+  /** Steepest slope pitch recorded while skiing this trail (degrees). */
+  maxPitchDeg?: number;
+  /** Epoch ms of most recent visit to this trail. */
+  lastSkied?: number;
 }
 
 export interface NamedLiftStat {
@@ -82,6 +92,8 @@ export interface NamedLiftStat {
 }
 
 export interface SessionTrailAnalysis {
+  /** Schema version for persisted trail analyses (2 adds per-trail maxSpeed, maxPitchDeg, days). */
+  version?: number;
   runs: Record<number, RunTrailMatch>;
   lifts: Record<number, LiftTrailMatch>;
   /** Time-weighted difficulty breakdown (never naive trail-instance counts). */

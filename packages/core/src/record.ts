@@ -1,7 +1,7 @@
 import type { ActivityType, ParsedTrack, SkiSession } from "./types";
 import type { SessionTrailAnalysis } from "./trails/types";
 
-export const ANALYSIS_VERSION = 15;
+export const ANALYSIS_VERSION = 16;
 
 export interface SkiSessionRecord {
   id: string;
@@ -27,17 +27,21 @@ export interface SkiSessionRecord {
   totalDuration: number;
   timeSkiing: number;
   timeOnLift: number;
+  timeHiking?: number;
   timeIdle: number;
 
   runCount: number;
   liftCount: number;
+  hikeCount?: number;
   stopCount: number;
 
   totalVerticalDrop: number;
   totalVerticalGain: number;
+  hikeVerticalGain?: number;
 
   skiDistance: number;
   liftDistance: number;
+  hikeDistance?: number;
   totalDistance: number;
 
   maxAlt: number;
@@ -94,17 +98,21 @@ export function buildSessionRecord(
     totalDuration: stats.totalDuration,
     timeSkiing: stats.timeSkiing,
     timeOnLift: stats.timeOnLift,
+    timeHiking: stats.timeHiking,
     timeIdle: stats.timeIdle,
 
     runCount: stats.runCount,
     liftCount: stats.liftCount,
+    hikeCount: stats.hikeCount,
     stopCount: stats.stopCount,
 
     totalVerticalDrop: stats.totalVerticalDrop,
     totalVerticalGain: stats.totalVerticalGain,
+    hikeVerticalGain: stats.hikeVerticalGain,
 
     skiDistance: stats.skiDistance,
     liftDistance: stats.liftDistance,
+    hikeDistance: stats.hikeDistance,
     totalDistance: stats.totalDistance,
 
     maxAlt: stats.maxAlt,

@@ -125,6 +125,7 @@ export function AnalysisView({
         <RunsTable
           runs={session.runs}
           lifts={session.lifts}
+          hikes={session.hikes}
           stops={session.stops}
           trailAnalysis={trailAnalysis}
           fmt={fmt}

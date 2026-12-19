@@ -233,7 +233,14 @@ export function LiveTrackScreen() {
 
     const st = liveSession.stats;
     const lastPhase = liveSession.fixPhase[liveSession.fixPhase.length - 1];
-    const phaseLabel = lastPhase === "run" ? "Skiing" : lastPhase === "lift" ? "On Lift" : "Recording";
+    const phaseLabel =
+      lastPhase === "run"
+        ? "Skiing"
+        : lastPhase === "lift"
+          ? "On Lift"
+          : lastPhase === "hike"
+            ? "Hiking"
+            : "Recording";
     const text = `${fmt.vertical(st.totalVerticalDrop)} vert · ${st.runCount} ${st.runCount === 1 ? "run" : "runs"} · Max ${fmt.speed(st.maxSpeed)}`;
     void tracker.updateNotification({
       title: `Skinalyzer · ${phaseLabel}`,
@@ -393,6 +400,7 @@ export function LiveTrackScreen() {
     const ph = liveSession.fixPhase[liveSession.fixPhase.length - 1];
     if (ph === "run") return "Skiing";
     if (ph === "lift") return "On Lift";
+    if (ph === "hike") return "Hiking";
     return "Recording";
   })();
 
@@ -400,6 +408,7 @@ export function LiveTrackScreen() {
     if (status?.paused) return "#f59e0b";
     if (currentPhaseLabel === "Skiing") return PHASE_COLORS.run;
     if (currentPhaseLabel === "On Lift") return PHASE_COLORS.lift;
+    if (currentPhaseLabel === "Hiking") return PHASE_COLORS.hike;
     if (status?.active) return "#22c55e";
     return "#94a3b8";
   })();

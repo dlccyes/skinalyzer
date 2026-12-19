@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import type {
+  HikePhase,
   LiftPhase,
   Phase,
   RunPhase,
@@ -11,11 +12,12 @@ import { compassName, DIFFICULTY_META, formatClockHM, formatDuration } from "@sk
 import { Arrow } from "./Arrow";
 import { useSortableRows } from "./useSortableRows";
 
-type FilterMode = "all" | "runs" | "lifts" | "stops";
+type FilterMode = "all" | "runs" | "lifts" | "hikes" | "stops";
 
 interface Props {
   runs: RunPhase[];
   lifts?: LiftPhase[];
+  hikes?: HikePhase[];
   stops?: StopPhase[];
   trailAnalysis?: SessionTrailAnalysis | null;
   fmt: UnitFormatter;
@@ -28,6 +30,7 @@ interface Props {
 export function RunsTable({
   runs,
   lifts = [],
+  hikes = [],
   stops = [],
   trailAnalysis,
   fmt,
@@ -37,14 +40,15 @@ export function RunsTable({
   onHover,
 }: Props) {
   const [filter, setFilter] = useState<FilterMode>("all");
-  const hasMultipleKinds = lifts.length > 0 || stops.length > 0;
+  const hasMultipleKinds = lifts.length > 0 || hikes.length > 0 || stops.length > 0;
 
   const items = useMemo<Phase[]>(() => {
     if (filter === "runs") return runs;
     if (filter === "lifts") return lifts;
+    if (filter === "hikes") return hikes;
     if (filter === "stops") return stops;
-    return [...runs, ...lifts, ...stops].sort((a, b) => a.startIdx - b.startIdx || a.startTime - b.startTime);
-  }, [runs, lifts, stops, filter]);
+    return [...runs, ...lifts, ...hikes, ...stops].sort((a, b) => a.startIdx - b.startIdx || a.startTime - b.startTime);
+  }, [runs, lifts, hikes, stops, filter]);
 
   const columns = useMemo(
     () => [
@@ -52,13 +56,13 @@ export function RunsTable({
       {
         key: "kind",
         accessor: (p: Phase) =>
-          (p.kind === "run" ? 0 : p.kind === "lift" ? 10000 : 20000) + p.index,
+          (p.kind === "run" ? 0 : p.kind === "lift" ? 10000 : p.kind === "hike" ? 15000 : 20000) + p.index,
       },
       { key: "duration", accessor: (p: Phase) => p.duration },
       {
         key: "vert",
         accessor: (p: Phase) =>
-          p.kind === "run" ? -p.verticalDrop : p.kind === "lift" ? p.verticalGain : 0,
+          p.kind === "run" ? -p.verticalDrop : p.kind === "lift" || p.kind === "hike" ? p.verticalGain : 0,
       },
       { key: "dist", accessor: (p: Phase) => (p.kind === "stop" ? -1 : p.distance) },
       { key: "maxSpeed", accessor: (p: Phase) => (p.kind === "run" ? p.maxSpeed : -1) },
@@ -75,6 +79,7 @@ export function RunsTable({
   const countParts = [
     `${runs.length} ${runs.length === 1 ? "run" : "runs"}`,
     ...(lifts.length > 0 ? [`${lifts.length} ${lifts.length === 1 ? "lift" : "lifts"}`] : []),
+    ...(hikes.length > 0 ? [`${hikes.length} ${hikes.length === 1 ? "hike" : "hikes"}`] : []),
     ...(stops.length > 0 ? [`${stops.length} ${stops.length === 1 ? "stop" : "stops"}`] : []),
   ];
 
@@ -106,6 +111,15 @@ export function RunsTable({
                 onClick={() => setFilter("lifts")}
               >
                 Lifts
+              </button>
+            )}
+            {hikes.length > 0 && (
+              <button
+                type="button"
+                className={filter === "hikes" ? "active" : ""}
+                onClick={() => setFilter("hikes")}
+              >
+                Hikes
               </button>
             )}
             {stops.length > 0 && (
@@ -145,23 +159,28 @@ export function RunsTable({
               {sorted.map((item) => {
                 const isRun = item.kind === "run";
                 const isLift = item.kind === "lift";
+                const isHike = item.kind === "hike";
                 const isStop = item.kind === "stop";
                 const isSelected = selected != null && selected.kind === item.kind && selected.index === item.index;
                 const rowClass = [
                   isSelected ? "row-selected" : "",
-                  isLift ? "row-lift" : isStop ? "row-stop" : "",
+                  isLift ? "row-lift" : isHike ? "row-hike" : isStop ? "row-stop" : "",
                 ].filter(Boolean).join(" ");
 
                 const badgeClass = isRun
                   ? "phase-badge-run"
                   : isLift
                     ? "phase-badge-lift"
-                    : "phase-badge-stop";
+                    : isHike
+                      ? "phase-badge-hike"
+                      : "phase-badge-stop";
                 const badgeLabel = isRun
                   ? `Run ${item.index}`
                   : isLift
                     ? `Lift ${item.index}`
-                    : `Stop ${item.index}`;
+                    : isHike
+                      ? `Hike ${item.index}`
+                      : `Stop ${item.index}`;
 
                 return (
                   <tr
@@ -200,10 +219,10 @@ export function RunsTable({
                       {formatClockHM(item.startTime, tz)}–{formatClockHM(item.endTime, tz)}
                     </td>
                     <td>{formatDuration(item.duration)}</td>
-                    <td className={isRun ? "run-val" : isLift ? "lift-val" : "dim"}>
+                    <td className={isRun ? "run-val" : isLift ? "lift-val" : isHike ? "hike-val" : "dim"}>
                       {isRun
                         ? `−${fmt.vertical(item.verticalDrop)}`
-                        : isLift
+                        : isLift || isHike
                           ? `+${fmt.vertical(item.verticalGain)}`
                           : "—"}
                     </td>
@@ -233,8 +252,10 @@ export function RunsTable({
                           <Arrow deg={item.bearing} size={12} />
                           {compassName(item.bearing)}
                         </span>
-                      ) : isLift ? (
-                        <span className="dim">↑ {fmt.verticalRate(item.climbRate)}</span>
+                      ) : isLift || isHike ? (
+                        <span className={isHike ? "hike-val" : "dim"}>
+                          ↑ {fmt.verticalRate(item.climbRate)}
+                        </span>
                       ) : (
                         <span className="dim">Rest</span>
                       )}

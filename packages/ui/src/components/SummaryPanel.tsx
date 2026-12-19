@@ -65,6 +65,11 @@ export function SummaryPanel({ session, fmt, dateFormat = "ymd", children }: Pro
           {stat("Total time", formatDuration(stats.totalDuration, true))}
           {stat("Skiing time", formatDurationHM(stats.timeSkiing), pct(stats.timeSkiing))}
           {stat("Lift time", formatDurationHM(stats.timeOnLift), `${stats.liftCount} lift${stats.liftCount === 1 ? "" : "s"}`)}
+          {stats.hikeCount > 0 && stat(
+            "Hiking",
+            formatDurationHM(stats.timeHiking),
+            `${stats.hikeCount} hike${stats.hikeCount === 1 ? "" : "s"} · +${fmt.vertical(stats.hikeVerticalGain)}`,
+          )}
           {stat("Idle / rest", formatDurationHM(stats.timeIdle), pct(stats.timeIdle))}
           {stat("Peak altitude", fmt.altitude(stats.maxAlt), `min ${fmt.altitude(stats.minAlt)}`)}
           {stat("Lift vertical", fmt.vertical(stats.totalVerticalGain), `span ${fmt.vertical(stats.verticalSpan)}`)}

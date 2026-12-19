@@ -3,6 +3,7 @@ import type { SkiSession } from "./types";
 export const PHASE_COLORS = {
   run: "#38bdf8",
   lift: "#f59e0b",
+  hike: "#34d399",
   stop: "#94a3b8",
   idle: "#64748b",
 } as const;
@@ -51,7 +52,7 @@ export const SPEED_LEGEND_IMPERIAL = [
 
 export interface ColoredSegment {
   color: string;
-  phase: "run" | "lift" | "idle";
+  phase: "run" | "lift" | "hike" | "idle";
   positions: [number, number][];
 }
 
@@ -64,7 +65,7 @@ export function buildTrackSegments(
   const segments: ColoredSegment[] = [];
   let current: ColoredSegment | null = null;
   let currentColor = "";
-  let currentPhase: "run" | "lift" | "idle" = "idle";
+  let currentPhase: "run" | "lift" | "hike" | "idle" = "idle";
 
   for (let i = 0; i < fixes.length; i++) {
     const gap = i > 0 && derived.dt[i] > 60;
@@ -73,7 +74,9 @@ export function buildTrackSegments(
       ? PHASE_COLORS[phase]
       : phase === "lift"
         ? "#a855f7" // distinct violet-amber for lifts in speed mode so runs pop
-        : speedColor(derived.speed[i]);
+        : phase === "hike"
+          ? PHASE_COLORS.hike
+          : speedColor(derived.speed[i]);
     const pos: [number, number] = [fixes[i].lat, fixes[i].lon];
 
     if (gap) {

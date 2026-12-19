@@ -555,6 +555,9 @@ function makeSyntheticSkiDay(): string {
   assert.equal(globalAgg.topLifts[0]?.rides, 2);
   assert.equal(globalAgg.topTrails[0]?.name, "Granite Glades");
   assert.equal(globalAgg.topTrails[0]?.visits, 2);
+  assert.equal(globalAgg.topTrails[0]?.days, 2);
+  assert.ok((globalAgg.topTrails[0]?.maxSpeed ?? 0) > 8, "Expected per-trail maxSpeed populated");
+  assert.ok((globalAgg.topTrails[0]?.maxPitchDeg ?? 0) > 5, "Expected per-trail maxPitchDeg populated");
   const globalAdv = globalAgg.difficultyBreakdown.find((b) => b.difficulty === "advanced");
   assert.ok(globalAdv && Math.abs(globalAdv.fraction - adv.fraction) < 1e-6);
   assert.equal(normalizeResortName("Palisades"), "Palisades Tahoe");
@@ -685,6 +688,49 @@ function makeSyntheticSkiDay(): string {
   console.log("Vertical-glitch speed clamp & road-drive lift filter test: PASS");
 }
 
+// 1p. Dedicated Hike / Bootpack phase detects real ridge bootpacks (+100m at ~1.5 km/h)
+//     while rejecting stationary lodge barometer drift (+30m over 30 min)
+{
+  const pts: string[] = [];
+  let t = Date.parse("2026-02-21T10:00:00-07:00");
+  let lat = 51.280;
+  const lon = -117.070;
+  let alt = 1300;
+  const push = (dtSec: number, dLat: number, nextAlt: number) => {
+    t += dtSec * 1000;
+    lat += dLat;
+    alt = nextAlt;
+    const d = new Date(t - 7 * 3600_000);
+    const pad = (n: number) => String(n).padStart(2, "0");
+    const iso = `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}T${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}-07:00`;
+    pts.push(`<trkpt lat="${lat.toFixed(6)}" lon="${lon.toFixed(6)}"><ele>${alt.toFixed(1)}</ele><time>${iso}</time></trkpt>`);
+  };
+
+  // Gondola up: +900m over 600s (~5 m/s)
+  for (let i = 1; i <= 200; i++) push(3, 0.00013, 1300 + (900 * i) / 200);
+  // 15-min ridge bootpack: +100m over 900s, ~350m horizontal (~1.4 km/h, ~16 deg, 400 m/h)
+  for (let i = 1; i <= 180; i++) push(5, 0.0000175, 2200 + (100 * i) / 180);
+  // Ski down: -1000m over 300s
+  for (let i = 1; i <= 150; i++) push(2, -0.00018, 2300 - (1000 * i) / 150);
+  // 30-min lodge break with +30m barometric drift while stationary (must stay Stop, NOT Hike)
+  for (let i = 1; i <= 180; i++) push(10, 0, 1300 + (30 * i) / 180);
+  // Second lift up: +400m
+  for (let i = 1; i <= 100; i++) push(3, 0.00013, 1330 + (400 * i) / 100);
+
+  const gpx = `<?xml version="1.0" encoding="UTF-8"?><gpx version="1.1" creator="Ski Tracks" xmlns="http://www.topografix.com/GPX/1/1"><trk><name>Kicking Horse bootpack</name><trkseg>${pts.join("")}</trkseg></trk></gpx>`;
+  const analysed = analyzeTrack(parseGPX(gpx, "bootpack.gpx"));
+  assert.equal(analysed.hikes.length, 1, `Expected 1 ridge bootpack hike, got ${analysed.hikes.length}`);
+  assert.ok(analysed.hikes[0].verticalGain >= 90 && analysed.hikes[0].verticalGain <= 110);
+  assert.ok(analysed.stops.length >= 1, "Expected lodge break to remain a Stop");
+  const sumAll =
+    analysed.stats.timeSkiing +
+    analysed.stats.timeOnLift +
+    analysed.stats.timeHiking +
+    analysed.stats.timeIdle;
+  assert.ok(Math.abs(sumAll - analysed.stats.totalDuration) < 1e-6);
+  console.log("Hike / bootpack detection & lodge drift rejection test: PASS");
+}
+
 // 2. Sample GPX test if bundled sample exists
 const samplePath = resolve(import.meta.dirname ?? ".", "../../../apps/web/public/sample-day.gpx");
 if (existsSync(samplePath)) {
@@ -693,16 +739,18 @@ if (existsSync(samplePath)) {
   const session = analyzeTrack(parsed);
   console.log(
     `Sample GPX (${parsed.meta.resort ?? "unknown"}): ${session.runs.length} runs, ${session.lifts.length} lifts, ` +
-    `${Math.round(session.stats.totalVerticalDrop)} m drop, ${(session.stats.skiDistance / 1000).toFixed(1)} km ski, ` +
-    `max ${(session.stats.maxSpeed * 3.6).toFixed(1)} km/h`,
+    `${session.hikes.length} hikes, ${Math.round(session.stats.totalVerticalDrop)} m drop, ` +
+    `${(session.stats.skiDistance / 1000).toFixed(1)} km ski, max ${(session.stats.maxSpeed * 3.6).toFixed(1)} km/h`,
   );
   assert.ok(session.runs.length >= 1);
   assert.ok(session.lifts.length >= 1);
   const sumRuns = session.runs.reduce((s, r) => s + r.duration, 0);
   const sumLifts = session.lifts.reduce((s, l) => s + l.duration, 0);
+  const sumHikes = session.hikes.reduce((s, h) => s + h.duration, 0);
   const sumStops = session.stops.reduce((s, st) => s + st.duration, 0);
   assert.equal(session.stats.timeSkiing, sumRuns);
   assert.equal(session.stats.timeOnLift, sumLifts);
+  assert.equal(session.stats.timeHiking, sumHikes);
   assert.equal(session.stats.timeIdle, sumStops);
-  assert.ok(Math.abs((sumRuns + sumLifts + sumStops) - session.stats.totalDuration) < 1e-6);
+  assert.ok(Math.abs((sumRuns + sumLifts + sumHikes + sumStops) - session.stats.totalDuration) < 1e-6);
 }

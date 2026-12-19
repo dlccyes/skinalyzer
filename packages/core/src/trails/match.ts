@@ -1,17 +1,18 @@
 import type { Fix, SkiSession } from "../types";
-import type {
-  DifficultyBreakdownItem,
-  GeoBbox,
-  LiftTrailMatch,
-  MatchedTrailSegment,
-  NamedLiftStat,
-  NamedTrailStat,
-  OsmLiftWay,
-  OsmTrailWay,
-  ResortTrailMap,
-  RunTrailMatch,
-  SessionTrailAnalysis,
-  TrailDifficulty,
+import {
+  TRAIL_ANALYSIS_VERSION,
+  type DifficultyBreakdownItem,
+  type GeoBbox,
+  type LiftTrailMatch,
+  type MatchedTrailSegment,
+  type NamedLiftStat,
+  type NamedTrailStat,
+  type OsmLiftWay,
+  type OsmTrailWay,
+  type ResortTrailMap,
+  type RunTrailMatch,
+  type SessionTrailAnalysis,
+  type TrailDifficulty,
 } from "./types";
 
 const DIFFICULTY_ORDER: TrailDifficulty[] = ["easy", "intermediate", "advanced", "expert", "unmapped"];
@@ -302,7 +303,16 @@ export function matchSessionToTrailMap(
 
     const perTrail = new Map<
       string,
-      { name: string; difficulty: TrailDifficulty; timeSec: number; distanceM: number; verticalDropM: number; firstOrder: number }
+      {
+        name: string;
+        difficulty: TrailDifficulty;
+        timeSec: number;
+        distanceM: number;
+        verticalDropM: number;
+        maxSpeed: number;
+        maxPitchDeg: number;
+        firstOrder: number;
+      }
     >();
     let order = 0;
     let runTimeTotal = 0;
@@ -333,12 +343,24 @@ export function matchSessionToTrailMap(
       const key = `${name}|${difficulty}`;
       let tAcc = perTrail.get(key);
       if (!tAcc) {
-        tAcc = { name, difficulty, timeSec: 0, distanceM: 0, verticalDropM: 0, firstOrder: order++ };
+        tAcc = {
+          name,
+          difficulty,
+          timeSec: 0,
+          distanceM: 0,
+          verticalDropM: 0,
+          maxSpeed: 0,
+          maxPitchDeg: 0,
+          firstOrder: order++,
+        };
         perTrail.set(key, tAcc);
       }
       tAcc.timeSec += dt;
       tAcc.distanceM += dist;
       tAcc.verticalDropM += drop;
+      if (derived.speed[k] > tAcc.maxSpeed) tAcc.maxSpeed = derived.speed[k];
+      const pitch = Math.min(r.maxPitchDeg, Math.max(0, derived.slopeDeg[k]));
+      if (pitch > tAcc.maxPitchDeg) tAcc.maxPitchDeg = pitch;
     }
 
     const allRunTrails = [...perTrail.values()];
@@ -385,12 +407,18 @@ export function matchSessionToTrailMap(
         difficulty: t.difficulty,
         timeSec: 0,
         visits: 0,
+        days: 1,
         distanceM: 0,
         verticalDropM: 0,
+        maxSpeed: 0,
+        maxPitchDeg: 0,
+        lastSkied: session.stats.start,
       };
       g.timeSec += t.timeSec;
       g.distanceM += t.distanceM;
       g.verticalDropM += t.verticalDropM;
+      if (t.maxSpeed > (g.maxSpeed ?? 0)) g.maxSpeed = t.maxSpeed;
+      if (t.maxPitchDeg > (g.maxPitchDeg ?? 0)) g.maxPitchDeg = t.maxPitchDeg;
       if (t.timeSec >= 8 || (runTimeTotal > 0 && t.timeSec >= runTimeTotal * 0.12)) {
         g.visits += 1;
       }
@@ -421,6 +449,7 @@ export function matchSessionToTrailMap(
   );
 
   return {
+    version: TRAIL_ANALYSIS_VERSION,
     runs: runMatches,
     lifts: liftMatches,
     difficultyBreakdown,
@@ -436,7 +465,7 @@ export function matchSessionToTrailMap(
  * Difficulty breakdown and top trails remain strictly weighted by total moving skiing time.
  */
 export function aggregateTrailAnalyses(
-  items: { trailAnalysis?: SessionTrailAnalysis; resort?: string }[],
+  items: { trailAnalysis?: SessionTrailAnalysis; resort?: string; startTime?: number }[],
 ): SessionTrailAnalysis {
   const diffTotals = new Map<TrailDifficulty, { timeSec: number; distanceM: number; verticalDropM: number }>();
   const trailMap = new Map<string, NamedTrailStat>();
@@ -466,13 +495,22 @@ export function aggregateTrailAnalyses(
         difficulty: t.difficulty,
         timeSec: 0,
         visits: 0,
+        days: 0,
         distanceM: 0,
         verticalDropM: 0,
+        maxSpeed: 0,
+        maxPitchDeg: 0,
+        lastSkied: 0,
       };
       cur.timeSec += t.timeSec;
       cur.visits += t.visits;
+      cur.days = (cur.days ?? 0) + (t.days ?? 1);
       cur.distanceM += t.distanceM;
       cur.verticalDropM += t.verticalDropM;
+      if ((t.maxSpeed ?? 0) > (cur.maxSpeed ?? 0)) cur.maxSpeed = t.maxSpeed;
+      if ((t.maxPitchDeg ?? 0) > (cur.maxPitchDeg ?? 0)) cur.maxPitchDeg = t.maxPitchDeg;
+      const skiedAt = t.lastSkied ?? item.startTime ?? 0;
+      if (skiedAt > (cur.lastSkied ?? 0)) cur.lastSkied = skiedAt;
       trailMap.set(key, cur);
     }
 

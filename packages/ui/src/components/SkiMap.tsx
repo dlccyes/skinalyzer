@@ -333,6 +333,9 @@ export function SkiMap({
         <div className="vario-legend">
           <span className="legend-item"><i style={{ background: PHASE_COLORS.run }} /> Ski run</span>
           <span className="legend-item"><i style={{ background: PHASE_COLORS.lift }} /> Lift</span>
+          {session.hikes.length > 0 && (
+            <span className="legend-item"><i style={{ background: PHASE_COLORS.hike }} /> Hike</span>
+          )}
           <span className="legend-item"><i style={{ background: PHASE_COLORS.idle }} /> Idle</span>
         </div>
       )}

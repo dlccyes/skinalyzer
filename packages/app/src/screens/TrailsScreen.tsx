@@ -9,7 +9,7 @@ import {
 import { TrailBreakdownPanel } from "@skinalyzer/ui";
 import { getSettings, loadDb, onDbChanged } from "../data/db";
 import { ensureDemoSeeded } from "../data/demo";
-import { backfillMissingTrailAnalyses } from "../data/trailMap";
+import { backfillMissingTrailAnalyses, needsTrailBackfill } from "../data/trailMap";
 import type { Settings, SkiSessionRecord } from "../data/model";
 import { AppTabs } from "../components/AppTabs";
 import { DriveSyncPill } from "../components/DriveSyncPill";
@@ -63,6 +63,7 @@ export function TrailsScreen() {
     () => gpxFiltered.filter((s) => !!s.trailAnalysis),
     [gpxFiltered],
   );
+  const backfillCount = useMemo(() => gpxFiltered.filter(needsTrailBackfill).length, [gpxFiltered]);
   const unmatchedCount = gpxFiltered.length - matchedDays.length;
   const analysis = useMemo(
     () =>
@@ -71,6 +72,7 @@ export function TrailsScreen() {
             matchedDays.map((s) => ({
               trailAnalysis: s.trailAnalysis,
               resort: s.resort ? formatResortName(s.resort, settings?.resortAliases) : undefined,
+              startTime: s.startTime,
             })),
           )
         : null,
@@ -80,8 +82,8 @@ export function TrailsScreen() {
   const fmt = useMemo(() => makeFormatter(settings?.units ?? "imperial"), [settings?.units]);
 
   const handleBackfill = async () => {
-    if (trailMatchBusy || unmatchedCount <= 0) return;
-    setTrailMatchBusy({ done: 0, total: unmatchedCount });
+    if (trailMatchBusy || backfillCount <= 0) return;
+    setTrailMatchBusy({ done: 0, total: backfillCount });
     try {
       await backfillMissingTrailAnalyses(gpxFiltered, (done, total) => {
         setTrailMatchBusy({ done, total });
@@ -153,7 +155,6 @@ export function TrailsScreen() {
           </div>
         ) : (
           <TrailBreakdownPanel
-            defaultListsCollapsed
             analysis={analysis}
             status={trailMatchBusy ? "loading" : analysis ? "ready" : "idle"}
             fmt={fmt}
@@ -163,7 +164,7 @@ export function TrailsScreen() {
                 : "Match GPX days to OpenStreetMap trails"
             }
             actionSlot={
-              unmatchedCount > 0 ? (
+              backfillCount > 0 ? (
                 <button
                   type="button"
                   className="btn btn-xs btn-ghost trail-refresh-btn"
@@ -172,7 +173,9 @@ export function TrailsScreen() {
                 >
                   {trailMatchBusy
                     ? `Matching ${trailMatchBusy.done}/${trailMatchBusy.total}…`
-                    : `Match ${unmatchedCount} day${unmatchedCount === 1 ? "" : "s"}`}
+                    : unmatchedCount > 0
+                      ? `Match ${unmatchedCount} day${unmatchedCount === 1 ? "" : "s"}`
+                      : `Upgrade trail stats (${backfillCount}d)`}
                 </button>
               ) : undefined
             }

@@ -10,7 +10,7 @@ import {
 } from "@skinalyzer/core";
 import { TimeBreakdownChart, TrailBreakdownPanel } from "@skinalyzer/ui";
 import { getSettings, loadDb, onDbChanged, saveSettings } from "../data/db";
-import { backfillMissingTrailAnalyses } from "../data/trailMap";
+import { backfillMissingTrailAnalyses, needsTrailBackfill } from "../data/trailMap";
 import type { Settings, SkiSessionRecord } from "../data/model";
 import { DriveSyncPill } from "../components/DriveSyncPill";
 
@@ -57,12 +57,15 @@ export function ResortDetailScreen() {
     let totalDuration = 0;
     let timeSkiing = 0;
     let timeOnLift = 0;
+    let timeHiking = 0;
     let timeIdle = 0;
     let totalVerticalDrop = 0;
     let totalVerticalGain = 0;
+    let hikeVerticalGain = 0;
     let skiDistance = 0;
     let runCount = 0;
     let liftCount = 0;
+    let hikeCount = 0;
     let maxSpeed = 0;
     let maxAlt = -Infinity;
     let minAlt = Infinity;
@@ -75,12 +78,15 @@ export function ResortDetailScreen() {
       totalDuration += s.totalDuration;
       timeSkiing += s.timeSkiing;
       timeOnLift += s.timeOnLift;
+      timeHiking += s.timeHiking ?? 0;
       timeIdle += s.timeIdle;
       totalVerticalDrop += s.totalVerticalDrop;
       totalVerticalGain += s.totalVerticalGain;
+      hikeVerticalGain += s.hikeVerticalGain ?? 0;
       skiDistance += s.skiDistance;
       runCount += s.runCount;
       liftCount += s.liftCount;
+      hikeCount += s.hikeCount ?? 0;
       if (s.maxSpeed > maxSpeed) maxSpeed = s.maxSpeed;
       if (s.maxAlt > 0 && s.maxAlt > maxAlt) maxAlt = s.maxAlt;
       if (s.minAlt > 0 && s.minAlt < minAlt) minAlt = s.minAlt;
@@ -97,12 +103,15 @@ export function ResortDetailScreen() {
       totalDuration,
       timeSkiing,
       timeOnLift,
+      timeHiking,
       timeIdle,
       totalVerticalDrop,
       totalVerticalGain,
+      hikeVerticalGain,
       skiDistance,
       runCount,
       liftCount,
+      hikeCount,
       maxSpeed,
       avgSkiSpeed: weightedAvgSpdDen > 0 ? weightedAvgSpdNum / weightedAvgSpdDen : 0,
       maxAlt: Number.isFinite(maxAlt) ? maxAlt : 0,
@@ -128,6 +137,7 @@ export function ResortDetailScreen() {
 
   const gpxSessions = useMemo(() => resortSessions.filter((s) => !s.manual), [resortSessions]);
   const matchedDays = useMemo(() => gpxSessions.filter((s) => !!s.trailAnalysis), [gpxSessions]);
+  const backfillCount = useMemo(() => gpxSessions.filter(needsTrailBackfill).length, [gpxSessions]);
   const unmatchedCount = gpxSessions.length - matchedDays.length;
   const trailAnalysis = useMemo(
     () => (matchedDays.length > 0 ? aggregateTrailAnalyses(matchedDays) : null),
@@ -161,8 +171,8 @@ export function ResortDetailScreen() {
   };
 
   const handleBackfill = async () => {
-    if (trailMatchBusy || unmatchedCount <= 0) return;
-    setTrailMatchBusy({ done: 0, total: unmatchedCount });
+    if (trailMatchBusy || backfillCount <= 0) return;
+    setTrailMatchBusy({ done: 0, total: backfillCount });
     try {
       await backfillMissingTrailAnalyses(gpxSessions, (done, total) => {
         setTrailMatchBusy({ done, total });
@@ -307,6 +317,15 @@ export function ResortDetailScreen() {
                   <div className="stat-label">Peak altitude</div>
                   <div className="stat-sub">{stats.minAlt > 0 ? `min ${fmt.altitude(stats.minAlt)}` : ""}</div>
                 </div>
+                {stats.hikeCount > 0 && (
+                  <div className="stat">
+                    <div className="stat-value hike-val">{formatDurationHM(stats.timeHiking)}</div>
+                    <div className="stat-label">Hiking / bootpack</div>
+                    <div className="stat-sub">
+                      {stats.hikeCount} {stats.hikeCount === 1 ? "hike" : "hikes"} · +{fmt.vertical(stats.hikeVerticalGain)}
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
 
@@ -319,6 +338,7 @@ export function ResortDetailScreen() {
                     total: stats.totalDuration,
                     skiing: stats.timeSkiing,
                     lift: stats.timeOnLift,
+                    hiking: stats.timeHiking,
                     idle: stats.timeIdle,
                   }}
                 />
@@ -337,7 +357,7 @@ export function ResortDetailScreen() {
                     : "Match GPX days to OpenStreetMap trails"
                 }
                 actionSlot={
-                  unmatchedCount > 0 ? (
+                  backfillCount > 0 ? (
                     <button
                       type="button"
                       className="btn btn-xs btn-ghost trail-refresh-btn"
@@ -346,7 +366,9 @@ export function ResortDetailScreen() {
                     >
                       {trailMatchBusy
                         ? `Matching ${trailMatchBusy.done}/${trailMatchBusy.total}…`
-                        : `Match ${unmatchedCount} day${unmatchedCount === 1 ? "" : "s"}`}
+                        : unmatchedCount > 0
+                          ? `Match ${unmatchedCount} day${unmatchedCount === 1 ? "" : "s"}`
+                          : `Upgrade trail stats (${backfillCount}d)`}
                     </button>
                   ) : undefined
                 }
