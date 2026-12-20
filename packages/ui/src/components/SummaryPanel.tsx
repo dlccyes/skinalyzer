@@ -27,6 +27,10 @@ export function SummaryPanel({ session, record, fmt, dateFormat = "ymd", childre
   const manual = "manual" in session && session.manual;
   const hikeCount = stats.hikeCount ?? 0;
   const tz = meta.tzOffsetMinutes ?? 0;
+  const end = "end" in stats ? stats.end
+    : stats.totalDuration > 0 ? start + Math.round(stats.totalDuration * 1000) : null;
+  const startDate = formatDate(start, tz, dateFormat);
+  const endDate = end != null ? formatDate(end, tz, dateFormat) : null;
   const tzLabel = meta.tzOffsetMinutes != null
     ? `${formatTzOffset(tz)}${"tzEstimated" in meta && meta.tzEstimated ? " est." : ""}`
     : "UTC";
@@ -52,9 +56,17 @@ export function SummaryPanel({ session, record, fmt, dateFormat = "ymd", childre
         <div className="summary-meta">
           <dl>
             <dt>Date</dt>
+            <dd>{startDate} <span className="muted">{tzLabel}</span></dd>
+            <dt>Start</dt>
+            <dd>{formatClock(start, tz)}{manual && <span className="muted"> est.</span>}</dd>
+            <dt>End</dt>
             <dd>
-              {formatDate(start, tz, dateFormat)} {formatClock(start, tz)}{" "}
-              <span className="muted">{tzLabel}</span>
+              {end == null ? "—" : (
+                <>
+                  {endDate !== startDate && `${endDate} `}
+                  {formatClock(end, tz)}{manual && <span className="muted"> est.</span>}
+                </>
+              )}
             </dd>
             <dt>Resort</dt><dd>{meta.resort || "—"}</dd>
             <dt>Season</dt><dd>{meta.season || "—"}</dd>

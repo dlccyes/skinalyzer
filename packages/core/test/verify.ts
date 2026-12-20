@@ -610,6 +610,23 @@ function makeSyntheticSkiDay(): string {
   console.log("Slow 45° side-step geometric maxPitchDeg test: PASS");
 }
 
+// A sustained 2:1 descent between shallower sections must retain its full pitch.
+{
+  const fixes: Fix[] = [];
+  let lat = 39;
+  let alt = 2600;
+  for (let i = 0; i < 80; i++) {
+    lat += (2 / 6371000) * (180 / Math.PI);
+    alt -= i >= 30 && i < 50 ? 4 : 0.6;
+    fixes.push({ lat, lon: -120, alt, time: i * 1000 });
+  }
+  const day = analyzeTrack({ meta: { source: "gpx" }, fixes });
+  const expected = Math.atan2(4, 2) * 180 / Math.PI;
+  assert.ok(Math.abs(day.derived.slopeDeg[40] - expected) < 0.01);
+  assert.ok(Math.abs(day.stats.maxPitchDeg - expected) < 0.01);
+  console.log("Point and run pitches above 60 degrees: PASS");
+}
+
 // 1n. Irregular dt (1 s -> 12 s), isolated sparse 1-fix -100 m spike, and post-35 s GPS dropout
 //     re-acquisition jump must NOT create fake steep cliffs on a smooth 20° blue run
 {

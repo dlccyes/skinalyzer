@@ -210,12 +210,11 @@ function extractMergedRunSegments(
 }
 
 /**
- * Compute true geometric maximum slope angle (degrees) over a sliding horizontal distance
+ * Compute geometric maximum slope angle (degrees) over a sliding horizontal distance
  * window (`minHorizM`, default 15 m / ~50 ft) inside `[startIdx, endIdx]`.
  * Uses a monotonic altitude envelope (`monoAlt`: running min for runs, running max for lifts)
- * plus a straight-line displacement floor (`>= 0.5 * minHorizM`) so upward GPS bounces in
- * flat lift corrals or stationary jitter never create fake cliffs, while real short 15 m
- * steep pitches (even side-stepped slowly at 1 mph) report their true angle.
+ * plus a straight-line displacement floor (`>= 0.5 * minHorizM`) to reduce stationary
+ * jitter. Sustained altitude errors can still inflate the result.
  */
 function maxGeometricPitchDeg(
   fixes: Fix[],
@@ -269,7 +268,7 @@ function maxGeometricPitchDeg(
       if (straight < minHorizM * 0.5) continue;
       const dz = sign === 1 ? monoAlt[i] - monoAlt[j] : monoAlt[j] - monoAlt[i];
       if (dz > 0) {
-        const deg = Math.min(60, Math.atan2(dz, dh) * (180 / Math.PI));
+        const deg = Math.atan2(dz, dh) * (180 / Math.PI);
         if (deg > best) best = deg;
       }
     }

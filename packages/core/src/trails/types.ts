@@ -62,7 +62,7 @@ export interface DifficultyBreakdownItem {
   verticalDropM: number;
 }
 
-export const TRAIL_ANALYSIS_VERSION = 2;
+export const TRAIL_ANALYSIS_VERSION = 3;
 
 export interface NamedTrailStat {
   name: string;
@@ -92,7 +92,7 @@ export interface NamedLiftStat {
 }
 
 export interface SessionTrailAnalysis {
-  /** Schema version for persisted trail analyses (2 adds per-trail maxSpeed, maxPitchDeg, days). */
+  /** Version 2 added per-trail speed, pitch and days. Version 3 removed the 60° pitch cap. */
   version?: number;
   runs: Record<number, RunTrailMatch>;
   lifts: Record<number, LiftTrailMatch>;

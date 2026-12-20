@@ -236,11 +236,14 @@ export async function computeAndPersistSessionTrails(
 export function needsTrailBackfill(rec: SkiSessionRecord): boolean {
   if (rec.manual || !rec.trackRef) return false;
   if (!rec.trailAnalysis) return true;
-  return (rec.trailAnalysis.version ?? 1) < TRAIL_ANALYSIS_VERSION;
+  const version = rec.trailAnalysis.version ?? 1;
+  // Only v2 trails at the old ceiling need new pitch values.
+  if (version === 2) return rec.trailAnalysis.topTrails.some(t => t.maxPitchDeg === 60);
+  return version < TRAIL_ANALYSIS_VERSION;
 }
 
 /**
- * Backfill (or upgrade v1 -> v2) saved `trailAnalysis` for non-manual sessions (persists to DB & GitHub).
+ * Backfill or upgrade saved `trailAnalysis` for non-manual sessions (persists to DB & GitHub).
  * Reuses cached resort trail maps so multiple days at the same resort only hit Overpass once.
  */
 export async function backfillMissingTrailAnalyses(

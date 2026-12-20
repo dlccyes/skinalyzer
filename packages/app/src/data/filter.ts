@@ -4,7 +4,7 @@ import type { FilterRule, SkiSessionRecord } from "./model";
 export const BLACK_TIME = "black/DB time";
 export const DOUBLE_BLACK_TIME = "DB time";
 
-export const RECORD_TYPES = ["speed", "pitch", "ski time", "dist", BLACK_TIME, DOUBLE_BLACK_TIME] as const;
+export const RECORD_TYPES = ["speed", "pitch", "ski time", "dist", "vert", BLACK_TIME, DOUBLE_BLACK_TIME] as const;
 export type RecordType = typeof RECORD_TYPES[number];
 export type PersonalBest = { label: RecordType; value: number; track: SkiSessionRecord };
 export type SessionRow = SkiSessionRecord & { record: string };
@@ -26,6 +26,7 @@ function calculateRecords(sessions: SkiSessionRecord[]) {
     check("pitch", row.maxPitchDeg);
     check("ski time", row.timeSkiing);
     check("dist", row.skiDistance);
+    check("vert", row.totalVerticalDrop);
 
     const breakdown = row.trailAnalysis?.difficultyBreakdown;
     if (breakdown) {

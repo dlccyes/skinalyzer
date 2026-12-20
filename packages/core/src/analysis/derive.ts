@@ -232,8 +232,7 @@ export function computeDerived(fixes: Fix[], opts?: DeriveOptions): Derived {
     if (hs < 1.2) {
       slopeDeg[i] = 0;
     } else {
-      const deg = Math.atan2(-vs, hs) * RAD_TO_DEG;
-      slopeDeg[i] = Math.max(-60, Math.min(60, deg));
+      slopeDeg[i] = Math.atan2(-vs, hs) * RAD_TO_DEG;
     }
   }
 
