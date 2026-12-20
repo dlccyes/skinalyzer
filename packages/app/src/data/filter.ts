@@ -1,9 +1,31 @@
 import { normalizeResortName } from "@skinalyzer/core";
 import type { FilterRule, SkiSessionRecord } from "./model";
 
-export function makeFilterFn(rule: FilterRule): (rec: SkiSessionRecord) => boolean {
+export type SessionRow = SkiSessionRecord & { record: string };
+
+/** Derive personal records before filtering. Never persist labels that a backfill can change. */
+export function withRecords(sessions: SkiSessionRecord[]): SessionRow[] {
+  const rows = sessions.map((s) => ({ ...s, record: "" }));
+  let speed = 0;
+  let pitch = 0;
+  for (const row of [...rows].sort((a, b) => a.startTime - b.startTime || a.id.localeCompare(b.id))) {
+    if (row.isDemo) continue;
+    const labels: string[] = [];
+    if (row.maxSpeed > speed) {
+      speed = row.maxSpeed;
+      labels.push("speed");
+    }
+    if (row.maxPitchDeg > pitch) {
+      pitch = row.maxPitchDeg;
+      labels.push("pitch");
+    }
+    row.record = labels.join(", ");
+  }
+  return rows;
+}
+
+export function makeFilterFn(rule: FilterRule): (rec: SkiSessionRecord & { record?: string }) => boolean {
   const { field, op, value } = rule;
-  const key = field as keyof SkiSessionRecord;
   return (rec) => {
     if (field === "trackRef") {
       const hasTrack = !rec.manual && !!rec.trackRef;
@@ -12,7 +34,7 @@ export function makeFilterFn(rule: FilterRule): (rec: SkiSessionRecord) => boole
       const query = String(value).trim().toLowerCase();
       return !query || (hasTrack && [rec.trackName, rec.fileName].some((name) => name?.toLowerCase().includes(query)));
     }
-    const raw = rec[key];
+    const raw = rec[field];
     if (op === "isUnknown") {
       return raw == null || (Array.isArray(raw) ? !raw.some((t) => t.trim()) : !String(raw).trim());
     }
@@ -43,10 +65,10 @@ export function makeFilterFn(rule: FilterRule): (rec: SkiSessionRecord) => boole
   };
 }
 
-export function applyFilters(
-  sessions: SkiSessionRecord[],
+export function applyFilters<T extends SkiSessionRecord>(
+  sessions: T[],
   filters: FilterRule[],
-): SkiSessionRecord[] {
+): T[] {
   if (filters.length === 0) return sessions;
   return sessions.filter((rec) => filters.every((rule) => makeFilterFn(rule)(rec)));
 }

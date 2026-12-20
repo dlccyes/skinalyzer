@@ -353,7 +353,7 @@ export function ResortDetailScreen() {
                 </div>
                 <div className="stat">
                   <div className="stat-value fast-val">{stats.maxSpeed > 0 ? fmt.speed(stats.maxSpeed) : "—"}</div>
-                  <div className="stat-label">Max speed PR</div>
+                  <div className="stat-label">Max speed</div>
                   <div className="stat-sub">{stats.avgSkiSpeed > 0 ? `avg ${fmt.speed(stats.avgSkiSpeed)}` : ""}</div>
                 </div>
                 <div className="stat">

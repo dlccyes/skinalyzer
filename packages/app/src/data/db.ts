@@ -61,6 +61,11 @@ function emitChanged(): void {
 
 function reconcileColumns(cols: ColumnConfig[] | undefined): ColumnConfig[] {
   const valid = (cols ?? []).filter((c) => ALL_FIELDS.includes(c.id));
+  // Insert the new column beside the user's existing Note, even in a custom order.
+  const note = valid.findIndex((c) => c.id === "note");
+  if (note >= 0 && !valid.some((c) => c.id === "record")) {
+    valid.splice(note, 0, { id: "record", visible: true });
+  }
   const present = new Set(valid.map((c) => c.id));
   const missing = ALL_FIELDS
     .filter((id) => !present.has(id))
@@ -336,6 +341,11 @@ export async function saveDb(doc: DbDocument, opts?: { markDirty?: boolean }): P
   }
   cache = doc;
   const storage = getPlatform().storage;
+  // Older backups and other tabs can replace settings without going through loadDb.
+  const serialize = () => {
+    doc.settings.columns = reconcileColumns(doc.settings.columns);
+    return JSON.stringify(doc);
+  };
   if (storage.updateRaw) {
     let saved = "";
     await storage.updateRaw(current => {
@@ -344,12 +354,12 @@ export async function saveDb(doc: DbDocument, opts?: { markDirty?: boolean }): P
         doc.settings = { ...DEFAULT_SETTINGS, ...merged.settings };
         doc.sessions = merged.sessions;
       }
-      saved = JSON.stringify(doc);
+      saved = serialize();
       return saved;
     });
     lastRaw = saved;
   } else {
-    await storage.writeRaw(JSON.stringify(doc));
+    await storage.writeRaw(serialize());
   }
   emitChanged();
   if (opts?.markDirty) {

@@ -10,7 +10,8 @@ const base = {
   sessions: [{ id: "one", manual: true, snow: ["packed_pow"], note: "Original" }],
   tracks: {},
 };
-let stored = JSON.stringify({ ...base, schemaVersion: 4 });
+const oldColumns = ["resort", "note", "startTime"].map(id => ({ id, visible: true }));
+let stored = JSON.stringify({ ...base, settings: { ...base.settings, columns: oldColumns }, schemaVersion: 4 });
 initPlatform({
   storage: {
     readRaw: async () => stored,
@@ -21,6 +22,12 @@ initPlatform({
 } as Platform);
 
 const doc = await loadDb();
+assert.deepEqual(doc.settings.columns.slice(0, 4), [
+  oldColumns[0], { id: "record", visible: true }, oldColumns[1], oldColumns[2],
+]);
+await saveSettings({ columns: doc.settings.columns.map(c => c.id === "record" ? { ...c, visible: false } : c) });
+assert.deepEqual(doc.settings.columns.filter(c => c.id === "record"), [{ id: "record", visible: false }]);
+console.log("Existing column order gains Record before Note and respects hiding it: PASS");
 const staleOptions = [...doc.settings.snowOptions!];
 const tab = JSON.parse(stored);
 tab.settings.snowOptions = ["icy", "slush"];

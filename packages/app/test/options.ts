@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { formatSnowList, formatWeatherList } from "@skinalyzer/core";
 import { initPlatform, type Platform } from "../src/platform";
 import { groupBreakdown, UNKNOWN_KEY } from "../src/data/breakdown";
-import { applyFilters } from "../src/data/filter";
+import { applyFilters, withRecords } from "../src/data/filter";
 import { loadDb, saveDb } from "../src/data/db";
 import { moveOption, optionActions, optionId, removalImpact } from "../src/data/options";
 
@@ -90,4 +90,23 @@ for (const value of ["tahoe", "LAPS"]) {
   assert.deepEqual(applyFilters(mixed, [{ field: "trackRef", op: "contains", value }]), [mixed[0]]);
 }
 assert.deepEqual(applyFilters(mixed, []), mixed);
+
+const track = (startTime: number, maxSpeed: number, maxPitchDeg: number) =>
+  ({ ...sessions[0], id: String(startTime), startTime, maxSpeed, maxPitchDeg });
+const jan1 = track(1, 52, 12);
+const jan2 = track(2, 53, 14);
+const older = { ...track(0, 50, 13), resort: "Another resort" };
+const log = [track(4, 40, 15), track(3, 53, 14), jan2, jan1, older];
+const rows = withRecords(log);
+assert.deepEqual(rows.map(r => r.record), ["pitch", "", "speed, pitch", "speed", "speed, pitch"]);
+assert.deepEqual(rows.map(r => r.id), ["4", "3", "2", "1", "0"]);
+assert.ok(log.every(r => !("record" in r)));
+assert.deepEqual(applyFilters(rows, [{ field: "record", op: "contains", value: "Pitch" }]).map(r => r.id),
+  ["4", "2", "0"]);
+assert.equal(withRecords([jan1, jan2])[0].record, "speed, pitch");
+assert.equal(withRecords([jan1, jan2, older])[0].record, "speed");
+assert.equal(withRecords([jan1, { ...older, maxSpeed: 55 }])[0].record, "");
+assert.deepEqual(withRecords([{ ...older, isDemo: true }, track(1, 0, 0), track(2, 20, 0)])
+  .map(r => r.record), ["", "", "speed"]);
+console.log("Personal records use prior sessions across resorts, independent of import order and filters: PASS");
 console.log("GPS availability, track search and reset: PASS");

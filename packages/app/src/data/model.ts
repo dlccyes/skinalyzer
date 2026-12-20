@@ -13,7 +13,7 @@ export type FieldId =
   | "maxSpeed" | "avgSkiSpeed" | "maxPitchDeg"
   | "maxAlt" | "minAlt" | "verticalSpan"
   | "longestRunVert" | "longestRunDist"
-  | "note";
+  | "record" | "note";
 
 export type FilterFieldType =
   | "text" | "date" | "duration" | "altitude" | "distance"
@@ -48,6 +48,7 @@ export const FIELD_TYPES: Record<FieldId, FilterFieldType> = {
   verticalSpan: "altitude",
   longestRunVert: "altitude",
   longestRunDist: "distance",
+  record: "text",
   note: "text",
 };
 
@@ -128,7 +129,7 @@ export const ALL_FIELDS: FieldId[] = [
   "maxAlt", "minAlt", "verticalSpan",
   "longestRunVert", "longestRunDist",
   "totalVerticalGain", "liftDistance", "totalDistance",
-  "stopCount", "creator", "note",
+  "stopCount", "creator", "record", "note",
 ];
 
 export const FIELD_LABELS: Record<FieldId, string> = {
@@ -160,13 +161,14 @@ export const FIELD_LABELS: Record<FieldId, string> = {
   verticalSpan: "Vert span",
   longestRunVert: "Biggest run",
   longestRunDist: "Longest run",
+  record: "Record",
   note: "Note",
 };
 
 export const DEFAULT_VISIBLE: FieldId[] = [
   "startTime", "resort", "season", "runCount",
   "totalVerticalDrop", "skiDistance", "maxSpeed",
-  "timeSkiing", "timeOnLift", "note",
+  "timeSkiing", "timeOnLift", "record", "note",
 ];
 
 export const DEFAULT_SETTINGS: Settings = {

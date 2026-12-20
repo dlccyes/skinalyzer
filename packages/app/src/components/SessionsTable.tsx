@@ -8,13 +8,13 @@ import {
   type VisibilityState,
   type ColumnOrderState,
 } from "@tanstack/react-table";
+import type { SessionRow } from "../data/filter";
 import { useNavigate } from "react-router-dom";
 import { useMemo, useState } from "react";
 import {
   FIELD_LABELS,
   type ColumnConfig,
   type FieldId,
-  type SkiSessionRecord,
   type SortRule,
 } from "../data/model";
 import {
@@ -29,7 +29,7 @@ import {
   type UnitSystem,
 } from "@skinalyzer/core";
 
-const helper = createColumnHelper<SkiSessionRecord>();
+const helper = createColumnHelper<SessionRow>();
 
 function buildColumns(
   units: UnitSystem,
@@ -40,10 +40,10 @@ function buildColumns(
 
   const col = (
     id: FieldId,
-    cell: (r: SkiSessionRecord) => React.ReactNode,
-    foot?: (rows: SkiSessionRecord[]) => React.ReactNode,
+    cell: (r: SessionRow) => React.ReactNode,
+    foot?: (rows: SessionRow[]) => React.ReactNode,
   ) =>
-    helper.accessor(id as keyof SkiSessionRecord, {
+    helper.accessor(id, {
       id,
       header: FIELD_LABELS[id],
       cell: (info) => cell(info.row.original),
@@ -53,7 +53,7 @@ function buildColumns(
       enableSorting: true,
     });
 
-  const sumOf = (rows: SkiSessionRecord[], key: keyof SkiSessionRecord) =>
+  const sumOf = (rows: SessionRow[], key: keyof SessionRow) =>
     rows.reduce((acc, r) => acc + ((r[key] as number) ?? 0), 0);
 
   return [
@@ -126,12 +126,13 @@ function buildColumns(
     col("verticalSpan", (r) => (r.verticalSpan > 0 ? fmt.vertical(r.verticalSpan) : "—")),
     col("longestRunVert", (r) => (r.longestRunVert > 0 ? fmt.vertical(r.longestRunVert) : "—")),
     col("longestRunDist", (r) => (r.longestRunDist > 0 ? fmt.distance(r.longestRunDist) : "—")),
+    col("record", (r) => r.record),
     col("note", (r) => (r.note ? <div className="note-cell" title={r.note}>{r.note}</div> : "")),
   ];
 }
 
 interface Props {
-  sessions: SkiSessionRecord[];
+  sessions: SessionRow[];
   sortRule: SortRule;
   columns: ColumnConfig[];
   units: UnitSystem;

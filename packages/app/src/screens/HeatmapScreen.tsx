@@ -5,7 +5,7 @@ import { MultiDayHeatmap, type HeatmapTrackInput } from "@skinalyzer/ui";
 import { getSettings, loadDb } from "../data/db";
 import { ensureDemoSeeded } from "../data/demo";
 import { loadHeatmapTracks } from "../data/heatmapTracks";
-import { applyFilters } from "../data/filter";
+import { applyFilters, withRecords } from "../data/filter";
 import type { Settings, SkiSessionRecord } from "../data/model";
 
 export function HeatmapScreen() {
@@ -31,7 +31,7 @@ export function HeatmapScreen() {
       if (cancelled) return;
       setSettings(cfg);
       // When deep-linked to a specific resort, include all its GPX days regardless of list filters
-      const base = initialResort ? doc.sessions : applyFilters(doc.sessions, cfg.filters);
+      const base = initialResort ? doc.sessions : applyFilters(withRecords(doc.sessions), cfg.filters);
       const gpxSessions = base.filter((s) => !s.manual && s.trackRef);
       setSessions(gpxSessions.sort((a, b) => b.startTime - a.startTime));
     })();

@@ -16,7 +16,7 @@ import {
 import { deleteTrack } from "../data/trackStore";
 import { ANALYSIS_VERSION, type FilterRule, type Settings, type SkiSessionRecord } from "../data/model";
 import { recalcAll } from "../data/recalc";
-import { applyFilters } from "../data/filter";
+import { applyFilters, withRecords } from "../data/filter";
 import { groupBreakdown, UNKNOWN_KEY } from "../data/breakdown";
 import { importRawTrackFiles } from "../data/importSession";
 import { clearDemoSessions, ensureDemoSeeded, loadDemoSession } from "../data/demo";
@@ -234,9 +234,10 @@ export function SessionsListScreen() {
     return [...set];
   }, [sessions, settings?.resorts]);
 
+  const rows = useMemo(() => withRecords(sessions), [sessions]);
   const filtered = useMemo(
-    () => applyFilters(sessions, settings?.filters ?? []),
-    [sessions, settings?.filters],
+    () => applyFilters(rows, settings?.filters ?? []),
+    [rows, settings?.filters],
   );
 
   const timeBreakdown = useMemo(
