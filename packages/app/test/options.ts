@@ -109,4 +109,24 @@ assert.equal(withRecords([jan1, { ...older, maxSpeed: 55 }])[0].record, "");
 assert.deepEqual(withRecords([{ ...older, isDemo: true }, track(1, 0, 0), track(2, 20, 0)])
   .map(r => r.record), ["", "", "speed"]);
 console.log("Personal records use prior sessions across resorts, independent of import order and filters: PASS");
+const terrainDay = (day: number, totalDuration: number, skiDistance: number, black: number, db: number) => ({
+  ...track(day, 0, 0), totalDuration, skiDistance,
+  trailAnalysis: {
+    runs: {}, lifts: {}, topTrails: [], topLifts: [],
+    totalMatchedTimeSec: black + db, totalSkiMovingTimeSec: black + db,
+    difficultyBreakdown: (["advanced", "expert"] as const).map((difficulty, i) => ({
+      difficulty, timeSec: i ? db : black, fraction: 0, verticalDropM: 0, distanceM: 0,
+    })).filter(d => d.timeSec > 0),
+  },
+});
+const terrain = [
+  terrainDay(1, 1000, 2000, 100, 100),
+  terrainDay(2, 900, 2500, 300, 0),
+  terrainDay(3, 1200, 1800, 0, 200),
+  terrainDay(4, 1200, 2500, 100, 200),
+  { ...track(5, 0, 0), totalDuration: 1300, skiDistance: 0 },
+];
+assert.deepEqual(withRecords(terrain).map(r => r.record),
+  ["time, dist, black/DB time, DB time", "dist, black/DB time", "time, DB time", "", "time"]);
+console.log("Session time, ski distance, combined black and double black records advance independently: PASS");
 console.log("GPS availability, track search and reset: PASS");

@@ -487,6 +487,13 @@ body:has(.picker-panel[open]) { overflow: hidden; }
 
 .empty-state { display: flex; flex-direction: column; align-items: center; gap: 12px; }
 .empty-state p { margin: 0; white-space: normal; }
+.record-cell {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px 4px;
+  width: max-content;
+  max-width: 210px;
+}
 .note-cell { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* ── Context menu & sheets ────────────────────────── */

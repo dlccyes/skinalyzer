@@ -1,23 +1,35 @@
 import { normalizeResortName } from "@skinalyzer/core";
 import type { FilterRule, SkiSessionRecord } from "./model";
 
+export const BLACK_TIME = "black/DB time";
+export const DOUBLE_BLACK_TIME = "DB time";
+
 export type SessionRow = SkiSessionRecord & { record: string };
 
 /** Derive personal records before filtering. Never persist labels that a backfill can change. */
 export function withRecords(sessions: SkiSessionRecord[]): SessionRow[] {
   const rows = sessions.map((s) => ({ ...s, record: "" }));
-  let speed = 0;
-  let pitch = 0;
+  const best = new Map<string, number>();
   for (const row of [...rows].sort((a, b) => a.startTime - b.startTime || a.id.localeCompare(b.id))) {
     if (row.isDemo) continue;
     const labels: string[] = [];
-    if (row.maxSpeed > speed) {
-      speed = row.maxSpeed;
-      labels.push("speed");
-    }
-    if (row.maxPitchDeg > pitch) {
-      pitch = row.maxPitchDeg;
-      labels.push("pitch");
+    const check = (label: string, value: number) => {
+      if (value > (best.get(label) ?? 0)) {
+        best.set(label, value);
+        labels.push(label);
+      }
+    };
+    check("speed", row.maxSpeed);
+    check("pitch", row.maxPitchDeg);
+    check("time", row.totalDuration);
+    check("dist", row.skiDistance);
+
+    const breakdown = row.trailAnalysis?.difficultyBreakdown;
+    if (breakdown) {
+      const black = breakdown.find(d => d.difficulty === "advanced")?.timeSec ?? 0;
+      const doubleBlack = breakdown.find(d => d.difficulty === "expert")?.timeSec ?? 0;
+      check(BLACK_TIME, black + doubleBlack);
+      check(DOUBLE_BLACK_TIME, doubleBlack);
     }
     row.record = labels.join(", ");
   }
