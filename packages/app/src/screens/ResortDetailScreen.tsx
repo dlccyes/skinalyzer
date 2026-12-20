@@ -74,6 +74,7 @@ export function ResortDetailScreen() {
     let liftCount = 0;
     let hikeCount = 0;
     let maxSpeed = 0;
+    let maxPitchDeg = 0;
     let maxAlt = -Infinity;
     let minAlt = Infinity;
     let longestRunVert = 0;
@@ -95,6 +96,7 @@ export function ResortDetailScreen() {
       liftCount += s.liftCount;
       hikeCount += s.hikeCount ?? 0;
       if (s.maxSpeed > maxSpeed) maxSpeed = s.maxSpeed;
+      if (s.maxPitchDeg > maxPitchDeg) maxPitchDeg = s.maxPitchDeg;
       if (s.maxAlt > 0 && s.maxAlt > maxAlt) maxAlt = s.maxAlt;
       if (s.minAlt > 0 && s.minAlt < minAlt) minAlt = s.minAlt;
       if (s.longestRunVert > longestRunVert) longestRunVert = s.longestRunVert;
@@ -120,6 +122,7 @@ export function ResortDetailScreen() {
       liftCount,
       hikeCount,
       maxSpeed,
+      maxPitchDeg,
       avgSkiSpeed: weightedAvgSpdDen > 0 ? weightedAvgSpdNum / weightedAvgSpdDen : 0,
       maxAlt: Number.isFinite(maxAlt) ? maxAlt : 0,
       minAlt: Number.isFinite(minAlt) ? minAlt : 0,
@@ -354,9 +357,19 @@ export function ResortDetailScreen() {
                   <div className="stat-sub">{stats.avgSkiSpeed > 0 ? `avg ${fmt.speed(stats.avgSkiSpeed)}` : ""}</div>
                 </div>
                 <div className="stat">
+                  <div className="stat-value">{stats.maxPitchDeg > 0 ? fmt.pitch(stats.maxPitchDeg) : "—"}</div>
+                  <div className="stat-label">Max run pitch</div>
+                  <div className="stat-sub">{stats.maxPitchDeg > 0 ? "steepest 15 m" : ""}</div>
+                </div>
+                <div className="stat">
+                  <div className="stat-value">{formatDurationHM(stats.totalDuration)}</div>
+                  <div className="stat-label">Total time</div>
+                  <div className="stat-sub">{formatDurationHM(stats.totalDuration / stats.days)} / day</div>
+                </div>
+                <div className="stat">
                   <div className="stat-value">{formatDurationHM(stats.timeSkiing)}</div>
                   <div className="stat-label">Skiing time</div>
-                  <div className="stat-sub">{formatDurationHM(stats.totalDuration)} total</div>
+                  <div className="stat-sub">{formatDurationHM(stats.timeSkiing / stats.days)} / day</div>
                 </div>
                 <div className="stat">
                   <div className="stat-value">{stats.longestRunVert > 0 ? fmt.vertical(stats.longestRunVert) : "—"}</div>

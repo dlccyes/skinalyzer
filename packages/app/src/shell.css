@@ -1673,7 +1673,8 @@ body:has(.picker-panel[open]) { overflow: hidden; }
   flex: 1;
   min-width: 180px;
 }
-.resort-stat-grid {
+.stat-grid.resort-stat-grid {
+  grid-template-columns: repeat(auto-fit, minmax(max(135px, 19%), 1fr));
   border-radius: var(--radius);
 }
 .resort-heatmap-card {
