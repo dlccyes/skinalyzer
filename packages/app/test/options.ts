@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { formatSnowList, formatWeatherList } from "@skinalyzer/core";
 import { initPlatform, type Platform } from "../src/platform";
 import { groupBreakdown, UNKNOWN_KEY } from "../src/data/breakdown";
-import { applyFilters, withRecords } from "../src/data/filter";
+import { applyFilters, personalBests, withRecords } from "../src/data/filter";
 import { loadDb, saveDb } from "../src/data/db";
 import { moveOption, optionActions, optionId, removalImpact } from "../src/data/options";
 
@@ -129,4 +129,16 @@ const terrain = [
 assert.deepEqual(withRecords(terrain).map(r => r.record),
   ["time, dist, black/DB time, DB time", "dist, black/DB time", "time, DB time", "", "time"]);
 console.log("Session time, ski distance, combined black and double black records advance independently: PASS");
+// A later track on the same date can beat the earlier one without erasing its records.
+const morning = { ...terrainDay(Date.UTC(2025, 11, 6, 11), 4200, 5000, 60, 0), maxSpeed: 13, maxPitchDeg: 32 };
+const afternoon = { ...terrainDay(Date.UTC(2025, 11, 6, 15), 5500, 11700, 80, 290), maxSpeed: 16, maxPitchDeg: 34 };
+assert.deepEqual(withRecords([afternoon, morning]).map(r => r.record), [
+  "speed, pitch, time, dist, black/DB time, DB time",
+  "speed, pitch, time, dist, black/DB time",
+]);
+assert.deepEqual(personalBests([afternoon, morning, { ...afternoon, id: "tie", startTime: afternoon.startTime + 1 }])
+  .map(b => [b.track.id, b.value]), [16, 34, 5500, 11700, 370, 290].map(v => [afternoon.id, v]));
+assert.deepEqual(personalBests([{ ...afternoon, isDemo: true }, track(1, 0, 0)]), []);
+assert.deepEqual(personalBests(terrain).map(b => [b.label, b.track.id]),
+  [["time", "5"], ["dist", "2"], ["black/DB time", "2"], ["DB time", "3"]]);
 console.log("GPS availability, track search and reset: PASS");

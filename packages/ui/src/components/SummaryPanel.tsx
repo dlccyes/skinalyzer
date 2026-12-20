@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
-import type { SkiSession } from "@skinalyzer/core";
+import type { SkiSession, SkiSessionRecord } from "@skinalyzer/core";
 import {
+  formatActivityLabel,
   formatClock,
   formatDate,
   formatDuration,
@@ -12,17 +13,22 @@ import {
 } from "@skinalyzer/core";
 
 interface Props {
-  session: SkiSession;
+  session: SkiSession | SkiSessionRecord;
+  record?: ReactNode;
   fmt: UnitFormatter;
   dateFormat?: "dmy" | "ymd";
   children?: ReactNode;
 }
 
-export function SummaryPanel({ session, fmt, dateFormat = "ymd", children }: Props) {
-  const { meta, stats } = session;
+export function SummaryPanel({ session, record, fmt, dateFormat = "ymd", children }: Props) {
+  const meta = "meta" in session ? session.meta : session;
+  const stats = "stats" in session ? session.stats : session;
+  const start = "start" in stats ? stats.start : stats.startTime;
+  const manual = "manual" in session && session.manual;
+  const hikeCount = stats.hikeCount ?? 0;
   const tz = meta.tzOffsetMinutes ?? 0;
   const tzLabel = meta.tzOffsetMinutes != null
-    ? `${formatTzOffset(tz)}${meta.tzEstimated ? " est." : ""}`
+    ? `${formatTzOffset(tz)}${"tzEstimated" in meta && meta.tzEstimated ? " est." : ""}`
     : "UTC";
 
   const stat = (label: string, value: string, sub?: string) => (
@@ -33,8 +39,12 @@ export function SummaryPanel({ session, fmt, dateFormat = "ymd", children }: Pro
     </div>
   );
 
+  const measured = (value: number, format: (v: number) => string) => value > 0 ? format(value) : "—";
   const pct = (part: number) =>
-    stats.totalDuration > 0 ? `${Math.round((part / stats.totalDuration) * 100)}% of day` : undefined;
+    stats.totalDuration > 0 ? `${Math.round((part / stats.totalDuration) * 100)}% of track` : undefined;
+
+  const idleShare = pct(stats.timeIdle);
+  const stops = `${stats.stopCount} stop${stats.stopCount === 1 ? "" : "s"}`;
 
   return (
     <section className="summary card">
@@ -43,45 +53,39 @@ export function SummaryPanel({ session, fmt, dateFormat = "ymd", children }: Pro
           <dl>
             <dt>Date</dt>
             <dd>
-              {formatDate(stats.start, tz, dateFormat)} {formatClock(stats.start, tz)}{" "}
+              {formatDate(start, tz, dateFormat)} {formatClock(start, tz)}{" "}
               <span className="muted">{tzLabel}</span>
             </dd>
-            {meta.resort && (<><dt>Resort</dt><dd>{meta.resort}</dd></>)}
-            {meta.season && (<><dt>Season</dt><dd>{meta.season}</dd></>)}
-            {meta.activity && (
-              <>
-                <dt>Activity</dt>
-                <dd style={{ textTransform: "capitalize" }}>{meta.activity}</dd>
-              </>
-            )}
-            {meta.gear && (<><dt>Gear</dt><dd>{meta.gear}</dd></>)}
-            {meta.weather && meta.weather.length > 0 && (
-              <><dt>Weather</dt><dd>{formatWeatherList(meta.weather)}</dd></>
-            )}
-            {meta.snow && meta.snow.length > 0 && (
-              <><dt>Snow</dt><dd>{formatSnowCondition(meta.snow)}</dd></>
-            )}
-            {meta.creator && (<><dt>Recorder</dt><dd>{meta.creator}</dd></>)}
+            <dt>Resort</dt><dd>{meta.resort || "—"}</dd>
+            <dt>Season</dt><dd>{meta.season || "—"}</dd>
+            <dt>Activity</dt><dd>{meta.activity ? formatActivityLabel(meta.activity) : "—"}</dd>
+            <dt>Gear</dt><dd>{meta.gear || "—"}</dd>
+            <dt>Weather</dt><dd>{formatWeatherList(meta.weather) || "—"}</dd>
+            <dt>Snow</dt><dd>{formatSnowCondition(meta.snow) || "—"}</dd>
+            <dt>Recorder</dt><dd>{meta.creator || (manual ? "Manual" : "—")}</dd>
+            {record != null && <><dt>Record</dt><dd>{record}</dd></>}
           </dl>
         </div>
 
         <div className="stat-grid">
           {stat("Vertical drop", fmt.vertical(stats.totalVerticalDrop), `${stats.runCount} run${stats.runCount === 1 ? "" : "s"}`)}
           {stat("Ski distance", fmt.distance(stats.skiDistance), `total ${fmt.distance(stats.totalDistance)}`)}
-          {stat("Max speed", fmt.speed(stats.maxSpeed), `avg ${fmt.speed(stats.avgSkiSpeed)}`)}
-          {stat("Max pitch", fmt.pitch(stats.maxPitchDeg), "steepest 15 m")}
+          {stat("Max speed", measured(stats.maxSpeed, fmt.speed), `Ski avg ${measured(stats.avgSkiSpeed, fmt.speed)}`)}
+          {stat("Max pitch", measured(stats.maxPitchDeg, fmt.pitch), stats.maxPitchDeg > 0 ? "steepest 15 m" : undefined)}
           {stat("Total time", formatDuration(stats.totalDuration, true))}
           {stat("Skiing time", formatDurationHM(stats.timeSkiing), pct(stats.timeSkiing))}
           {stat("Lift time", formatDurationHM(stats.timeOnLift), `${stats.liftCount} lift${stats.liftCount === 1 ? "" : "s"}`)}
-          {stats.hikeCount > 0 && stat(
+          {hikeCount > 0 && stat(
             "Hiking",
-            formatDurationHM(stats.timeHiking),
-            `${stats.hikeCount} hike${stats.hikeCount === 1 ? "" : "s"} · +${fmt.vertical(stats.hikeVerticalGain)}`,
+            formatDurationHM(stats.timeHiking ?? 0),
+            `${hikeCount} hike${hikeCount === 1 ? "" : "s"} · +${fmt.vertical(stats.hikeVerticalGain ?? 0)}`,
           )}
-          {stat("Idle / rest", formatDurationHM(stats.timeIdle), pct(stats.timeIdle))}
-          {stat("Peak altitude", fmt.altitude(stats.maxAlt), `min ${fmt.altitude(stats.minAlt)}`)}
-          {stat("Lift vertical", fmt.vertical(stats.totalVerticalGain), `span ${fmt.vertical(stats.verticalSpan)}`)}
-          {stat("Longest run", fmt.vertical(stats.longestRunVert), fmt.distance(stats.longestRunDist))}
+          {stat("Idle / rest", formatDurationHM(stats.timeIdle), idleShare ? `${stops} · ${idleShare}` : stops)}
+          {stat("Peak altitude", measured(stats.maxAlt, fmt.altitude), `Base ${measured(stats.minAlt, fmt.altitude)}`)}
+          {stat("Lift vertical", fmt.vertical(stats.totalVerticalGain), `Span ${measured(stats.verticalSpan, fmt.vertical)}`)}
+          {stat("Lift distance", fmt.distance(stats.liftDistance))}
+          {stat("Biggest run", measured(stats.longestRunVert, fmt.vertical), "Vertical drop")}
+          {stat("Longest run", measured(stats.longestRunDist, fmt.distance), "Distance")}
         </div>
       </div>
       {children}

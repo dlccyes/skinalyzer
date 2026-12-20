@@ -1,6 +1,6 @@
 import { useNavigate } from "react-router-dom";
 
-export type AppTabId = "sessions" | "resorts" | "trails";
+export type AppTabId = "sessions" | "resorts" | "trails" | "records";
 
 interface Props {
   active: AppTabId;
@@ -10,6 +10,7 @@ const TABS: { id: AppTabId; label: string; path: string }[] = [
   { id: "sessions", label: "Sessions", path: "/" },
   { id: "resorts", label: "Resorts", path: "/resorts" },
   { id: "trails", label: "Trails", path: "/trails" },
+  { id: "records", label: "Record", path: "/records" },
 ];
 
 export function AppTabs({ active }: Props) {

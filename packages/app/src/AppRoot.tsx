@@ -2,6 +2,7 @@ import { useEffect, useMemo, useSyncExternalStore } from "react";
 import { createHashRouter, RouterProvider } from "react-router-dom";
 import { SessionsListScreen } from "./screens/SessionsListScreen";
 import { SessionDetailScreen } from "./screens/SessionDetailScreen";
+import { RecordsScreen } from "./screens/RecordsScreen";
 import { ResortsScreen } from "./screens/ResortsScreen";
 import { ResortDetailScreen } from "./screens/ResortDetailScreen";
 import { TrailsScreen } from "./screens/TrailsScreen";
@@ -62,6 +63,7 @@ export function AppRoot() {
         { path: "/resorts", element: <ResortsScreen /> },
         { path: "/resorts/:name", element: <ResortDetailScreen /> },
         { path: "/trails", element: <TrailsScreen /> },
+        { path: "/records", element: <RecordsScreen /> },
         { path: "/live", element: <LiveTrackScreen /> },
         { path: "/heatmap", element: <HeatmapScreen /> },
         { path: "/session/new", element: <ManualSessionScreen /> },

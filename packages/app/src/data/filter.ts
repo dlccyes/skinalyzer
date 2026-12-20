@@ -4,18 +4,21 @@ import type { FilterRule, SkiSessionRecord } from "./model";
 export const BLACK_TIME = "black/DB time";
 export const DOUBLE_BLACK_TIME = "DB time";
 
+export const RECORD_TYPES = ["speed", "pitch", "time", "dist", BLACK_TIME, DOUBLE_BLACK_TIME] as const;
+export type RecordType = typeof RECORD_TYPES[number];
+export type PersonalBest = { label: RecordType; value: number; track: SkiSessionRecord };
 export type SessionRow = SkiSessionRecord & { record: string };
 
 /** Derive personal records before filtering. Never persist labels that a backfill can change. */
-export function withRecords(sessions: SkiSessionRecord[]): SessionRow[] {
+function calculateRecords(sessions: SkiSessionRecord[]) {
   const rows = sessions.map((s) => ({ ...s, record: "" }));
-  const best = new Map<string, number>();
+  const best = new Map<RecordType, PersonalBest>();
   for (const row of [...rows].sort((a, b) => a.startTime - b.startTime || a.id.localeCompare(b.id))) {
     if (row.isDemo) continue;
     const labels: string[] = [];
-    const check = (label: string, value: number) => {
-      if (value > (best.get(label) ?? 0)) {
-        best.set(label, value);
+    const check = (label: RecordType, value: number) => {
+      if (value > (best.get(label)?.value ?? 0)) {
+        best.set(label, { label, value, track: row });
         labels.push(label);
       }
     };
@@ -33,7 +36,16 @@ export function withRecords(sessions: SkiSessionRecord[]): SessionRow[] {
     }
     row.record = labels.join(", ");
   }
-  return rows;
+  return { rows, best };
+}
+
+export function withRecords(sessions: SkiSessionRecord[]): SessionRow[] {
+  return calculateRecords(sessions).rows;
+}
+
+export function personalBests(sessions: SkiSessionRecord[]): PersonalBest[] {
+  const { best } = calculateRecords(sessions);
+  return RECORD_TYPES.flatMap(label => best.get(label) ?? []);
 }
 
 export function makeFilterFn(rule: FilterRule): (rec: SkiSessionRecord & { record?: string }) => boolean {

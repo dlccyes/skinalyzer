@@ -8,7 +8,8 @@ import {
   type VisibilityState,
   type ColumnOrderState,
 } from "@tanstack/react-table";
-import { BLACK_TIME, DOUBLE_BLACK_TIME, type SessionRow } from "../data/filter";
+import { RecordLabels } from "./RecordLabels";
+import type { SessionRow } from "../data/filter";
 import { useNavigate } from "react-router-dom";
 import { useMemo, useState } from "react";
 import {
@@ -18,7 +19,6 @@ import {
   type SortRule,
 } from "../data/model";
 import {
-  DIFFICULTY_META,
   formatClockHM,
   formatDate,
   formatDuration,
@@ -31,18 +31,6 @@ import {
 } from "@skinalyzer/core";
 
 const helper = createColumnHelper<SessionRow>();
-
-function recordLabel(label: string) {
-  if (label !== BLACK_TIME && label !== DOUBLE_BLACK_TIME) return label;
-  const combined = label === BLACK_TIME;
-  const title = combined ? "Black and double black time combined" : "Double black time";
-  return (
-    <span title={title} role="img" aria-label={title}>
-      {combined && <><span className="diff-sym diff-advanced">{DIFFICULTY_META.advanced.symbol}</span>/</>}
-      <span className="diff-sym diff-expert">{DIFFICULTY_META.expert.symbol}</span> time
-    </span>
-  );
-}
 
 function buildColumns(
   units: UnitSystem,
@@ -74,7 +62,7 @@ function buildColumns(
       "startTime",
       (r) =>
         `${formatDate(r.startTime, r.tzOffsetMinutes ?? 0, dateFormat)} ${formatClockHM(r.startTime, r.tzOffsetMinutes ?? 0)}`,
-      (rows) => `Total · ${rows.length} day${rows.length === 1 ? "" : "s"}`,
+      (rows) => `Total · ${rows.length} track${rows.length === 1 ? "" : "s"}`,
     ),
     col("resort", (r) => (r.resort ? formatResortName(r.resort, resortAliases) : "—")),
     col("season", (r) => r.season || "—"),
@@ -139,13 +127,7 @@ function buildColumns(
     col("verticalSpan", (r) => (r.verticalSpan > 0 ? fmt.vertical(r.verticalSpan) : "—")),
     col("longestRunVert", (r) => (r.longestRunVert > 0 ? fmt.vertical(r.longestRunVert) : "—")),
     col("longestRunDist", (r) => (r.longestRunDist > 0 ? fmt.distance(r.longestRunDist) : "—")),
-    col("record", (r) => r.record && (
-      <div className="record-cell">
-        {r.record.split(", ").map((label, i, all) => (
-          <span key={label}>{recordLabel(label)}{i < all.length - 1 && ","}</span>
-        ))}
-      </div>
-    )),
+    col("record", (r) => <RecordLabels record={r.record} />),
     col("note", (r) => (r.note ? <div className="note-cell" title={r.note}>{r.note}</div> : "")),
   ];
 }
@@ -220,13 +202,13 @@ export function SessionsTable({
               type="button"
               className="context-item danger"
               onClick={() => {
-                if (confirm("Delete this ski day permanently?")) {
+                if (confirm("Delete this track permanently?")) {
                   onDeleteSession(contextMenu.id);
                 }
                 setContextMenu(null);
               }}
             >
-              Delete ski day
+              Delete track
             </button>
           </div>
         </>

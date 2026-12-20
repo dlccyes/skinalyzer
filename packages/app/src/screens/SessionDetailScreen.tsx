@@ -11,25 +11,18 @@ import type {
   WeatherTag,
 } from "@skinalyzer/core";
 import {
-  formatActivityLabel,
-  formatClockHM,
   formatDate,
-  formatDuration,
-  formatDurationHM,
   formatResortName,
-  formatSnowCondition,
-  formatWeatherList,
   makeFormatter,
   parseGPX,
 } from "@skinalyzer/core";
-import { AnalysisView, TimeBreakdownChart, type MapBase } from "@skinalyzer/ui";
+import { AnalysisView, SummaryPanel, TimeBreakdownChart, type MapBase } from "@skinalyzer/ui";
 import {
   deleteSession,
   getResolvedActivities,
   getResolvedGears,
   getResolvedSnowOptions,
   getResolvedWeatherOptions,
-  getSession,
   getSettings,
   listSessions,
   loadDb,
@@ -43,16 +36,26 @@ import { computeAndPersistSessionTrails } from "../data/trailMap";
 import { ConditionsEditor } from "../components/ConditionsEditor";
 import { SectionJumper } from "../components/SectionJumper";
 import { DriveSyncPill } from "../components/DriveSyncPill";
-import type { Settings, SkiSessionRecord } from "../data/model";
+import { withRecords, type SessionRow } from "../data/filter";
+import { RecordLabels } from "../components/RecordLabels";
+import type { Settings } from "../data/model";
+
+function getTrackRow(id: string) {
+  return withRecords(listSessions()).find(row => row.id === id);
+}
 
 export function SessionDetailScreen() {
   const { id } = useParams<{ id: string }>();
+  return <TrackDetail key={id} id={id} />;
+}
+
+function TrackDetail({ id }: { id?: string }) {
   const navigate = useNavigate();
   const backTo = useLocation().state?.from ?? "/";
-  const [rec, setRec] = useState<SkiSessionRecord | null>(null);
+  const [rec, setRec] = useState<SessionRow | null>(null);
   const [session, setSession] = useState<SkiSession | null>(null);
-  const bodyRef = usePageScroll(Boolean(rec?.manual || session));
   const [error, setError] = useState<string | null>(null);
+  const bodyRef = usePageScroll(Boolean(rec && (rec.manual || session || error)));
   const [notFound, setNotFound] = useState(false);
   const [units, setUnits] = useState<UnitSystem>("imperial");
   const [dateFormat, setDateFormat] = useState<"dmy" | "ymd">("ymd");
@@ -73,8 +76,8 @@ export function SessionDetailScreen() {
   // Leave unsaved note text alone.
   useEffect(() => onDbChanged(() => {
     if (!id) return;
-    const record = getSession(id);
-    if (record) setRec({ ...record });
+    const record = getTrackRow(id);
+    if (record) setRec(record);
     void getSettings().then(cfg => {
       setFullSettings(cfg);
       setResorts(cfg.resorts);
@@ -156,7 +159,7 @@ export function SessionDetailScreen() {
         setMapBase(cfg.mapBase ?? "topo");
         setShowPistes(cfg.showPistes ?? true);
 
-        const record = getSession(id);
+        const record = getTrackRow(id);
         if (!record) { setNotFound(true); return; }
         setRec(record);
         setNoteDraft(record.note ?? "");
@@ -254,7 +257,7 @@ export function SessionDetailScreen() {
 
   const handleDelete = async () => {
     if (!rec) return;
-    if (!confirm("Delete this ski day permanently?")) return;
+    if (!confirm("Delete this track permanently?")) return;
     if (!rec.manual && rec.trackRef) await deleteTrack(rec.trackRef);
     await deleteSession(rec.id);
     navigate(backTo, { replace: true });
@@ -265,15 +268,16 @@ export function SessionDetailScreen() {
       <div className="screen">
         <header className="app-header">
           <button type="button" className="btn btn-sm btn-ghost" onClick={() => navigate(backTo)}>← Back</button>
-          <span className="app-title">Ski day not found</span>
+          <span className="app-title">Track not found</span>
         </header>
       </div>
     );
   }
 
+  const recordLabels = rec?.record ? <RecordLabels record={rec.record} /> : "None";
   const summarySlot = rec ? (
     <>
-      <div className="detail-fields" data-jump="Day details">
+      <div className="detail-fields" data-jump="Track details">
         <div className="detail-field">
           <label className="detail-field-label">Resort</label>
           <OptionPicker field="resort"
@@ -369,7 +373,7 @@ export function SessionDetailScreen() {
   const displayResort = rec?.resort ? formatResortName(rec.resort, fullSettings?.resortAliases) : "";
   const title = rec
     ? `${formatDate(rec.startTime, rec.tzOffsetMinutes ?? 0, dateFormat)}${displayResort ? ` · ${displayResort}` : ""}`
-    : "Ski Day";
+    : "Track";
 
   return (
     <div className="screen">
@@ -390,14 +394,17 @@ export function SessionDetailScreen() {
       <SectionJumper container={bodyRef} />
       <div className="detail-body" ref={bodyRef}>
         {error && <div className="error-banner">{error}</div>}
-        {rec?.manual ? (
-          <ManualDetailView
-            rec={rec}
-            displayResort={displayResort}
-            units={units}
-            dateFormat={dateFormat}
-            summarySlot={summarySlot}
-          />
+        {rec && (rec.manual || error) ? (
+          <div className="dashboard" data-jump="Overview">
+            <SummaryPanel
+              session={{ ...rec, resort: displayResort }}
+              fmt={makeFormatter(units)}
+              dateFormat={dateFormat}
+              record={recordLabels}
+            >
+              {summarySlot}
+            </SummaryPanel>
+          </div>
         ) : (
           <>
             {!session && !error && <div className="loading">Analyzing GPX…</div>}
@@ -407,6 +414,7 @@ export function SessionDetailScreen() {
                 units={units}
                 dateFormat={dateFormat}
                 onUnitsChange={handleUnitsChange}
+                record={recordLabels}
                 summarySlot={summarySlot}
                 mapBase={mapBase}
                 onMapBaseChange={handleMapBaseChange}
@@ -419,51 +427,6 @@ export function SessionDetailScreen() {
             )}
           </>
         )}
-      </div>
-    </div>
-  );
-}
-
-function ManualDetailView({
-  rec,
-  displayResort,
-  units,
-  dateFormat,
-  summarySlot,
-}: {
-  rec: SkiSessionRecord;
-  displayResort: string;
-  units: UnitSystem;
-  dateFormat: "dmy" | "ymd";
-  summarySlot: React.ReactNode;
-}) {
-  const fmt = makeFormatter(units);
-  const stat = (label: string, value: string) => (
-    <div className="manual-stat">
-      <span className="manual-stat-label">{label}</span>
-      <span className="manual-stat-value">{value || "—"}</span>
-    </div>
-  );
-
-  return (
-    <div className="dashboard" data-jump="Overview">
-      <div className="card">
-        <div className="manual-stats-grid" style={{ padding: 16 }}>
-          {stat("Date", `${formatDate(rec.startTime, rec.tzOffsetMinutes ?? 0, dateFormat)} ${formatClockHM(rec.startTime, rec.tzOffsetMinutes ?? 0)}`)}
-          {stat("Resort", displayResort)}
-          {stat("Season", rec.season ?? "")}
-          {stat("Activity", formatActivityLabel(rec.activity))}
-          {stat("Gear", rec.gear ?? "")}
-          {stat("Weather", formatWeatherList(rec.weather))}
-          {stat("Snow", formatSnowCondition(rec.snow))}
-          {stat("Runs", String(rec.runCount))}
-          {stat("Vertical drop", rec.totalVerticalDrop ? fmt.vertical(rec.totalVerticalDrop) : "")}
-          {stat("Ski distance", rec.skiDistance ? fmt.distance(rec.skiDistance) : "")}
-          {stat("Max speed", rec.maxSpeed ? fmt.speed(rec.maxSpeed) : "")}
-          {stat("Total time", rec.totalDuration ? formatDuration(rec.totalDuration, true) : "")}
-          {stat("Skiing time", rec.timeSkiing ? formatDurationHM(rec.timeSkiing) : "")}
-        </div>
-        {summarySlot}
       </div>
     </div>
   );

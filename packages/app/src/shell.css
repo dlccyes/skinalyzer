@@ -494,6 +494,8 @@ body:has(.picker-panel[open]) { overflow: hidden; }
   width: max-content;
   max-width: 210px;
 }
+.summary-meta .record-cell { width: auto; max-width: none; }
+.record-cell > span { white-space: nowrap; }
 .note-cell { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* ── Context menu & sheets ────────────────────────── */
@@ -874,11 +876,6 @@ body:has(.picker-panel[open]) { overflow: hidden; }
 .form-field { display: flex; flex-direction: column; gap: 6px; }
 .form-field label { font-size: 12px; font-weight: 600; color: var(--clr-muted); text-transform: uppercase; letter-spacing: 0.04em; }
 .form-grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-.manual-stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
-.manual-stat { display: flex; flex-direction: column; gap: 2px; background: var(--clr-bg); padding: 10px 12px; border-radius: 8px; border: 1px solid var(--clr-border); }
-.manual-stat-label { font-size: 11px; color: var(--clr-muted); text-transform: uppercase; }
-.manual-stat-value { font-size: 16px; font-weight: 600; text-transform: capitalize; }
-
 .status-toast { padding: 10px 14px; background: var(--clr-surface); border: 1px solid var(--clr-accent); border-radius: var(--radius); font-size: 13px; }
 .import-errors { max-height: 25vh; overflow-y: auto; overflow-wrap: anywhere; }
 .import-errors button { margin-top: 6px; }
@@ -1436,7 +1433,7 @@ body:has(.picker-panel[open]) { overflow: hidden; }
   gap: 8px;
 }
 
-/* ── Top-level app tabs (Sessions | Resorts | Trails) ── */
+/* ── Top-level app tabs ── */
 .app-tabs {
   display: flex;
   align-items: stretch;
@@ -1456,6 +1453,10 @@ body:has(.picker-panel[open]) { overflow: hidden; }
   padding: 10px 14px;
   cursor: pointer;
   transition: color 0.15s;
+}
+@media (max-width: 400px) {
+  .app-tabs { padding: 0 4px; gap: 0; }
+  .app-tab { flex: 1; padding-inline: 4px; }
 }
 .app-tab:hover {
   color: var(--clr-text);
@@ -1488,6 +1489,33 @@ body:has(.picker-panel[open]) { overflow: hidden; }
 .tab-screen-body > * {
   flex-shrink: 0;
 }
+
+.records-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 310px), 1fr));
+  gap: 12px;
+}
+.record-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px 16px;
+  overflow-wrap: anywhere;
+}
+.record-card h2, .record-card footer {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px 12px;
+  flex-wrap: wrap;
+  font-size: 14px;
+  margin: 0;
+}
+.record-card strong { font-size: 21px; font-variant-numeric: tabular-nums; }
+.record-card footer { margin-top: auto; color: var(--clr-muted); font-size: 13px; }
+.record-card a { color: var(--clr-accent); font-weight: 600; padding: 5px 0; }
+.record-context { font-size: 13px; color: var(--clr-muted); }
+.records-title { font-size: 18px; margin: 0; }
 
 .resorts-toolbar {
   display: flex;

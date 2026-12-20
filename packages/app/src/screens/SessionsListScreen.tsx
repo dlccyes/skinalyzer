@@ -317,7 +317,7 @@ export function SessionsListScreen() {
               type="button"
               className={`btn btn-sm header-record ${liveStatus?.active ? "btn-live-active" : "btn-ghost"}`}
               onClick={() => navigate("/live")}
-              aria-label={liveStatus?.active ? "Return to live recording" : "Record"}
+              aria-label={liveStatus?.active ? "Return to live recording" : "Record GPS track"}
               title={liveStatus?.active ? "Return to live recording" : "Live GPS Tracking"}
             >
               <span className={`live-dot${liveStatus?.active ? (liveStatus.paused ? " live-dot-paused" : "") : " live-dot-idle"}`} aria-hidden="true" />
@@ -424,7 +424,7 @@ export function SessionsListScreen() {
           </svg>
           Filter tracks{settings.filters.length > 0 && ` (${settings.filters.length})`}
         </button>
-        <span role="status">{filtered.length} of {sessions.length} days</span>
+        <span role="status">{filtered.length} of {sessions.length} track{sessions.length === 1 ? "" : "s"}</span>
         {settings.filters.length > 0 && (
           <button type="button" className="btn btn-sm btn-ghost track-reset" onClick={() => {
             void persistSettings({ filters: [] });
@@ -540,7 +540,7 @@ export function SessionsListScreen() {
         )}
 
         {settings.filters.length > 0 && !filtered.length ? (
-          <div className="empty-state">No ski days match these filters.</div>
+          <div className="empty-state">No tracks match these filters.</div>
         ) : (
           <SessionsTable
             sessions={filtered}
