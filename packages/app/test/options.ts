@@ -109,8 +109,8 @@ assert.equal(withRecords([jan1, { ...older, maxSpeed: 55 }])[0].record, "");
 assert.deepEqual(withRecords([{ ...older, isDemo: true }, track(1, 0, 0), track(2, 20, 0)])
   .map(r => r.record), ["", "", "speed"]);
 console.log("Personal records use prior sessions across resorts, independent of import order and filters: PASS");
-const terrainDay = (day: number, totalDuration: number, skiDistance: number, black: number, db: number) => ({
-  ...track(day, 0, 0), totalDuration, skiDistance,
+const terrainDay = (day: number, timeSkiing: number, skiDistance: number, black: number, db: number) => ({
+  ...track(day, 0, 0), timeSkiing, skiDistance,
   trailAnalysis: {
     runs: {}, lifts: {}, topTrails: [], topLifts: [],
     totalMatchedTimeSec: black + db, totalSkiMovingTimeSec: black + db,
@@ -124,21 +124,29 @@ const terrain = [
   terrainDay(2, 900, 2500, 300, 0),
   terrainDay(3, 1200, 1800, 0, 200),
   terrainDay(4, 1200, 2500, 100, 200),
-  { ...track(5, 0, 0), totalDuration: 1300, skiDistance: 0 },
+  { ...track(5, 0, 0), timeSkiing: 1300, skiDistance: 0 },
 ];
 assert.deepEqual(withRecords(terrain).map(r => r.record),
-  ["time, dist, black/DB time, DB time", "dist, black/DB time", "time, DB time", "", "time"]);
-console.log("Session time, ski distance, combined black and double black records advance independently: PASS");
+  ["ski time, dist, black/DB time, DB time", "dist, black/DB time", "ski time, DB time", "", "ski time"]);
+// More elapsed time alone must never earn a ski time record.
+const elapsed = [
+  { ...track(1, 0, 0), totalDuration: 6000, timeSkiing: 3000 },
+  { ...track(2, 0, 0), totalDuration: 8000, timeSkiing: 2000 },
+  { ...track(3, 0, 0), totalDuration: 9000, timeSkiing: 0 },
+];
+assert.deepEqual(withRecords(elapsed).map(r => r.record), ["ski time", "", ""]);
+assert.deepEqual(personalBests(elapsed).map(b => [b.track.id, b.value]), [["1", 3000]]);
+console.log("Ski time, ski distance, combined black and double black records advance independently: PASS");
 // A later track on the same date can beat the earlier one without erasing its records.
 const morning = { ...terrainDay(Date.UTC(2025, 11, 6, 11), 4200, 5000, 60, 0), maxSpeed: 13, maxPitchDeg: 32 };
 const afternoon = { ...terrainDay(Date.UTC(2025, 11, 6, 15), 5500, 11700, 80, 290), maxSpeed: 16, maxPitchDeg: 34 };
 assert.deepEqual(withRecords([afternoon, morning]).map(r => r.record), [
-  "speed, pitch, time, dist, black/DB time, DB time",
-  "speed, pitch, time, dist, black/DB time",
+  "speed, pitch, ski time, dist, black/DB time, DB time",
+  "speed, pitch, ski time, dist, black/DB time",
 ]);
 assert.deepEqual(personalBests([afternoon, morning, { ...afternoon, id: "tie", startTime: afternoon.startTime + 1 }])
   .map(b => [b.track.id, b.value]), [16, 34, 5500, 11700, 370, 290].map(v => [afternoon.id, v]));
 assert.deepEqual(personalBests([{ ...afternoon, isDemo: true }, track(1, 0, 0)]), []);
 assert.deepEqual(personalBests(terrain).map(b => [b.label, b.track.id]),
-  [["time", "5"], ["dist", "2"], ["black/DB time", "2"], ["DB time", "3"]]);
+  [["ski time", "5"], ["dist", "2"], ["black/DB time", "2"], ["DB time", "3"]]);
 console.log("GPS availability, track search and reset: PASS");

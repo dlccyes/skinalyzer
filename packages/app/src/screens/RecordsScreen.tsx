@@ -18,7 +18,7 @@ function displayBest({ label, value }: PersonalBest, fmt: UnitFormatter) {
   switch (label) {
     case "speed": return ["Max speed", fmt.speed(value)];
     case "pitch": return ["Max pitch", fmt.pitch(value)];
-    case "time": return ["Total time", formatDuration(value, true)];
+    case "ski time": return ["Ski time", formatDuration(value, true)];
     case "dist": return ["Ski distance", fmt.distance(value)];
     default: return [<RecordLabel label={label} />, formatDuration(value, true)];
   }
