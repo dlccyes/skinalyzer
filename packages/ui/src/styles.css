@@ -965,6 +965,42 @@ td.fast-val, .fast-val { color: var(--fast); font-weight: 600; }
 .trail-more-wrap {
   padding: 8px 16px 12px;
 }
+.trail-stats-tools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.trail-search-box {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: var(--bg-2, var(--clr-bg));
+  border: 1px solid var(--border-soft, var(--clr-border));
+  border-radius: 999px;
+  padding: 2px 4px 2px 10px;
+}
+.trail-search-box:focus-within {
+  border-color: var(--accent, #38bdf8);
+}
+.trail-search-input {
+  border: 0;
+  background: transparent;
+  color: var(--text, var(--clr-text));
+  font-size: 12.5px;
+  font-family: inherit;
+  width: 150px;
+  outline: none;
+}
+.trail-search-clear {
+  border-radius: 999px;
+  padding: 1px 6px;
+}
+.trail-search-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
 .trail-row-clickable {
   cursor: pointer;
 }

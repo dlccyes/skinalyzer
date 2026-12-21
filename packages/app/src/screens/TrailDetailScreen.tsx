@@ -47,6 +47,7 @@ interface TrailInstance {
   distanceM: number;
   verticalDropM: number;
   avgSpeed: number;
+  avgPitchDeg: number;
   maxSpeed?: number;
   maxPitchDeg?: number;
   startTime: number;
@@ -54,7 +55,12 @@ interface TrailInstance {
   fixRanges?: [number, number][];
 }
 
-type SortKey = "date" | "vert" | "dist" | "time" | "avgSpd" | "maxSpd" | "maxPitch";
+type SortKey = "date" | "vert" | "dist" | "time" | "avgSpd" | "maxSpd" | "avgPitch" | "maxPitch";
+
+function computeAvgPitchDeg(verticalDropM: number, distanceM: number): number {
+  if (verticalDropM <= 0 || distanceM <= 0) return 0;
+  return Math.asin(Math.min(1, verticalDropM / Math.max(distanceM, verticalDropM, 1))) * (180 / Math.PI);
+}
 
 function extractPolylinesForInstance(
   inst: TrailInstance,
@@ -121,6 +127,8 @@ export function TrailDetailScreen() {
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [sortKey, setSortKey] = useState<SortKey>("date");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
   const [upgradeBusy, setUpgradeBusy] = useState<{ done: number; total: number } | null>(null);
 
   const [mapBase, setMapBase] = useState<MapBase>("topo");
@@ -178,6 +186,7 @@ export function TrailDetailScreen() {
           distanceM: seg.distanceM,
           verticalDropM: seg.verticalDropM,
           avgSpeed: seg.timeSec > 0 ? seg.distanceM / seg.timeSec : 0,
+          avgPitchDeg: computeAvgPitchDeg(seg.verticalDropM, seg.distanceM),
           maxSpeed: seg.maxSpeed,
           maxPitchDeg: seg.maxPitchDeg,
           startTime: seg.startTime ?? s.startTime,
@@ -304,13 +313,32 @@ export function TrailDetailScreen() {
     return out;
   }, [filteredInstances, loadedTracks, dateFormat, fmt]);
 
+  // Enrich v2/v3 single-trail runs with exact run maxSpeed/maxPitchDeg once their GPX is loaded
+  const enrichedInstances = useMemo(
+    () =>
+      filteredInstances.map((inst) => {
+        if ((inst.maxSpeed != null && inst.maxPitchDeg != null) || inst.route.length !== 1) {
+          return inst;
+        }
+        const analysed = loadedTracks[inst.sessionId];
+        const run = analysed?.runs.find((r) => r.index === inst.runIndex);
+        if (!run) return inst;
+        return {
+          ...inst,
+          maxSpeed: inst.maxSpeed ?? run.maxSpeed,
+          maxPitchDeg: inst.maxPitchDeg ?? run.maxPitchDeg,
+        };
+      }),
+    [filteredInstances, loadedTracks],
+  );
+
   const hasExactAny = useMemo(() => mapLines.some((l) => l.exactSegment), [mapLines]);
-  const hasRichSpeed = useMemo(() => filteredInstances.some((i) => (i.maxSpeed ?? 0) > 0), [filteredInstances]);
-  const hasRichPitch = useMemo(() => filteredInstances.some((i) => (i.maxPitchDeg ?? 0) > 0), [filteredInstances]);
-  const hasGear = useMemo(() => filteredInstances.some((i) => !!i.rec.gear), [filteredInstances]);
+  const hasRichSpeed = useMemo(() => enrichedInstances.some((i) => (i.maxSpeed ?? 0) > 0), [enrichedInstances]);
+  const hasRichPitch = useMemo(() => enrichedInstances.some((i) => (i.maxPitchDeg ?? 0) > 0), [enrichedInstances]);
+  const hasGear = useMemo(() => enrichedInstances.some((i) => !!i.rec.gear), [enrichedInstances]);
   const hasConditions = useMemo(
-    () => filteredInstances.some((i) => (i.rec.snow?.length ?? 0) > 0 || (i.rec.weather?.length ?? 0) > 0),
-    [filteredInstances],
+    () => enrichedInstances.some((i) => (i.rec.snow?.length ?? 0) > 0 || (i.rec.weather?.length ?? 0) > 0),
+    [enrichedInstances],
   );
   const showResortCol = availableResorts.length > 1 && !resortFilter;
 
@@ -325,7 +353,7 @@ export function TrailDetailScreen() {
     const diffCounts = new Map<TrailDifficulty, number>();
     const dayIds = new Set<string>();
 
-    for (const inst of filteredInstances) {
+    for (const inst of enrichedInstances) {
       totalVert += inst.verticalDropM;
       totalDist += inst.distanceM;
       totalTime += inst.timeSec;
@@ -356,7 +384,7 @@ export function TrailDetailScreen() {
       }
     }
 
-    const n = filteredInstances.length;
+    const n = enrichedInstances.length;
     return {
       runs: n,
       days: dayIds.size,
@@ -368,11 +396,34 @@ export function TrailDetailScreen() {
       totalTime,
       avgTime: n > 0 ? totalTime / n : 0,
       avgSpeed: totalTime > 0 ? totalDist / totalTime : 0,
+      avgPitch: computeAvgPitchDeg(totalVert, totalDist),
       bestMaxSpeed,
       bestMaxPitch,
       difficulty: primaryDifficulty,
     };
-  }, [filteredInstances, uniqueSessions, trailName]);
+  }, [enrichedInstances, uniqueSessions, trailName]);
+
+  const trimmedQuery = searchQuery.trim().toLowerCase();
+
+  const searchedInstances = useMemo(() => {
+    if (!trimmedQuery) return enrichedInstances;
+    return enrichedInstances.filter((inst) => {
+      const tz = inst.rec.tzOffsetMinutes ?? 0;
+      const haystack = [
+        formatDate(inst.startTime, tz, dateFormat),
+        `#${inst.runIndex}`,
+        inst.officialResort,
+        formatResortName(inst.officialResort, settings?.resortAliases),
+        inst.rec.gear ?? "",
+        formatSnowList(inst.rec.snow),
+        formatWeatherList(inst.rec.weather),
+        ...inst.route.map((r) => r.name),
+      ]
+        .join(" ")
+        .toLowerCase();
+      return haystack.includes(trimmedQuery);
+    });
+  }, [enrichedInstances, trimmedQuery, dateFormat, settings?.resortAliases]);
 
   const sortedInstances = useMemo(() => {
     const dir = sortDir === "asc" ? 1 : -1;
@@ -384,11 +435,12 @@ export function TrailDetailScreen() {
         case "time": return i.timeSec;
         case "avgSpd": return i.avgSpeed;
         case "maxSpd": return i.maxSpeed ?? 0;
+        case "avgPitch": return i.avgPitchDeg;
         case "maxPitch": return i.maxPitchDeg ?? 0;
       }
     };
-    return [...filteredInstances].sort((a, b) => (val(a) - val(b)) * dir || (b.runIndex - a.runIndex));
-  }, [filteredInstances, sortKey, sortDir]);
+    return [...searchedInstances].sort((a, b) => (val(a) - val(b)) * dir || (b.runIndex - a.runIndex));
+  }, [searchedInstances, sortKey, sortDir]);
 
   const toggleSort = (k: SortKey) => {
     if (sortKey === k) setSortDir((d) => (d === "desc" ? "asc" : "desc"));
@@ -580,12 +632,13 @@ export function TrailDetailScreen() {
               )}
               {stat("Avg speed", summary.avgSpeed > 0 ? fmt.speed(summary.avgSpeed) : "—")}
               {stat(
-                "Best max speed",
+                "Max speed",
                 summary.bestMaxSpeed > 0 ? fmt.speed(summary.bestMaxSpeed) : "—",
                 !hasRichSpeed && summary.bestMaxSpeed > 0 ? "day best" : undefined,
               )}
+              {stat("Avg pitch", summary.avgPitch > 0 ? fmt.pitch(summary.avgPitch) : "—")}
               {stat(
-                "Steepest pitch",
+                "Max pitch",
                 summary.bestMaxPitch > 0 ? fmt.pitch(summary.bestMaxPitch) : "—",
                 !hasRichPitch && summary.bestMaxPitch > 0 ? "day best" : undefined,
               )}
@@ -621,11 +674,54 @@ export function TrailDetailScreen() {
 
             {/* Run Instances Table */}
             <div className="card" data-jump="Instances">
-              <div className="panel-title">
+              <div className="panel-title resort-heatmap-head">
                 <span>Run instances</span>
                 <span className="count">
-                  {sortedInstances.length} · click a row to highlight on map
+                  {trimmedQuery
+                    ? `${sortedInstances.length} of ${enrichedInstances.length}`
+                    : `${sortedInstances.length} · click a row to highlight on map`}
                 </span>
+                <div className="resort-heatmap-actions">
+                  {searchOpen || searchQuery ? (
+                    <div className="trail-search-box">
+                      <input
+                        type="search"
+                        className="trail-search-input"
+                        autoFocus
+                        placeholder="Search date, route, gear…"
+                        aria-label="Search run instances"
+                        value={searchQuery}
+                        onChange={(e) => setSearchQuery(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Escape") {
+                            setSearchQuery("");
+                            setSearchOpen(false);
+                          }
+                        }}
+                      />
+                      <button
+                        type="button"
+                        className="btn btn-xs btn-ghost trail-search-clear"
+                        aria-label="Close instance search"
+                        onClick={() => {
+                          setSearchQuery("");
+                          setSearchOpen(false);
+                        }}
+                      >
+                        ✕
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      className="trail-filter-chip trail-search-btn"
+                      onClick={() => setSearchOpen(true)}
+                      aria-label="Search run instances"
+                    >
+                      🔍 Search
+                    </button>
+                  )}
+                </div>
               </div>
               <div className="table-scroll">
                 <table className="trail-instances-table">
@@ -648,16 +744,15 @@ export function TrailDetailScreen() {
                       <th className="sortable" onClick={() => toggleSort("avgSpd")}>
                         Avg spd{sortInd("avgSpd")}
                       </th>
-                      {hasRichSpeed && (
-                        <th className="sortable" onClick={() => toggleSort("maxSpd")}>
-                          Max spd{sortInd("maxSpd")}
-                        </th>
-                      )}
-                      {hasRichPitch && (
-                        <th className="sortable" onClick={() => toggleSort("maxPitch")}>
-                          Max pitch{sortInd("maxPitch")}
-                        </th>
-                      )}
+                      <th className="sortable" onClick={() => toggleSort("maxSpd")}>
+                        Max spd{sortInd("maxSpd")}
+                      </th>
+                      <th className="sortable" onClick={() => toggleSort("avgPitch")}>
+                        Avg pitch{sortInd("avgPitch")}
+                      </th>
+                      <th className="sortable" onClick={() => toggleSort("maxPitch")}>
+                        Max pitch{sortInd("maxPitch")}
+                      </th>
                       {hasGear && <th>Gear</th>}
                       {hasConditions && <th>Conditions</th>}
                       <th aria-label="Open day" />
@@ -711,16 +806,13 @@ export function TrailDetailScreen() {
                           <td>{inst.distanceM > 0 ? fmt.distance(inst.distanceM, 2) : "—"}</td>
                           <td>{formatDuration(inst.timeSec)}</td>
                           <td>{inst.avgSpeed > 0 ? fmt.speed(inst.avgSpeed) : "—"}</td>
-                          {hasRichSpeed && (
-                            <td className="fast-val">
-                              {inst.maxSpeed && inst.maxSpeed > 0 ? fmt.speed(inst.maxSpeed) : "—"}
-                            </td>
-                          )}
-                          {hasRichPitch && (
-                            <td>
-                              {inst.maxPitchDeg && inst.maxPitchDeg > 0 ? fmt.pitch(inst.maxPitchDeg) : "—"}
-                            </td>
-                          )}
+                          <td className="fast-val">
+                            {inst.maxSpeed && inst.maxSpeed > 0 ? fmt.speed(inst.maxSpeed) : "—"}
+                          </td>
+                          <td>{inst.avgPitchDeg > 0 ? fmt.pitch(inst.avgPitchDeg) : "—"}</td>
+                          <td>
+                            {inst.maxPitchDeg && inst.maxPitchDeg > 0 ? fmt.pitch(inst.maxPitchDeg) : "—"}
+                          </td>
                           {hasGear && <td className="dim">{inst.rec.gear || "—"}</td>}
                           {hasConditions && (
                             <td className="dim trail-inst-cond">{condParts.join(" · ") || "—"}</td>
@@ -743,6 +835,13 @@ export function TrailDetailScreen() {
                         </tr>
                       );
                     })}
+                    {sortedInstances.length === 0 && (
+                      <tr>
+                        <td colSpan={12} className="muted" style={{ textAlign: "center", padding: "18px 10px" }}>
+                          No instances match &ldquo;{searchQuery.trim()}&rdquo;
+                        </td>
+                      </tr>
+                    )}
                   </tbody>
                 </table>
               </div>

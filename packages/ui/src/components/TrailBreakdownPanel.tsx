@@ -29,6 +29,11 @@ export interface TrailBreakdownPanelProps {
 
 const DIFF_FILTERS: TrailDifficulty[] = ["easy", "intermediate", "advanced", "expert", "unmapped"];
 
+function computeAvgPitchDeg(verticalDropM: number, distanceM: number): number {
+  if (verticalDropM <= 0 || distanceM <= 0) return 0;
+  return Math.asin(Math.min(1, verticalDropM / Math.max(distanceM, verticalDropM, 1))) * (180 / Math.PI);
+}
+
 export function TrailBreakdownPanel({
   analysis,
   status = "idle",
@@ -43,6 +48,8 @@ export function TrailBreakdownPanel({
   const [showAllTrails, setShowAllTrails] = useViewState("expandedTrails", false);
   const [listsOpen, setListsOpen] = useState(!defaultListsCollapsed);
   const [diffFilter, setDiffFilter] = useViewState<TrailDifficulty | "all">("difficulty", "all");
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
 
   const topTrails = analysis?.topTrails ?? [];
   const topLifts = analysis?.topLifts ?? [];
@@ -53,15 +60,18 @@ export function TrailBreakdownPanel({
     return DIFF_FILTERS.filter((d) => present.has(d));
   }, [topTrails]);
 
+  const trimmedQuery = searchQuery.trim().toLowerCase();
+
   const filteredTrails = useMemo(
-    () => (diffFilter === "all" ? topTrails : topTrails.filter((t) => t.difficulty === diffFilter)),
-    [topTrails, diffFilter],
+    () =>
+      topTrails.filter((t) => {
+        if (diffFilter !== "all" && t.difficulty !== diffFilter) return false;
+        if (trimmedQuery && !t.name.toLowerCase().includes(trimmedQuery)) return false;
+        return true;
+      }),
+    [topTrails, diffFilter, trimmedQuery],
   );
 
-  const hasRichMetrics = useMemo(
-    () => topTrails.some((t) => (t.maxSpeed ?? 0) > 0 || (t.maxPitchDeg ?? 0) > 0),
-    [topTrails],
-  );
   const hasMultiDay = useMemo(
     () => topTrails.some((t) => (t.days ?? 1) > 1),
     [topTrails],
@@ -76,6 +86,7 @@ export function TrailBreakdownPanel({
       { key: "time", accessor: (t: NamedTrailStat) => t.timeSec },
       { key: "avgSpd", accessor: (t: NamedTrailStat) => (t.timeSec > 0 ? t.distanceM / t.timeSec : 0) },
       { key: "maxSpd", accessor: (t: NamedTrailStat) => t.maxSpeed ?? 0 },
+      { key: "avgPitch", accessor: (t: NamedTrailStat) => computeAvgPitchDeg(t.verticalDropM, t.distanceM) },
       { key: "maxPitch", accessor: (t: NamedTrailStat) => t.maxPitchDeg ?? 0 },
     ],
     [],
@@ -123,7 +134,7 @@ export function TrailBreakdownPanel({
     );
   }
 
-  const visibleTrails = showAllTrails ? trailSort.sorted : trailSort.sorted.slice(0, 12);
+  const visibleTrails = showAllTrails || trimmedQuery ? trailSort.sorted : trailSort.sorted.slice(0, 12);
 
   return (
     <div className={wrapperClass} data-jump="Difficulty">
@@ -207,31 +218,72 @@ export function TrailBreakdownPanel({
                           : `${filteredTrails.length} of ${topTrails.length}`}
                       </span>
                     </div>
-                    {availableDiffs.length > 1 && (
-                      <div className="trail-diff-filters" role="group" aria-label="Filter trails by difficulty">
+                    <div className="trail-stats-tools">
+                      {searchOpen || searchQuery ? (
+                        <div className="trail-search-box">
+                          <input
+                            type="search"
+                            className="trail-search-input"
+                            autoFocus
+                            placeholder="Search trails…"
+                            aria-label="Search trails"
+                            value={searchQuery}
+                            onChange={(e) => setSearchQuery(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === "Escape") {
+                                setSearchQuery("");
+                                setSearchOpen(false);
+                              }
+                            }}
+                          />
+                          <button
+                            type="button"
+                            className="btn btn-xs btn-ghost trail-search-clear"
+                            aria-label="Close trail search"
+                            onClick={() => {
+                              setSearchQuery("");
+                              setSearchOpen(false);
+                            }}
+                          >
+                            ✕
+                          </button>
+                        </div>
+                      ) : (
                         <button
                           type="button"
-                          className={`trail-filter-chip${diffFilter === "all" ? " active" : ""}`}
-                          onClick={() => { setDiffFilter("all"); setShowAllTrails(false); }}
+                          className="trail-filter-chip trail-search-btn"
+                          onClick={() => setSearchOpen(true)}
+                          aria-label="Search trails"
                         >
-                          All
+                          🔍 Search
                         </button>
-                        {availableDiffs.map((d) => {
-                          const meta = DIFFICULTY_META[d];
-                          return (
-                            <button
-                              key={d}
-                              type="button"
-                              className={`trail-filter-chip${diffFilter === d ? " active" : ""}`}
-                              onClick={() => { setDiffFilter(d); setShowAllTrails(false); }}
-                            >
-                              <span className={`diff-sym diff-${d}`}>{meta.symbol}</span>
-                              <span>{meta.shortLabel}</span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    )}
+                      )}
+                      {availableDiffs.length > 1 && (
+                        <div className="trail-diff-filters" role="group" aria-label="Filter trails by difficulty">
+                          <button
+                            type="button"
+                            className={`trail-filter-chip${diffFilter === "all" ? " active" : ""}`}
+                            onClick={() => { setDiffFilter("all"); setShowAllTrails(false); }}
+                          >
+                            All
+                          </button>
+                          {availableDiffs.map((d) => {
+                            const meta = DIFFICULTY_META[d];
+                            return (
+                              <button
+                                key={d}
+                                type="button"
+                                className={`trail-filter-chip${diffFilter === d ? " active" : ""}`}
+                                onClick={() => { setDiffFilter(d); setShowAllTrails(false); }}
+                              >
+                                <span className={`diff-sym diff-${d}`}>{meta.symbol}</span>
+                                <span>{meta.shortLabel}</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
                   </div>
 
                   <div className="table-scroll">
@@ -256,22 +308,22 @@ export function TrailBreakdownPanel({
                           <th className="sortable" onClick={() => trailSort.toggle("avgSpd")}>
                             Avg spd{trailSort.indicator("avgSpd")}
                           </th>
-                          {hasRichMetrics && (
-                            <>
-                              <th className="sortable" onClick={() => trailSort.toggle("maxSpd")}>
-                                Max spd{trailSort.indicator("maxSpd")}
-                              </th>
-                              <th className="sortable" onClick={() => trailSort.toggle("maxPitch")}>
-                                Max pitch{trailSort.indicator("maxPitch")}
-                              </th>
-                            </>
-                          )}
+                          <th className="sortable" onClick={() => trailSort.toggle("maxSpd")}>
+                            Max spd{trailSort.indicator("maxSpd")}
+                          </th>
+                          <th className="sortable" onClick={() => trailSort.toggle("avgPitch")}>
+                            Avg pitch{trailSort.indicator("avgPitch")}
+                          </th>
+                          <th className="sortable" onClick={() => trailSort.toggle("maxPitch")}>
+                            Max pitch{trailSort.indicator("maxPitch")}
+                          </th>
                         </tr>
                       </thead>
                       <tbody>
                         {visibleTrails.map((t) => {
                           const meta = DIFFICULTY_META[t.difficulty];
                           const avgSpd = t.timeSec > 0 ? t.distanceM / t.timeSec : 0;
+                          const avgPitch = computeAvgPitchDeg(t.verticalDropM, t.distanceM);
                           return (
                             <tr
                               key={`${t.name}|${t.difficulty}`}
@@ -312,24 +364,28 @@ export function TrailBreakdownPanel({
                               <td>{t.distanceM > 0 ? fmt.distance(t.distanceM, 2) : "—"}</td>
                               <td>{formatDuration(t.timeSec)}</td>
                               <td>{avgSpd > 0 ? fmt.speed(avgSpd) : "—"}</td>
-                              {hasRichMetrics && (
-                                <>
-                                  <td className="fast-val">
-                                    {t.maxSpeed && t.maxSpeed > 0 ? fmt.speed(t.maxSpeed) : "—"}
-                                  </td>
-                                  <td>
-                                    {t.maxPitchDeg && t.maxPitchDeg > 0 ? fmt.pitch(t.maxPitchDeg) : "—"}
-                                  </td>
-                                </>
-                              )}
+                              <td className="fast-val">
+                                {t.maxSpeed && t.maxSpeed > 0 ? fmt.speed(t.maxSpeed) : "—"}
+                              </td>
+                              <td>{avgPitch > 0 ? fmt.pitch(avgPitch) : "—"}</td>
+                              <td>
+                                {t.maxPitchDeg && t.maxPitchDeg > 0 ? fmt.pitch(t.maxPitchDeg) : "—"}
+                              </td>
                             </tr>
                           );
                         })}
+                        {visibleTrails.length === 0 && (
+                          <tr>
+                            <td colSpan={9} className="muted" style={{ textAlign: "center", padding: "18px 10px" }}>
+                              No trails match &ldquo;{searchQuery.trim()}&rdquo;
+                            </td>
+                          </tr>
+                        )}
                       </tbody>
                     </table>
                   </div>
 
-                  {trailSort.sorted.length > 12 && (
+                  {!trimmedQuery && trailSort.sorted.length > 12 && (
                     <div className="trail-more-wrap">
                       <button
                         type="button"
