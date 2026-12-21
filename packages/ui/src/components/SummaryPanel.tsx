@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import type { SkiSession, SkiSessionRecord } from "@skinalyzer/core";
 import {
+  computeAvgPitchDeg,
   formatActivityLabel,
   formatClock,
   formatDate,
@@ -49,6 +50,10 @@ export function SummaryPanel({ session, record, fmt, dateFormat = "ymd", childre
 
   const idleShare = pct(stats.timeIdle);
   const stops = `${stats.stopCount} stop${stats.stopCount === 1 ? "" : "s"}`;
+  const avgPitchDeg =
+    stats.avgPitchDeg && stats.avgPitchDeg > 0
+      ? stats.avgPitchDeg
+      : computeAvgPitchDeg(stats.totalVerticalDrop, stats.skiDistance);
 
   return (
     <section className="summary card">
@@ -84,6 +89,7 @@ export function SummaryPanel({ session, record, fmt, dateFormat = "ymd", childre
           {stat("Ski distance", fmt.distance(stats.skiDistance), `total ${fmt.distance(stats.totalDistance)}`)}
           {stat("Max speed", measured(stats.maxSpeed, fmt.speed), `Ski avg ${measured(stats.avgSkiSpeed, fmt.speed)}`)}
           {stat("Max pitch", measured(stats.maxPitchDeg, fmt.pitch), stats.maxPitchDeg > 0 ? "steepest 15 m" : undefined)}
+          {stat("Avg pitch", measured(avgPitchDeg, fmt.pitch), avgPitchDeg > 0 ? "all runs" : undefined)}
           {stat("Total time", formatDuration(stats.totalDuration, true))}
           {stat("Skiing time", formatDurationHM(stats.timeSkiing), pct(stats.timeSkiing))}
           {stat("Lift time", formatDurationHM(stats.timeOnLift), `${stats.liftCount} lift${stats.liftCount === 1 ? "" : "s"}`)}

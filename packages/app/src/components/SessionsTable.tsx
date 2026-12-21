@@ -19,6 +19,7 @@ import {
   type SortRule,
 } from "../data/model";
 import {
+  computeAvgPitchDeg,
   formatClockHM,
   formatDate,
   formatDuration,
@@ -122,6 +123,14 @@ function buildColumns(
     col("maxSpeed", (r) => (r.maxSpeed > 0 ? fmt.speed(r.maxSpeed) : "—")),
     col("avgSkiSpeed", (r) => (r.avgSkiSpeed > 0 ? fmt.speed(r.avgSkiSpeed) : "—")),
     col("maxPitchDeg", (r) => (r.maxPitchDeg > 0 ? fmt.pitch(r.maxPitchDeg) : "—")),
+    col(
+      "avgPitchDeg",
+      (r) => (r.avgPitchDeg > 0 ? fmt.pitch(r.avgPitchDeg) : "—"),
+      (rows) => {
+        const avg = computeAvgPitchDeg(sumOf(rows, "totalVerticalDrop"), sumOf(rows, "skiDistance"));
+        return avg > 0 ? fmt.pitch(avg) : "";
+      },
+    ),
     col("maxAlt", (r) => (r.maxAlt > 0 ? fmt.altitude(r.maxAlt) : "—")),
     col("minAlt", (r) => (r.minAlt > 0 ? fmt.altitude(r.minAlt) : "—")),
     col("verticalSpan", (r) => (r.verticalSpan > 0 ? fmt.vertical(r.verticalSpan) : "—")),

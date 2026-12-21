@@ -7,6 +7,7 @@ export * from "./weather";
 export { parseGPX, parseGPXTracks, serializeTrackGPX } from "./parsers/gpx";
 export { analyzeTrack } from "./analysis/analyze";
 export { DEFAULT_ANALYZE_OPTIONS } from "./analysis/phases";
+export { computeAvgPitchDeg } from "./analysis/stats";
 export { haversine, bearing, angleDiff, compassName } from "./analysis/geo";
 export * from "./trails/types";
 export {

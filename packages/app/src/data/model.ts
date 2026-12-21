@@ -10,7 +10,7 @@ export type FieldId =
   | "runCount" | "liftCount" | "stopCount"
   | "skiDistance" | "liftDistance" | "totalDistance"
   | "totalDuration" | "timeSkiing" | "timeOnLift" | "timeIdle"
-  | "maxSpeed" | "avgSkiSpeed" | "maxPitchDeg"
+  | "maxSpeed" | "avgSkiSpeed" | "maxPitchDeg" | "avgPitchDeg"
   | "maxAlt" | "minAlt" | "verticalSpan"
   | "longestRunVert" | "longestRunDist"
   | "record" | "note";
@@ -43,6 +43,7 @@ export const FIELD_TYPES: Record<FieldId, FilterFieldType> = {
   maxSpeed: "speed",
   avgSkiSpeed: "speed",
   maxPitchDeg: "pitch",
+  avgPitchDeg: "pitch",
   maxAlt: "altitude",
   minAlt: "altitude",
   verticalSpan: "altitude",
@@ -124,7 +125,7 @@ export interface DbDocument {
 export const ALL_FIELDS: FieldId[] = [
   "startTime", "resort", "season", "activity", "gear", "weather", "snow",
   "runCount", "liftCount", "totalVerticalDrop", "skiDistance",
-  "maxSpeed", "avgSkiSpeed", "maxPitchDeg",
+  "maxSpeed", "avgSkiSpeed", "maxPitchDeg", "avgPitchDeg",
   "totalDuration", "timeSkiing", "timeOnLift", "timeIdle",
   "maxAlt", "minAlt", "verticalSpan",
   "longestRunVert", "longestRunDist",
@@ -156,6 +157,7 @@ export const FIELD_LABELS: Record<FieldId, string> = {
   maxSpeed: "Max speed",
   avgSkiSpeed: "Avg ski spd",
   maxPitchDeg: "Max pitch",
+  avgPitchDeg: "Avg pitch",
   maxAlt: "Peak alt",
   minAlt: "Base alt",
   verticalSpan: "Vert span",

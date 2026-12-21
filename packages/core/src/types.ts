@@ -218,6 +218,8 @@ export interface SkiStats {
   maxSpeed: number;
   /** Average skiing speed (skiDistance / timeSkiing), m/s. */
   avgSkiSpeed: number;
+  /** Distance-weighted average downhill slope across all runs, degrees. */
+  avgPitchDeg: number;
   /** Steepest sustained slope across all runs, degrees. */
   maxPitchDeg: number;
 

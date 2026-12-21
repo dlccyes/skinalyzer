@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import {
   aggregateTrailAnalyses,
+  computeAvgPitchDeg,
   formatDate,
   formatDurationHM,
   formatResortName,
@@ -123,6 +124,7 @@ export function ResortDetailScreen() {
       hikeCount,
       maxSpeed,
       maxPitchDeg,
+      avgPitchDeg: computeAvgPitchDeg(totalVerticalDrop, skiDistance),
       avgSkiSpeed: weightedAvgSpdDen > 0 ? weightedAvgSpdNum / weightedAvgSpdDen : 0,
       maxAlt: Number.isFinite(maxAlt) ? maxAlt : 0,
       minAlt: Number.isFinite(minAlt) ? minAlt : 0,
@@ -359,7 +361,9 @@ export function ResortDetailScreen() {
                 <div className="stat">
                   <div className="stat-value">{stats.maxPitchDeg > 0 ? fmt.pitch(stats.maxPitchDeg) : "—"}</div>
                   <div className="stat-label">Max run pitch</div>
-                  <div className="stat-sub">{stats.maxPitchDeg > 0 ? "steepest 15 m" : ""}</div>
+                  <div className="stat-sub">
+                    {stats.avgPitchDeg > 0 ? `avg ${fmt.pitch(stats.avgPitchDeg)}` : stats.maxPitchDeg > 0 ? "steepest 15 m" : ""}
+                  </div>
                 </div>
                 <div className="stat">
                   <div className="stat-value">{formatDurationHM(stats.totalDuration)}</div>

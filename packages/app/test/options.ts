@@ -155,3 +155,14 @@ assert.deepEqual(personalBests([{ ...afternoon, isDemo: true }, track(1, 0, 0)])
 assert.deepEqual(personalBests(terrain).map(b => [b.label, b.track.id]),
   [["ski time", "5"], ["dist", "2"], ["black/DB time", "2"], ["DB time", "3"]]);
 console.log("GPS availability, track search and reset: PASS");
+
+const steepDay = { ...sessions[0], id: "steep", totalVerticalDrop: 1000, skiDistance: 2000 };
+const mellowDay = { ...sessions[0], id: "mellow", totalVerticalDrop: 200, skiDistance: 2000 };
+const pitchRows = withRecords([steepDay, mellowDay]);
+assert.ok(Math.abs(pitchRows[0].avgPitchDeg - 30) < 0.01, `Expected 30 deg, got ${pitchRows[0].avgPitchDeg}`);
+assert.ok(pitchRows[1].avgPitchDeg > 5.7 && pitchRows[1].avgPitchDeg < 5.8);
+assert.deepEqual(
+  applyFilters([steepDay, mellowDay], [{ field: "avgPitchDeg", op: "gte", value: 20 }]).map((s) => s.id),
+  ["steep"],
+);
+console.log("Session avgPitchDeg derivation and filtering: PASS");

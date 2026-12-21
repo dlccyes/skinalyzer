@@ -1,5 +1,14 @@
 import type { Derived, Fix, HikePhase, LiftPhase, RunPhase, SkiStats, StopPhase } from "../types";
 
+/**
+ * Distance-weighted average pitch angle in degrees.
+ * Distance is 3D slope distance (hypotenuse), so sin(pitch) = verticalDrop / distance.
+ */
+export function computeAvgPitchDeg(verticalDropM: number, distanceM: number): number {
+  if (verticalDropM <= 0 || distanceM <= 0) return 0;
+  return Math.asin(Math.min(1, verticalDropM / Math.max(distanceM, verticalDropM, 1))) * (180 / Math.PI);
+}
+
 export function computeStats(
   fixes: Fix[],
   d: Derived,
@@ -43,6 +52,7 @@ export function computeStats(
   const maxSpeed = runs.reduce((m, r) => Math.max(m, r.maxSpeed), 0);
   const totalMovingSkiTime = runs.reduce((s, r) => s + r.movingDuration, 0);
   const avgSkiSpeed = totalMovingSkiTime > 0 ? skiDistance / totalMovingSkiTime : 0;
+  const avgPitchDeg = computeAvgPitchDeg(totalVerticalDrop, skiDistance);
   const maxPitchDeg = runs.reduce((m, r) => Math.max(m, r.maxPitchDeg), 0);
   const longestRunVert = runs.reduce((m, r) => Math.max(m, r.verticalDrop), 0);
   const longestRunDist = runs.reduce((m, r) => Math.max(m, r.distance), 0);
@@ -71,6 +81,7 @@ export function computeStats(
     verticalSpan: Math.max(0, maxAlt - minAlt),
     maxSpeed,
     avgSkiSpeed,
+    avgPitchDeg,
     maxPitchDeg,
     longestRunVert,
     longestRunDist,

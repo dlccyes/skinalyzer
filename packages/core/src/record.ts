@@ -55,6 +55,7 @@ export interface SkiSessionRecord {
 
   maxSpeed: number;
   avgSkiSpeed: number;
+  avgPitchDeg?: number;
   maxPitchDeg: number;
   longestRunVert: number;
   longestRunDist: number;
@@ -135,6 +136,7 @@ export function buildSessionRecord(
 
     maxSpeed: stats.maxSpeed,
     avgSkiSpeed: stats.avgSkiSpeed,
+    avgPitchDeg: stats.avgPitchDeg,
     maxPitchDeg: stats.maxPitchDeg,
     longestRunVert: stats.longestRunVert,
     longestRunDist: stats.longestRunDist,

@@ -1,4 +1,4 @@
-import { normalizeResortName } from "@skinalyzer/core";
+import { computeAvgPitchDeg, normalizeResortName } from "@skinalyzer/core";
 import type { FilterRule, SkiSessionRecord } from "./model";
 
 export const BLACK_TIME = "black/DB time";
@@ -7,11 +7,17 @@ export const DOUBLE_BLACK_TIME = "DB time";
 export const RECORD_TYPES = ["speed", "pitch", "ski time", "dist", "vert", BLACK_TIME, DOUBLE_BLACK_TIME] as const;
 export type RecordType = typeof RECORD_TYPES[number];
 export type PersonalBest = { label: RecordType; value: number; track: SkiSessionRecord };
-export type SessionRow = SkiSessionRecord & { record: string };
+export type SessionRow = SkiSessionRecord & { record: string; avgPitchDeg: number };
+
+export function sessionAvgPitchDeg(rec: Pick<SkiSessionRecord, "avgPitchDeg" | "totalVerticalDrop" | "skiDistance">): number {
+  return rec.avgPitchDeg && rec.avgPitchDeg > 0
+    ? rec.avgPitchDeg
+    : computeAvgPitchDeg(rec.totalVerticalDrop, rec.skiDistance);
+}
 
 /** Derive personal records before filtering. Never persist labels that a backfill can change. */
 function calculateRecords(sessions: SkiSessionRecord[]) {
-  const rows = sessions.map((s) => ({ ...s, record: "" }));
+  const rows = sessions.map((s) => ({ ...s, avgPitchDeg: sessionAvgPitchDeg(s), record: "" }));
   const best = new Map<RecordType, PersonalBest>();
   for (const row of [...rows].sort((a, b) => a.startTime - b.startTime || a.id.localeCompare(b.id))) {
     if (row.isDemo) continue;
@@ -59,7 +65,7 @@ export function makeFilterFn(rule: FilterRule): (rec: SkiSessionRecord & { recor
       const query = String(value).trim().toLowerCase();
       return !query || (hasTrack && [rec.trackName, rec.fileName].some((name) => name?.toLowerCase().includes(query)));
     }
-    const raw = rec[field];
+    const raw = field === "avgPitchDeg" ? sessionAvgPitchDeg(rec) : rec[field];
     if (op === "isUnknown") {
       return raw == null || (Array.isArray(raw) ? !raw.some((t) => t.trim()) : !String(raw).trim());
     }
