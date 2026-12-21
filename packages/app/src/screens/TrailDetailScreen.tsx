@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import {
   DIFFICULTY_META,
+  formatActivityLabel,
   formatClockHM,
   formatDate,
   formatDuration,
@@ -55,7 +56,7 @@ interface TrailInstance {
   fixRanges?: [number, number][];
 }
 
-type SortKey = "date" | "vert" | "dist" | "time" | "avgSpd" | "maxSpd" | "avgPitch" | "maxPitch";
+type SortKey = "date" | "vert" | "dist" | "time" | "avgSpd" | "maxSpd" | "avgPitch" | "maxPitch" | "activity";
 
 function computeAvgPitchDeg(verticalDropM: number, distanceM: number): number {
   if (verticalDropM <= 0 || distanceM <= 0) return 0;
@@ -414,6 +415,8 @@ export function TrailDetailScreen() {
         `#${inst.runIndex}`,
         inst.officialResort,
         formatResortName(inst.officialResort, settings?.resortAliases),
+        inst.rec.activity ?? "",
+        formatActivityLabel(inst.rec.activity ?? ""),
         inst.rec.gear ?? "",
         formatSnowList(inst.rec.snow),
         formatWeatherList(inst.rec.weather),
@@ -427,6 +430,13 @@ export function TrailDetailScreen() {
 
   const sortedInstances = useMemo(() => {
     const dir = sortDir === "asc" ? 1 : -1;
+    if (sortKey === "activity") {
+      return [...searchedInstances].sort(
+        (a, b) =>
+          formatActivityLabel(a.rec.activity ?? "").localeCompare(formatActivityLabel(b.rec.activity ?? "")) * dir ||
+          b.startTime - a.startTime,
+      );
+    }
     const val = (i: TrailInstance): number => {
       switch (sortKey) {
         case "date": return i.startTime;
@@ -688,7 +698,7 @@ export function TrailDetailScreen() {
                         type="search"
                         className="trail-search-input"
                         autoFocus
-                        placeholder="Search date, route, gear…"
+                        placeholder="Search date, route, activity, gear…"
                         aria-label="Search run instances"
                         value={searchQuery}
                         onChange={(e) => setSearchQuery(e.target.value)}
@@ -753,6 +763,9 @@ export function TrailDetailScreen() {
                       <th className="sortable" onClick={() => toggleSort("maxPitch")}>
                         Max pitch{sortInd("maxPitch")}
                       </th>
+                      <th className="sortable" onClick={() => toggleSort("activity")}>
+                        Activity{sortInd("activity")}
+                      </th>
                       {hasGear && <th>Gear</th>}
                       {hasConditions && <th>Conditions</th>}
                       <th aria-label="Open day" />
@@ -813,6 +826,7 @@ export function TrailDetailScreen() {
                           <td>
                             {inst.maxPitchDeg && inst.maxPitchDeg > 0 ? fmt.pitch(inst.maxPitchDeg) : "—"}
                           </td>
+                          <td className="dim">{formatActivityLabel(inst.rec.activity ?? "") || "—"}</td>
                           {hasGear && <td className="dim">{inst.rec.gear || "—"}</td>}
                           {hasConditions && (
                             <td className="dim trail-inst-cond">{condParts.join(" · ") || "—"}</td>
@@ -837,7 +851,7 @@ export function TrailDetailScreen() {
                     })}
                     {sortedInstances.length === 0 && (
                       <tr>
-                        <td colSpan={12} className="muted" style={{ textAlign: "center", padding: "18px 10px" }}>
+                        <td colSpan={13} className="muted" style={{ textAlign: "center", padding: "18px 10px" }}>
                           No instances match &ldquo;{searchQuery.trim()}&rdquo;
                         </td>
                       </tr>
