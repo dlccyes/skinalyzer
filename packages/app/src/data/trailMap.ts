@@ -236,10 +236,7 @@ export async function computeAndPersistSessionTrails(
 export function needsTrailBackfill(rec: SkiSessionRecord): boolean {
   if (rec.manual || !rec.trackRef) return false;
   if (!rec.trailAnalysis) return true;
-  const version = rec.trailAnalysis.version ?? 1;
-  // Only v2 trails at the old ceiling need new pitch values.
-  if (version === 2) return rec.trailAnalysis.topTrails.some(t => t.maxPitchDeg === 60);
-  return version < TRAIL_ANALYSIS_VERSION;
+  return (rec.trailAnalysis.version ?? 1) < TRAIL_ANALYSIS_VERSION;
 }
 
 /**

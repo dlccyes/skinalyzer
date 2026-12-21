@@ -1,9 +1,10 @@
 import { usePageScroll } from "../usePageScroll";
 import { OptionPicker } from "../components/OptionPicker";
 import { useCallback, useEffect, useState } from "react";
-import { useLocation, useNavigate, useParams } from "react-router-dom";
+import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import type {
   ActivityType,
+  NamedTrailStat,
   SessionTrailAnalysis,
   SkiSession,
   SnowCondition,
@@ -13,6 +14,7 @@ import type {
 import {
   formatDate,
   formatResortName,
+  normalizeResortName,
   makeFormatter,
   parseGPX,
 } from "@skinalyzer/core";
@@ -51,7 +53,15 @@ export function SessionDetailScreen() {
 
 function TrackDetail({ id }: { id?: string }) {
   const navigate = useNavigate();
-  const backTo = useLocation().state?.from ?? "/";
+  const location = useLocation();
+  const [searchParams] = useSearchParams();
+  const backTo = location.state?.from ?? "/";
+  const initialRunIndex = (() => {
+    const raw = searchParams.get("run");
+    if (!raw) return null;
+    const n = parseInt(raw, 10);
+    return Number.isFinite(n) && n > 0 ? n : null;
+  })();
   const [rec, setRec] = useState<SessionRow | null>(null);
   const [session, setSession] = useState<SkiSession | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -423,6 +433,15 @@ function TrackDetail({ id }: { id?: string }) {
                 trailAnalysis={trailAnalysis}
                 trailStatus={trailStatus}
                 onRefreshTrails={() => runTrailLookup(rec.id, session, true)}
+                initialRunIndex={initialRunIndex}
+                onSelectTrail={(trail: NamedTrailStat) => {
+                  const targetName = trail.baseName ?? trail.name;
+                  const resortParam = rec.resort ? normalizeResortName(rec.resort) : "";
+                  const qs = resortParam ? `?resort=${encodeURIComponent(resortParam)}` : "";
+                  navigate(`/trails/${encodeURIComponent(targetName)}${qs}`, {
+                    state: { from: `/session/${rec.id}`, fromLabel: "Track" },
+                  });
+                }}
               />
             )}
           </>

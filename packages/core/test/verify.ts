@@ -548,6 +548,11 @@ function makeSyntheticSkiDay(): string {
   assert.equal(matched.runs[1]?.primaryName, "Granite Glades");
   assert.equal(matched.runs[1]?.primaryDifficulty, "advanced");
   assert.equal(matched.runs[1]?.trails.length, 3);
+  const gladesSeg = matched.runs[1]?.trails.find((t) => t.name === "Granite Glades");
+  assert.ok(gladesSeg && (gladesSeg.maxSpeed ?? 0) > 8, "Expected v4 per-segment maxSpeed");
+  assert.ok(gladesSeg && (gladesSeg.maxPitchDeg ?? 0) > 5, "Expected v4 per-segment maxPitchDeg");
+  assert.ok(gladesSeg && (gladesSeg.startTime ?? 0) > 0, "Expected v4 per-segment startTime");
+  assert.ok(gladesSeg && (gladesSeg.fixRanges?.length ?? 0) >= 1, "Expected v4 per-segment fixRanges");
   const adv = matched.difficultyBreakdown.find((b) => b.difficulty === "advanced");
   const easy = matched.difficultyBreakdown.find((b) => b.difficulty === "easy");
   assert.ok(adv && adv.fraction > 0.80, `Expected time-weighted Black > 80%, got ${adv?.fraction}`);
@@ -563,6 +568,8 @@ function makeSyntheticSkiDay(): string {
   assert.equal(globalAgg.topLifts[0]?.name, "Granite Chief");
   assert.equal(globalAgg.topLifts[0]?.rides, 2);
   assert.equal(globalAgg.topTrails[0]?.name, "Granite Glades");
+  assert.equal(globalAgg.topTrails[0]?.baseName, "Granite Glades");
+  assert.equal(globalAgg.topTrails[0]?.resort, "Palisades Tahoe");
   assert.equal(globalAgg.topTrails[0]?.visits, 2);
   assert.equal(globalAgg.topTrails[0]?.days, 2);
   assert.ok((globalAgg.topTrails[0]?.maxSpeed ?? 0) > 8, "Expected per-trail maxSpeed populated");

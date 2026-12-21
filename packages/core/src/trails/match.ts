@@ -311,6 +311,8 @@ export function matchSessionToTrailMap(
         verticalDropM: number;
         maxSpeed: number;
         maxPitchDeg: number;
+        startTime: number;
+        fixRanges: [number, number][];
         firstOrder: number;
       }
     >();
@@ -351,9 +353,18 @@ export function matchSessionToTrailMap(
           verticalDropM: 0,
           maxSpeed: 0,
           maxPitchDeg: 0,
+          startTime: fixes[k - 1].time,
+          fixRanges: [[k - 1, k]],
           firstOrder: order++,
         };
         perTrail.set(key, tAcc);
+      } else {
+        const lastRange = tAcc.fixRanges[tAcc.fixRanges.length - 1];
+        if (k - 1 <= lastRange[1] + 3) {
+          lastRange[1] = k;
+        } else {
+          tAcc.fixRanges.push([k - 1, k]);
+        }
       }
       tAcc.timeSec += dt;
       tAcc.distanceM += dist;
@@ -389,6 +400,10 @@ export function matchSessionToTrailMap(
         timeSec: t.timeSec,
         distanceM: t.distanceM,
         verticalDropM: t.verticalDropM,
+        maxSpeed: t.maxSpeed,
+        maxPitchDeg: t.maxPitchDeg,
+        startTime: t.startTime,
+        fixRanges: t.fixRanges,
       }));
       runMatches[r.index] = {
         runIndex: r.index,
@@ -465,7 +480,7 @@ export function matchSessionToTrailMap(
  * Difficulty breakdown and top trails remain strictly weighted by total moving skiing time.
  */
 export function aggregateTrailAnalyses(
-  items: { trailAnalysis?: SessionTrailAnalysis; resort?: string; startTime?: number }[],
+  items: { trailAnalysis?: SessionTrailAnalysis; resort?: string; officialResort?: string; startTime?: number }[],
 ): SessionTrailAnalysis {
   const diffTotals = new Map<TrailDifficulty, { timeSec: number; distanceM: number; verticalDropM: number }>();
   const trailMap = new Map<string, NamedTrailStat>();
@@ -492,6 +507,8 @@ export function aggregateTrailAnalyses(
       const key = `${label}|${t.difficulty}`;
       const cur = trailMap.get(key) ?? {
         name: t.name,
+        baseName: t.name,
+        resort: item.officialResort ?? item.resort,
         difficulty: t.difficulty,
         timeSec: 0,
         visits: 0,

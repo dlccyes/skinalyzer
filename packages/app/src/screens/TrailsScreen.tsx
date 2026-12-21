@@ -74,6 +74,7 @@ export function TrailsScreen() {
             matchedDays.map((s) => ({
               trailAnalysis: s.trailAnalysis,
               resort: s.resort ? formatResortName(s.resort, settings?.resortAliases) : undefined,
+              officialResort: s.resort ? normalizeResortName(s.resort) : undefined,
               startTime: s.startTime,
             })),
           )
@@ -160,6 +161,17 @@ export function TrailsScreen() {
             analysis={analysis}
             status={trailMatchBusy ? "loading" : analysis ? "ready" : "idle"}
             fmt={fmt}
+            onSelectTrail={(trail) => {
+              const targetName = trail.baseName ?? trail.name;
+              const params = new URLSearchParams();
+              const targetResort = resortFilter || trail.resort || "";
+              if (targetResort) params.set("resort", targetResort);
+              if (seasonFilter) params.set("season", seasonFilter);
+              const qs = params.toString();
+              navigate(`/trails/${encodeURIComponent(targetName)}${qs ? `?${qs}` : ""}`, {
+                state: { from: "/trails", fromLabel: "Trails" },
+              });
+            }}
             subtitle={
               matchedDays.length > 0
                 ? `${matchedDays.length}/${gpxFiltered.length} days matched · by skiing time`

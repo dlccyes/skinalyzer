@@ -965,6 +965,39 @@ td.fast-val, .fast-val { color: var(--fast); font-weight: 600; }
 .trail-more-wrap {
   padding: 8px 16px 12px;
 }
+.trail-row-clickable {
+  cursor: pointer;
+}
+.trail-row-clickable:hover td,
+.trail-row-clickable:focus-visible td {
+  background: rgba(56, 189, 248, 0.08);
+}
+.trail-row-chevron {
+  color: var(--text-dim);
+  font-size: 14px;
+  line-height: 1;
+  margin-left: 2px;
+  flex-shrink: 0;
+}
+.trail-row-clickable:hover .trail-row-chevron {
+  color: var(--accent, #38bdf8);
+}
+.trail-map-empty {
+  height: 260px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-dim);
+  font-size: 13px;
+}
+.trail-instances-map .leaflet-map {
+  height: 400px;
+}
+@media (max-width: 640px) {
+  .trail-instances-map .leaflet-map {
+    height: 310px;
+  }
+}
 
 .seg-cell {
   display: flex;

@@ -9,6 +9,8 @@ export type { RunDetailPanelProps } from "./components/RunDetailPanel";
 export { RunsTable } from "./components/RunsTable";
 export { TrailBreakdownPanel } from "./components/TrailBreakdownPanel";
 export type { TrailBreakdownPanelProps } from "./components/TrailBreakdownPanel";
+export { TrailInstancesMap } from "./components/TrailInstancesMap";
+export type { TrailInstanceLine, TrailInstancesMapProps } from "./components/TrailInstancesMap";
 export { LiftsTable } from "./components/LiftsTable";
 export { StopsTable } from "./components/StopsTable";
 export { UnitToggle } from "./components/UnitToggle";

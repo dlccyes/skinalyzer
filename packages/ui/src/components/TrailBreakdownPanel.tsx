@@ -23,6 +23,8 @@ export interface TrailBreakdownPanelProps {
   flat?: boolean;
   /** Collapse the Top Trails & Lifts tables by default (keeps difficulty bar visible). */
   defaultListsCollapsed?: boolean;
+  /** Optional click handler when a trail row is clicked (opens Trail Detail view). */
+  onSelectTrail?: (trail: NamedTrailStat) => void;
 }
 
 const DIFF_FILTERS: TrailDifficulty[] = ["easy", "intermediate", "advanced", "expert", "unmapped"];
@@ -36,6 +38,7 @@ export function TrailBreakdownPanel({
   actionSlot,
   flat = false,
   defaultListsCollapsed = false,
+  onSelectTrail,
 }: TrailBreakdownPanelProps) {
   const [showAllTrails, setShowAllTrails] = useViewState("expandedTrails", false);
   const [listsOpen, setListsOpen] = useState(!defaultListsCollapsed);
@@ -270,13 +273,31 @@ export function TrailBreakdownPanel({
                           const meta = DIFFICULTY_META[t.difficulty];
                           const avgSpd = t.timeSec > 0 ? t.distanceM / t.timeSec : 0;
                           return (
-                            <tr key={`${t.name}|${t.difficulty}`}>
+                            <tr
+                              key={`${t.name}|${t.difficulty}`}
+                              className={onSelectTrail ? "trail-row-clickable" : undefined}
+                              tabIndex={onSelectTrail ? 0 : undefined}
+                              onClick={onSelectTrail ? () => onSelectTrail(t) : undefined}
+                              onKeyDown={
+                                onSelectTrail
+                                  ? (e) => {
+                                      if (e.key === "Enter" || e.key === " ") {
+                                        e.preventDefault();
+                                        onSelectTrail(t);
+                                      }
+                                    }
+                                  : undefined
+                              }
+                            >
                               <td>
                                 <span className="trail-table-name">
                                   <span className={`diff-sym diff-${t.difficulty}`} title={meta.label}>
                                     {meta.symbol}
                                   </span>
                                   <span className="trail-table-label">{t.name}</span>
+                                  {onSelectTrail && (
+                                    <span className="trail-row-chevron" aria-hidden="true">›</span>
+                                  )}
                                 </span>
                               </td>
                               <td>

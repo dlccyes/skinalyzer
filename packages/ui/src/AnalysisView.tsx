@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import type { Phase, SessionTrailAnalysis, SkiSession, UnitSystem } from "@skinalyzer/core";
+import type { NamedTrailStat, Phase, SessionTrailAnalysis, SkiSession, UnitSystem } from "@skinalyzer/core";
 import { makeFormatter } from "@skinalyzer/core";
 import { SummaryPanel } from "./components/SummaryPanel";
 import { SkiMap, type MapBase } from "./components/SkiMap";
@@ -23,6 +23,9 @@ export interface AnalysisViewProps {
   trailAnalysis?: SessionTrailAnalysis | null;
   trailStatus?: "idle" | "loading" | "ready" | "error";
   onRefreshTrails?: () => void;
+  onSelectTrail?: (trail: NamedTrailStat) => void;
+  /** Optional 1-based run index to pre-select when opening a session from Trail View. */
+  initialRunIndex?: number | null;
 }
 
 export function AnalysisView({
@@ -39,6 +42,8 @@ export function AnalysisView({
   trailAnalysis = null,
   trailStatus = "idle",
   onRefreshTrails,
+  onSelectTrail,
+  initialRunIndex = null,
 }: AnalysisViewProps) {
   const [unitsLocal, setUnitsLocal] = useState<UnitSystem>(
     () => (localStorage.getItem("skinalyzer.units") as UnitSystem) || "imperial",
@@ -58,6 +63,16 @@ export function AnalysisView({
   const [hovered, setHovered] = useState<Phase | null>(null);
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
   const mapRef = useRef<HTMLDivElement>(null);
+  const appliedInitialRunRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (initialRunIndex == null || appliedInitialRunRef.current === initialRunIndex) return;
+    const target = session.runs.find((r) => r.index === initialRunIndex);
+    if (target) {
+      appliedInitialRunRef.current = initialRunIndex;
+      setSelected(target);
+    }
+  }, [session, initialRunIndex]);
 
   useEffect(() => {
     if (selected) {
@@ -127,6 +142,7 @@ export function AnalysisView({
         status={trailStatus}
         fmt={fmt}
         onRefresh={onRefreshTrails}
+        onSelectTrail={onSelectTrail}
       />
 
       <div className="tables" data-jump="Segments">

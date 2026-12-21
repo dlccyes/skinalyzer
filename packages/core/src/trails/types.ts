@@ -35,6 +35,14 @@ export interface MatchedTrailSegment {
   distanceM: number;
   /** Vertical drop on this trail (meters). */
   verticalDropM: number;
+  /** Peak speed recorded while skiing this trail segment (m/s). */
+  maxSpeed?: number;
+  /** Steepest slope pitch recorded while skiing this trail segment (degrees). */
+  maxPitchDeg?: number;
+  /** Epoch ms of first fix recorded on this trail segment. */
+  startTime?: number;
+  /** Contiguous [startIdx, endIdx] fix index ranges in session.fixes for this trail segment. */
+  fixRanges?: [number, number][];
 }
 
 export interface RunTrailMatch {
@@ -62,10 +70,14 @@ export interface DifficultyBreakdownItem {
   verticalDropM: number;
 }
 
-export const TRAIL_ANALYSIS_VERSION = 3;
+export const TRAIL_ANALYSIS_VERSION = 4;
 
 export interface NamedTrailStat {
   name: string;
+  /** Unqualified trail name when `name` includes a resort suffix for disambiguation. */
+  baseName?: string;
+  /** Official resort name when aggregated across resorts. */
+  resort?: string;
   difficulty: TrailDifficulty;
   /** Total moving skiing time on this trail across the session(s) (seconds). */
   timeSec: number;
@@ -92,7 +104,7 @@ export interface NamedLiftStat {
 }
 
 export interface SessionTrailAnalysis {
-  /** Version 2 added per-trail speed, pitch and days. Version 3 removed the 60° pitch cap. */
+  /** Version 2 added per-trail speed/pitch/days; v3 removed 60° cap; v4 added per-segment speed/pitch/time/fixRanges. */
   version?: number;
   runs: Record<number, RunTrailMatch>;
   lifts: Record<number, LiftTrailMatch>;

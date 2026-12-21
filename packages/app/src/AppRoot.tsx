@@ -6,6 +6,7 @@ import { RecordsScreen } from "./screens/RecordsScreen";
 import { ResortsScreen } from "./screens/ResortsScreen";
 import { ResortDetailScreen } from "./screens/ResortDetailScreen";
 import { TrailsScreen } from "./screens/TrailsScreen";
+import { TrailDetailScreen } from "./screens/TrailDetailScreen";
 import { HeatmapScreen } from "./screens/HeatmapScreen";
 import { LiveTrackScreen } from "./screens/LiveTrackScreen";
 import { ManualSessionScreen } from "./screens/ManualSessionScreen";
@@ -63,6 +64,7 @@ export function AppRoot() {
         { path: "/resorts", element: <ResortsScreen /> },
         { path: "/resorts/:name", element: <ResortDetailScreen /> },
         { path: "/trails", element: <TrailsScreen /> },
+        { path: "/trails/:name", element: <TrailDetailScreen /> },
         { path: "/records", element: <RecordsScreen /> },
         { path: "/live", element: <LiveTrackScreen /> },
         { path: "/heatmap", element: <HeatmapScreen /> },

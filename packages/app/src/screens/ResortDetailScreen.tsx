@@ -463,6 +463,18 @@ export function ResortDetailScreen() {
                 analysis={trailAnalysis}
                 status={trailMatchBusy ? "loading" : trailAnalysis ? "ready" : "idle"}
                 fmt={fmt}
+                onSelectTrail={(trail) => {
+                  const targetName = trail.baseName ?? trail.name;
+                  navigate(
+                    `/trails/${encodeURIComponent(targetName)}?resort=${encodeURIComponent(officialName)}`,
+                    {
+                      state: {
+                        from: `/resorts/${encodeURIComponent(officialName)}`,
+                        fromLabel: displayName,
+                      },
+                    },
+                  );
+                }}
                 subtitle={
                   matchedDays.length > 0
                     ? `${matchedDays.length}/${gpxSessions.length} days matched · by skiing time`
