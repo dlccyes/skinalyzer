@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { maybeGitHubAutoBackup } from "../data/github";
 import { getPlatform, type UpdateCheckResult, type UpdateProgress } from "../platform";
 
 interface UpdateModalProps {
@@ -18,6 +19,7 @@ export function UpdateModal({ info, onClose }: UpdateModalProps) {
     setInstalling(true);
     setProgress({ stage: "downloading", percent: 0 });
     try {
+      await maybeGitHubAutoBackup().catch(() => undefined);
       await updater.installUpdate(info, (p) => setProgress(p));
       if (info.mode === "apk") {
         setInstalling(false);

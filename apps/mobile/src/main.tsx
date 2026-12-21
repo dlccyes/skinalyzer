@@ -12,6 +12,7 @@ import {
   DEFAULT_APK_URL,
   DEFAULT_UPDATE_MANIFEST_URL,
   initPlatform,
+  maybeGitHubAutoBackup,
   type UpdateCheckResult,
   type UpdateProgress,
 } from "@skinalyzer/app";
@@ -88,6 +89,10 @@ CapApp.addListener("backButton", ({ canGoBack }) => {
   } else {
     CapApp.exitApp();
   }
+});
+
+CapApp.addListener("appStateChange", () => {
+  void maybeGitHubAutoBackup();
 });
 
 createRoot(document.getElementById("root")!).render(

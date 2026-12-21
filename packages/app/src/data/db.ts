@@ -22,6 +22,7 @@ import { getPlatform } from "../platform";
 
 let cache: DbDocument | null = null;
 let lastRaw: string | null = null;
+let persistChain: Promise<void> = Promise.resolve();
 const dirtyListeners = new Set<() => void>();
 const changeListeners = new Set<() => void>();
 
@@ -346,21 +347,29 @@ export async function saveDb(doc: DbDocument, opts?: { markDirty?: boolean }): P
     doc.settings.columns = reconcileColumns(doc.settings.columns);
     return JSON.stringify(doc);
   };
-  if (storage.updateRaw) {
-    let saved = "";
-    await storage.updateRaw(current => {
-      if (current && lastRaw && current !== lastRaw) {
-        const merged = mergeEdits(JSON.parse(lastRaw), doc, JSON.parse(current));
-        doc.settings = { ...DEFAULT_SETTINGS, ...merged.settings };
-        doc.sessions = merged.sessions;
+  // Serialize disk writes strictly in FIFO order so an older slower write (e.g. Android
+  // Filesystem.writeFile of a multi-MB DB) can never finish after and clobber a newer edit.
+  const task = persistChain
+    .catch(() => undefined)
+    .then(async () => {
+      if (storage.updateRaw) {
+        let saved = "";
+        await storage.updateRaw(current => {
+          if (current && lastRaw && current !== lastRaw) {
+            const merged = mergeEdits(JSON.parse(lastRaw), doc, JSON.parse(current));
+            doc.settings = { ...DEFAULT_SETTINGS, ...merged.settings };
+            doc.sessions = merged.sessions;
+          }
+          saved = serialize();
+          return saved;
+        });
+        lastRaw = saved;
+      } else {
+        await storage.writeRaw(serialize());
       }
-      saved = serialize();
-      return saved;
     });
-    lastRaw = saved;
-  } else {
-    await storage.writeRaw(serialize());
-  }
+  persistChain = task;
+  await task;
   emitChanged();
   if (opts?.markDirty) {
     emitDirty();
@@ -660,7 +669,13 @@ export async function clearAllData(): Promise<void> {
     settings: { ...DEFAULT_SETTINGS, github: prev.github, demoSeeded: true },
   };
   const reset = JSON.stringify(cache);
-  await getPlatform().storage.writeRaw(reset);
-  if (getPlatform().storage.updateRaw) lastRaw = reset;
+  const task = persistChain
+    .catch(() => undefined)
+    .then(async () => {
+      await getPlatform().storage.writeRaw(reset);
+      if (getPlatform().storage.updateRaw) lastRaw = reset;
+    });
+  persistChain = task;
+  await task;
   emitChanged();
 }

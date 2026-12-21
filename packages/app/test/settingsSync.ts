@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { initPlatform, type Platform } from "../src/platform";
-import { loadDb, saveSettings, updateSession } from "../src/data/db";
+import { addSnowOption, loadDb, saveSettings, updateSession } from "../src/data/db";
 import { backupToGitHub, pullFromGitHub } from "../src/data/github";
 import { moveOption } from "../src/data/options";
 
@@ -98,3 +98,27 @@ await backupToGitHub();
 assert.deepEqual(uploaded.settings.snowOptions, ["slush", "custom"]);
 assert.deepEqual(doc.settings.snowOptions, ["slush", "custom"]);
 console.log("Pending sync and concurrent upload preserve remote deletions and local edits: PASS");
+
+// Simulate Android writeRaw-only storage where an earlier save resolves slower than a later edit.
+let writeCount = 0;
+initPlatform({
+  storage: {
+    readRaw: async () => stored,
+    writeRaw: async (raw) => {
+      const n = ++writeCount;
+      await new Promise((r) => setTimeout(r, n === 1 ? 40 : 5));
+      stored = raw;
+    },
+  },
+  secrets: { get: async () => "mock" },
+} as Platform);
+
+await Promise.all([
+  addSnowOption("Dust on Crust"),
+  updateSession("one", { snow: ["Dust on Crust"], weather: ["bluebird"] }),
+]);
+const persisted = JSON.parse(stored);
+assert.ok(persisted.settings.snowOptions.includes("Dust on Crust"));
+assert.deepEqual(persisted.sessions.find((s: { id: string }) => s.id === "one")?.snow, ["Dust on Crust"]);
+assert.deepEqual(persisted.sessions.find((s: { id: string }) => s.id === "one")?.weather, ["bluebird"]);
+console.log("Serialized writeRaw queue prevents slower earlier saves from overwriting newer edits: PASS");

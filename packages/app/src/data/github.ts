@@ -9,7 +9,7 @@ export const DEFAULT_GITHUB_REPO = "dlccyes/skinalyzer-data";
 export const DEFAULT_GITHUB_BRANCH = "main";
 const TOKEN_KEY = "skinalyzer.githubToken";
 const GH_API = "https://api.github.com";
-const AUTO_BACKUP_DEBOUNCE_MS = 8_000;
+const AUTO_BACKUP_DEBOUNCE_MS = 2_500;
 const BLOB_CONCURRENCY = 4;
 
 export type GitHubProgress =
@@ -617,13 +617,18 @@ export function initGitHubAutoBackup(): () => void {
   };
 
   const onVisibility = () => {
-    if (typeof document !== "undefined" && !document.hidden) {
+    if (typeof document !== "undefined") {
       void maybeGitHubAutoBackup();
     }
   };
 
+  const onPageHide = () => {
+    void maybeGitHubAutoBackup();
+  };
+
   if (typeof window !== "undefined") {
     window.addEventListener("online", onOnline);
+    window.addEventListener("pagehide", onPageHide);
   }
   if (typeof document !== "undefined") {
     document.addEventListener("visibilitychange", onVisibility);
@@ -636,6 +641,7 @@ export function initGitHubAutoBackup(): () => void {
     clearDebounce();
     if (typeof window !== "undefined") {
       window.removeEventListener("online", onOnline);
+      window.removeEventListener("pagehide", onPageHide);
     }
     if (typeof document !== "undefined") {
       document.removeEventListener("visibilitychange", onVisibility);
