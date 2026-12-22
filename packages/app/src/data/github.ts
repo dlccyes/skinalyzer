@@ -55,6 +55,9 @@ let state: GitHubSyncState = { status: "disconnected" };
 const listeners = new Set<() => void>();
 let debounceTimer: ReturnType<typeof setTimeout> | null = null;
 let inFlight = false;
+let activeSync: Promise<void> | null = null;
+// Track commit SHAs this session has already advanced past so a stale/cached ref can never reconcile backwards.
+const supersededShas = new Set<string>();
 
 function emit(next: GitHubSyncState): void {
   if (
@@ -144,6 +147,7 @@ async function ghJson<T>(
   init?: RequestInit,
 ): Promise<{ status: number; data: T }> {
   const res = await fetch(url, {
+    cache: "no-store",
     ...init,
     headers: {
       ...ghHeaders(token),
@@ -169,6 +173,7 @@ async function ghJson<T>(
 
 async function ghRawBlob(repo: string, sha: string, token: string): Promise<string> {
   const res = await fetch(`${GH_API}/repos/${repo}/git/blobs/${sha}`, {
+    cache: "no-store",
     headers: ghHeaders(token, "application/vnd.github.raw"),
   });
   if (!res.ok) throw new Error(`GitHub download failed (${res.status})`);
@@ -322,7 +327,8 @@ async function reconcileBackup(
   doc.sessions = merged.sessions;
   doc.settings = { ...doc.settings, ...merged.settings };
   doc.settings.github = { ...doc.settings.github!, lastSyncedSha: head.commitSha };
-  await saveDb(doc, { markDirty: true });
+  // Do not mark dirty here: we are already inside performGitHubBackup about to upload this merged doc.
+  await saveDb(doc, { markDirty: false });
 }
 
 async function performGitHubBackup(onProgress?: (p: GitHubProgress) => void, retry = true): Promise<void> {
@@ -341,6 +347,9 @@ async function performGitHubBackup(onProgress?: (p: GitHubProgress) => void, ret
   onProgress?.({ stage: "preparing" });
   let head = await getBranchHead(repo, branch, token);
   if (head && cfg.lastSyncedSha && cfg.lastSyncedSha !== head.commitSha) {
+    if (supersededShas.has(head.commitSha)) {
+      throw new Error("GitHub returned a stale branch ref; retry sync in a moment");
+    }
     await reconcileBackup(doc, repo, token, cfg.lastSyncedSha, head);
   }
   const uploadStart = Date.now();
@@ -498,6 +507,9 @@ async function performGitHubBackup(onProgress?: (p: GitHubProgress) => void, ret
         body: JSON.stringify({ sha: newCommit.sha, force: false }),
       },
     );
+    if (baseHead.commitSha && baseHead.commitSha !== newCommit.sha) {
+      supersededShas.add(baseHead.commitSha);
+    }
     return newCommit.sha;
   };
 
@@ -526,49 +538,57 @@ async function performGitHubBackup(onProgress?: (p: GitHubProgress) => void, ret
 
 async function runSilentGitHubBackup(): Promise<void> {
   if (inFlight) return;
-  const doc = await loadDb();
-  if (!doc.settings.github?.connected) {
-    emit({ status: "disconnected" });
-    return;
-  }
-  if (!hasPendingGitHubBackup(doc)) {
-    emit({ status: "synced", lastBackupAt: doc.settings.github.lastBackupAt });
-    return;
-  }
-  const token = await getToken();
-  if (!token) {
-    emit({
-      status: "error",
-      lastBackupAt: doc.settings.github.lastBackupAt,
-      error: "GitHub token missing: reconnect in Settings",
-    });
-    return;
-  }
-
   inFlight = true;
-  emit({ status: "backing_up", lastBackupAt: doc.settings.github.lastBackupAt });
-  try {
-    await performGitHubBackup();
-    const fresh = await loadDb();
-    if (!fresh.settings.github?.connected) {
-      emit({ status: "disconnected" });
-      return;
-    }
-    if (hasPendingGitHubBackup(fresh)) {
+  let reschedule = false;
+  const run = (async () => {
+    try {
+      const doc = await loadDb();
+      if (!doc.settings.github?.connected) {
+        emit({ status: "disconnected" });
+        return;
+      }
+      if (!hasPendingGitHubBackup(doc)) {
+        emit({ status: "synced", lastBackupAt: doc.settings.github.lastBackupAt });
+        return;
+      }
+      const token = await getToken();
+      if (!token) {
+        emit({
+          status: "error",
+          lastBackupAt: doc.settings.github.lastBackupAt,
+          error: "GitHub token missing: reconnect in Settings",
+        });
+        return;
+      }
+
+      emit({ status: "backing_up", lastBackupAt: doc.settings.github.lastBackupAt });
+      await performGitHubBackup();
+      const fresh = await loadDb();
+      if (!fresh.settings.github?.connected) {
+        emit({ status: "disconnected" });
+        return;
+      }
+      if (hasPendingGitHubBackup(fresh)) {
+        reschedule = true;
+        return;
+      }
+      emit({ status: "synced", lastBackupAt: fresh.settings.github.lastBackupAt });
+    } catch (err) {
+      const fresh = await loadDb();
+      emit({
+        status: "error",
+        lastBackupAt: fresh.settings.github?.lastBackupAt,
+        error: err instanceof Error ? err.message : "GitHub auto-backup failed",
+      });
+    } finally {
       inFlight = false;
-      await scheduleGitHubAutoBackup();
-      return;
+      activeSync = null;
     }
-    emit({ status: "synced", lastBackupAt: fresh.settings.github.lastBackupAt });
-  } catch (err) {
-    const fresh = await loadDb();
-    emit({
-      status: "error",
-      lastBackupAt: fresh.settings.github?.lastBackupAt,
-      error: err instanceof Error ? err.message : "GitHub auto-backup failed",
-    });
-  } finally {
-    inFlight = false;
+  })();
+  activeSync = run;
+  await run;
+  if (reschedule) {
+    await scheduleGitHubAutoBackup();
   }
 }
 
@@ -700,33 +720,47 @@ export async function disconnectGitHub(): Promise<void> {
 
 export async function backupToGitHub(onProgress?: (p: GitHubProgress) => void): Promise<void> {
   clearDebounce();
-  const before = await loadDb();
+  if (inFlight && activeSync) {
+    await activeSync.catch(() => undefined);
+    const after = await loadDb();
+    if (!hasPendingGitHubBackup(after) && state.status === "synced") return;
+  }
+  if (inFlight) return;
   inFlight = true;
-  emit({ status: "backing_up", lastBackupAt: before.settings.github?.lastBackupAt });
-  try {
-    await performGitHubBackup(onProgress);
-    const fresh = await loadDb();
-    if (hasPendingGitHubBackup(fresh)) {
+  let reschedule = false;
+  const run = (async () => {
+    try {
+      const before = await loadDb();
+      emit({ status: "backing_up", lastBackupAt: before.settings.github?.lastBackupAt });
+      await performGitHubBackup(onProgress);
+      const fresh = await loadDb();
+      if (hasPendingGitHubBackup(fresh)) {
+        reschedule = true;
+        return;
+      }
+      emit({ status: "synced", lastBackupAt: fresh.settings.github?.lastBackupAt });
+    } catch (err) {
+      const fresh = await loadDb();
+      const msg = err instanceof Error ? err.message : "GitHub backup failed";
+      if (fresh.settings.github?.connected) {
+        emit({
+          status: "error",
+          lastBackupAt: fresh.settings.github.lastBackupAt,
+          error: msg,
+        });
+      } else {
+        emit({ status: "disconnected" });
+      }
+      throw err;
+    } finally {
       inFlight = false;
-      await scheduleGitHubAutoBackup();
-      return;
+      activeSync = null;
     }
-    emit({ status: "synced", lastBackupAt: fresh.settings.github?.lastBackupAt });
-  } catch (err) {
-    const fresh = await loadDb();
-    const msg = err instanceof Error ? err.message : "GitHub backup failed";
-    if (fresh.settings.github?.connected) {
-      emit({
-        status: "error",
-        lastBackupAt: fresh.settings.github.lastBackupAt,
-        error: msg,
-      });
-    } else {
-      emit({ status: "disconnected" });
-    }
-    throw err;
-  } finally {
-    inFlight = false;
+  })();
+  activeSync = run;
+  await run;
+  if (reschedule) {
+    await scheduleGitHubAutoBackup();
   }
 }
 
@@ -847,219 +881,246 @@ export async function restoreFromGitHub(
 }
 
 export async function pullFromGitHub(): Promise<{ changed: boolean; message: string }> {
-  const doc = await refreshSharedDb();
-  const cfg = doc.settings.github;
-  if (!cfg?.connected || !cfg.repo) {
-    throw new Error("GitHub backup is not connected");
-  }
-  const token = await getToken();
-  if (!token) {
-    throw new Error("GitHub token missing: reconnect in Settings");
-  }
   if (inFlight) {
     return { changed: false, message: "Sync already in progress" };
   }
-
   clearDebounce();
   inFlight = true;
-  emit({ status: "pulling", lastBackupAt: cfg.lastBackupAt });
 
-  const repo = cfg.repo;
-  const branch = cfg.branch || DEFAULT_GITHUB_BRANCH;
-
-  try {
-    const localPending = hasPendingGitHubBackup(doc);
-    const remoteHeadSha = await getBranchHeadSha(repo, branch, token);
-
-    if (!remoteHeadSha) {
-      if (localPending) {
-        await performGitHubBackup();
-        const fresh = await loadDb();
-        emit({ status: "synced", lastBackupAt: fresh.settings.github?.lastBackupAt });
-        return { changed: true, message: "Pushed local backup to GitHub" };
+  let res: { changed: boolean; message: string } = { changed: false, message: "Already up to date" };
+  let thrown: unknown = null;
+  const run = (async () => {
+    try {
+      const doc = await refreshSharedDb();
+      const cfg = doc.settings.github;
+      if (!cfg?.connected || !cfg.repo) {
+        throw new Error("GitHub backup is not connected");
       }
-      emit({ status: "synced", lastBackupAt: cfg.lastBackupAt });
-      return { changed: false, message: "Remote backup is empty" };
-    }
-
-    if (cfg.lastSyncedSha && localPending && remoteHeadSha !== cfg.lastSyncedSha) {
-      await performGitHubBackup();
-      emit({ status: "synced", lastBackupAt: doc.settings.github?.lastBackupAt });
-      return { changed: true, message: "Merged remote changes and pushed local edits" };
-    }
-
-    if (cfg.lastSyncedSha && remoteHeadSha === cfg.lastSyncedSha) {
-      if (localPending) {
-        await performGitHubBackup();
-        const fresh = await loadDb();
-        emit({ status: "synced", lastBackupAt: fresh.settings.github?.lastBackupAt });
-        return { changed: true, message: "Pushed local changes to GitHub" };
-      }
-      emit({ status: "synced", lastBackupAt: cfg.lastBackupAt });
-      return { changed: false, message: "Already up to date" };
-    }
-
-    const head = await getBranchHead(repo, branch, token);
-    if (!head) {
-      emit({ status: "synced", lastBackupAt: cfg.lastBackupAt });
-      return { changed: false, message: "Remote branch not found" };
-    }
-
-    const treeByPath = new Map<string, string>();
-    for (const e of head.tree) {
-      if (e.type === "blob" && e.sha) treeByPath.set(e.path, e.sha);
-    }
-
-    const indexSha = treeByPath.get("index.json");
-    if (!indexSha) {
-      if (localPending) {
-        await performGitHubBackup();
-        const fresh = await loadDb();
-        emit({ status: "synced", lastBackupAt: fresh.settings.github?.lastBackupAt });
-        return { changed: true, message: "Pushed local backup to GitHub" };
-      }
-      emit({ status: "synced", lastBackupAt: cfg.lastBackupAt });
-      return { changed: false, message: "No backup found in repository" };
-    }
-
-    const indexRaw = await ghRawBlob(repo, indexSha, token);
-    const index = JSON.parse(indexRaw) as GitHubBackupIndex;
-    if (index.format !== "skinalyzer-github-backup") {
-      throw new Error("Repository index.json is not a Skinalyzer backup");
-    }
-
-    await stripDemoSessionsFromDoc(doc);
-    doc.settings.demoSeeded = true;
-
-    const localById = new Map(doc.sessions.map((s) => [s.id, s]));
-    const cleanFastForward = Boolean(cfg.lastSyncedSha) && !localPending;
-    const remoteNewer = (index.exportedAt ?? 0) > (doc.settings.lastModifiedAt ?? 0);
-
-    const downloadTrackFor = async (rec: SkiSessionRecord): Promise<string> => {
-      if (rec.manual) return "";
-      const meta = index.tracks?.[rec.id];
-      const ext = meta?.ext ?? (rec.trackRef.split(".").pop() || "gpx");
-      const path = meta?.path ?? `tracks/${rec.id}.${ext}`;
-      const blobSha = treeByPath.get(path);
-      if (!blobSha) return "";
-      const text = await ghRawBlob(repo, blobSha, token);
-      return saveTrack(rec.id, ext, text);
-    };
-
-    let added = 0;
-    let updated = 0;
-    let removed = 0;
-
-    if (cleanFastForward) {
-      const remoteIds = new Set(index.sessions.map((s) => s.id));
-      for (const local of doc.sessions) {
-        if (!remoteIds.has(local.id)) removed++;
+      const token = await getToken();
+      if (!token) {
+        throw new Error("GitHub token missing: reconnect in Settings");
       }
 
-      const nextSessions = await runPool(index.sessions, BLOB_CONCURRENCY, async (rec) => {
-        const existing = localById.get(rec.id);
-        if (!existing) {
-          added++;
-          const trackRef = await downloadTrackFor(rec);
-          return { ...rec, trackRef };
+      emit({ status: "pulling", lastBackupAt: cfg.lastBackupAt });
+
+      const repo = cfg.repo;
+      const branch = cfg.branch || DEFAULT_GITHUB_BRANCH;
+
+      const localPending = hasPendingGitHubBackup(doc);
+      const remoteHeadSha = await getBranchHeadSha(repo, branch, token);
+
+      if (!remoteHeadSha) {
+        if (localPending) {
+          await performGitHubBackup();
+          const fresh = await loadDb();
+          emit({ status: "synced", lastBackupAt: fresh.settings.github?.lastBackupAt });
+          res = { changed: true, message: "Pushed local backup to GitHub" };
+          return;
         }
-        const trackRef = existing.trackRef || (await downloadTrackFor(rec));
-        const { trackRef: _a, ...prevMeta } = existing;
-        const { trackRef: _b, ...nextMeta } = rec;
-        if (JSON.stringify(prevMeta) !== JSON.stringify(nextMeta)) {
-          updated++;
-        }
-        return { ...rec, trackRef };
-      });
+        emit({ status: "synced", lastBackupAt: cfg.lastBackupAt });
+        res = { changed: false, message: "Remote backup is empty" };
+        return;
+      }
 
-      if (hasPendingGitHubBackup(doc)) {
-        // The user edited the day or its options while tracks were downloading.
+      if (cfg.lastSyncedSha && remoteHeadSha !== cfg.lastSyncedSha && supersededShas.has(remoteHeadSha)) {
+        throw new Error("GitHub returned a stale branch ref; try again in a moment");
+      }
+
+      if (cfg.lastSyncedSha && localPending && remoteHeadSha !== cfg.lastSyncedSha) {
         await performGitHubBackup();
         emit({ status: "synced", lastBackupAt: doc.settings.github?.lastBackupAt });
-        return { changed: true, message: "Synced edits made during download" };
+        res = { changed: true, message: "Merged remote changes and pushed local edits" };
+        return;
       }
-      doc.sessions = nextSessions;
-    } else {
-      const missingRemote = index.sessions.filter((r) => !localById.has(r.id));
-      const downloaded = await runPool(missingRemote, BLOB_CONCURRENCY, async (rec) => {
-        const trackRef = await downloadTrackFor(rec);
-        return { ...rec, trackRef };
-      });
-      for (const rec of downloaded) {
-        doc.sessions.push(rec);
-        added++;
+
+      if (cfg.lastSyncedSha && remoteHeadSha === cfg.lastSyncedSha) {
+        if (localPending) {
+          await performGitHubBackup();
+          const fresh = await loadDb();
+          emit({ status: "synced", lastBackupAt: fresh.settings.github?.lastBackupAt });
+          res = { changed: true, message: "Pushed local changes to GitHub" };
+          return;
+        }
+        emit({ status: "synced", lastBackupAt: cfg.lastBackupAt });
+        res = { changed: false, message: "Already up to date" };
+        return;
       }
-      if (!localPending && remoteNewer) {
-        const remoteById = new Map(index.sessions.map((s) => [s.id, s]));
-        doc.sessions = doc.sessions.map((local) => {
-          const remote = remoteById.get(local.id);
-          if (!remote) return local;
-          const { trackRef: _a, ...prevMeta } = local;
-          const { trackRef: _b, ...nextMeta } = remote;
+
+      const head = await getBranchHead(repo, branch, token);
+      if (!head) {
+        emit({ status: "synced", lastBackupAt: cfg.lastBackupAt });
+        res = { changed: false, message: "Remote branch not found" };
+        return;
+      }
+
+      const treeByPath = new Map<string, string>();
+      for (const e of head.tree) {
+        if (e.type === "blob" && e.sha) treeByPath.set(e.path, e.sha);
+      }
+
+      const indexSha = treeByPath.get("index.json");
+      if (!indexSha) {
+        if (localPending) {
+          await performGitHubBackup();
+          const fresh = await loadDb();
+          emit({ status: "synced", lastBackupAt: fresh.settings.github?.lastBackupAt });
+          res = { changed: true, message: "Pushed local backup to GitHub" };
+          return;
+        }
+        emit({ status: "synced", lastBackupAt: cfg.lastBackupAt });
+        res = { changed: false, message: "No backup found in repository" };
+        return;
+      }
+
+      const indexRaw = await ghRawBlob(repo, indexSha, token);
+      const index = JSON.parse(indexRaw) as GitHubBackupIndex;
+      if (index.format !== "skinalyzer-github-backup") {
+        throw new Error("Repository index.json is not a Skinalyzer backup");
+      }
+
+      await stripDemoSessionsFromDoc(doc);
+      doc.settings.demoSeeded = true;
+
+      const localById = new Map(doc.sessions.map((s) => [s.id, s]));
+      const cleanFastForward = Boolean(cfg.lastSyncedSha) && !localPending;
+      const remoteNewer = (index.exportedAt ?? 0) > (doc.settings.lastModifiedAt ?? 0);
+
+      const downloadTrackFor = async (rec: SkiSessionRecord): Promise<string> => {
+        if (rec.manual) return "";
+        const meta = index.tracks?.[rec.id];
+        const ext = meta?.ext ?? (rec.trackRef.split(".").pop() || "gpx");
+        const path = meta?.path ?? `tracks/${rec.id}.${ext}`;
+        const blobSha = treeByPath.get(path);
+        if (!blobSha) return "";
+        const text = await ghRawBlob(repo, blobSha, token);
+        return saveTrack(rec.id, ext, text);
+      };
+
+      let added = 0;
+      let updated = 0;
+      let removed = 0;
+
+      if (cleanFastForward) {
+        const remoteIds = new Set(index.sessions.map((s) => s.id));
+        for (const local of doc.sessions) {
+          if (!remoteIds.has(local.id)) removed++;
+        }
+
+        const nextSessions = await runPool(index.sessions, BLOB_CONCURRENCY, async (rec) => {
+          const existing = localById.get(rec.id);
+          if (!existing) {
+            added++;
+            const trackRef = await downloadTrackFor(rec);
+            return { ...rec, trackRef };
+          }
+          const trackRef = existing.trackRef || (await downloadTrackFor(rec));
+          const { trackRef: _a, ...prevMeta } = existing;
+          const { trackRef: _b, ...nextMeta } = rec;
           if (JSON.stringify(prevMeta) !== JSON.stringify(nextMeta)) {
             updated++;
-            return { ...remote, trackRef: local.trackRef };
           }
-          return local;
+          return { ...rec, trackRef };
         });
+
+        if (hasPendingGitHubBackup(doc)) {
+          // The user edited the day or its options while tracks were downloading.
+          await performGitHubBackup();
+          emit({ status: "synced", lastBackupAt: doc.settings.github?.lastBackupAt });
+          res = { changed: true, message: "Synced edits made during download" };
+          return;
+        }
+        doc.sessions = nextSessions;
+      } else {
+        const missingRemote = index.sessions.filter((r) => !localById.has(r.id));
+        const downloaded = await runPool(missingRemote, BLOB_CONCURRENCY, async (rec) => {
+          const trackRef = await downloadTrackFor(rec);
+          return { ...rec, trackRef };
+        });
+        for (const rec of downloaded) {
+          doc.sessions.push(rec);
+          added++;
+        }
+        const stillClean = !localPending && !hasPendingGitHubBackup(doc);
+        if (stillClean && remoteNewer) {
+          const remoteById = new Map(index.sessions.map((s) => [s.id, s]));
+          doc.sessions = doc.sessions.map((local) => {
+            const remote = remoteById.get(local.id);
+            if (!remote) return local;
+            const { trackRef: _a, ...prevMeta } = local;
+            const { trackRef: _b, ...nextMeta } = remote;
+            if (JSON.stringify(prevMeta) !== JSON.stringify(nextMeta)) {
+              updated++;
+              return { ...remote, trackRef: local.trackRef };
+            }
+            return local;
+          });
+        }
       }
-    }
 
-    const prevGithub = doc.settings.github;
-    const prevLastModifiedAt = doc.settings.lastModifiedAt;
-    if (index.settings && (cleanFastForward || (!localPending && remoteNewer))) {
-      const merged: Settings = {
-        ...doc.settings,
-        ...index.settings,
-        github: prevGithub,
-        lastModifiedAt: Math.max(prevLastModifiedAt ?? 0, index.exportedAt ?? 0),
-        demoSeeded: true,
+      const prevGithub = doc.settings.github;
+      const prevLastModifiedAt = doc.settings.lastModifiedAt;
+      const pendingNow = localPending || hasPendingGitHubBackup(doc);
+      const now = Date.now();
+      if (index.settings && (cleanFastForward || (!pendingNow && remoteNewer))) {
+        const merged: Settings = {
+          ...doc.settings,
+          ...index.settings,
+          github: prevGithub,
+          lastModifiedAt: Math.min(Math.max(prevLastModifiedAt ?? 0, index.exportedAt ?? 0), now),
+          demoSeeded: true,
+        };
+        doc.settings = migrateLegacySettings(merged, index.app?.analysisVersion ?? 0);
+      }
+
+      const syncedAt = Math.max(prevGithub?.lastBackupAt ?? 0, Math.min(index.exportedAt ?? now, now));
+      doc.settings.github = {
+        ...prevGithub!,
+        lastBackupAt: syncedAt,
+        lastSyncedSha: head.commitSha,
       };
-      doc.settings = migrateLegacySettings(merged, index.app?.analysisVersion ?? 0);
+
+      await saveDb(doc, { markDirty: false });
+
+      let pushed = false;
+      if (pendingNow) {
+        await performGitHubBackup();
+        pushed = true;
+      }
+
+      const fresh = await loadDb();
+      emit({ status: "synced", lastBackupAt: fresh.settings.github?.lastBackupAt });
+
+      const parts: string[] = [];
+      if (added > 0) parts.push(`+${added} ski day${added === 1 ? "" : "s"}`);
+      if (updated > 0) parts.push(`${updated} updated`);
+      if (removed > 0) parts.push(`-${removed} removed`);
+      if (pushed) parts.push("pushed local edits");
+
+      if (parts.length === 0) {
+        res = { changed: false, message: "Already up to date" };
+        return;
+      }
+      res = { changed: true, message: `Synced: ${parts.join(", ")}` };
+    } catch (err) {
+      thrown = err;
+      const fresh = await loadDb();
+      const msg = err instanceof Error ? err.message : "GitHub pull failed";
+      if (fresh.settings.github?.connected) {
+        emit({
+          status: "error",
+          lastBackupAt: fresh.settings.github.lastBackupAt,
+          error: msg,
+        });
+      } else {
+        emit({ status: "disconnected" });
+      }
+    } finally {
+      inFlight = false;
+      activeSync = null;
     }
-
-    const syncedAt = Math.max(prevGithub?.lastBackupAt ?? 0, index.exportedAt ?? Date.now());
-    doc.settings.github = {
-      ...prevGithub!,
-      lastBackupAt: syncedAt,
-      lastSyncedSha: head.commitSha,
-    };
-
-    await saveDb(doc, { markDirty: false });
-
-    let pushed = false;
-    if (localPending) {
-      await performGitHubBackup();
-      pushed = true;
-    }
-
-    const fresh = await loadDb();
-    emit({ status: "synced", lastBackupAt: fresh.settings.github?.lastBackupAt });
-
-    const parts: string[] = [];
-    if (added > 0) parts.push(`+${added} ski day${added === 1 ? "" : "s"}`);
-    if (updated > 0) parts.push(`${updated} updated`);
-    if (removed > 0) parts.push(`-${removed} removed`);
-    if (pushed) parts.push("pushed local edits");
-
-    if (parts.length === 0) {
-      return { changed: false, message: "Already up to date" };
-    }
-    return { changed: true, message: `Synced: ${parts.join(", ")}` };
-  } catch (err) {
-    const fresh = await loadDb();
-    const msg = err instanceof Error ? err.message : "GitHub pull failed";
-    if (fresh.settings.github?.connected) {
-      emit({
-        status: "error",
-        lastBackupAt: fresh.settings.github.lastBackupAt,
-        error: msg,
-      });
-    } else {
-      emit({ status: "disconnected" });
-    }
-    throw err;
-  } finally {
-    inFlight = false;
-  }
+  })();
+  activeSync = run;
+  await run;
+  if (thrown) throw thrown;
+  return res;
 }

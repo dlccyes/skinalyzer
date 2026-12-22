@@ -83,7 +83,7 @@ function TrackDetail({ id }: { id?: string }) {
   const [trailStatus, setTrailStatus] = useState<"idle" | "loading" | "ready" | "error">("idle");
 
   // Sync and other tabs can change the choices while this screen stays open.
-  // Leave unsaved note text alone.
+  // Leave unsaved note text alone, and keep the top SummaryPanel metadata in sync with rec.
   useEffect(() => onDbChanged(() => {
     if (!id) return;
     const record = getTrackRow(id);
@@ -95,6 +95,22 @@ function TrackDetail({ id }: { id?: string }) {
       setGears(getResolvedGears(cfg, listSessions()));
       setWeatherOptions(getResolvedWeatherOptions(cfg));
       setSnowOptions(getResolvedSnowOptions(cfg));
+      if (record) {
+        const displayResort = record.resort ? formatResortName(record.resort, cfg.resortAliases) : undefined;
+        setSession((s) => (s ? {
+          ...s,
+          meta: {
+            ...s.meta,
+            resort: displayResort,
+            activity: record.activity ?? s.meta.activity,
+            gear: record.gear,
+            season: record.season ?? s.meta.season,
+            weather: record.weather,
+            snow: record.snow,
+            weatherMeta: record.weatherMeta,
+          },
+        } : s));
+      }
     });
   }), [id]);
 

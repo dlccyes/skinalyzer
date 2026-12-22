@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { initPlatform, type Platform } from "../src/platform";
 import { addSnowOption, loadDb, saveSettings, updateSession } from "../src/data/db";
-import { backupToGitHub, pullFromGitHub } from "../src/data/github";
+import { backupToGitHub, maybeGitHubAutoBackup, pullFromGitHub } from "../src/data/github";
 import { moveOption } from "../src/data/options";
 
 const base = {
@@ -122,3 +122,69 @@ assert.ok(persisted.settings.snowOptions.includes("Dust on Crust"));
 assert.deepEqual(persisted.sessions.find((s: { id: string }) => s.id === "one")?.snow, ["Dust on Crust"]);
 assert.deepEqual(persisted.sessions.find((s: { id: string }) => s.id === "one")?.weather, ["bluebird"]);
 console.log("Serialized writeRaw queue prevents slower earlier saves from overwriting newer edits: PASS");
+
+// Verify GitHub API fetches disable HTTP caching, refuse to reconcile backwards against a superseded SHA,
+// and serialize concurrent auto-backup triggers (e.g. Android appStateChange + visibilitychange).
+let commitCount = 0;
+let sawNoStoreOnRef = false;
+let staleHead = "sha-0";
+let returnStaleRef = false;
+const commits = new Map<string, typeof uploaded>();
+doc.settings.github = { connected: true, repo: "test/ski", branch: "main", lastSyncedSha: "sha-0" };
+commits.set("sha-0", { ...base, sessions: [{ id: "one", manual: true, note: "Original" }] });
+
+globalThis.fetch = async (url, init) => {
+  const path = String(url).split("/repos/test/ski/")[1];
+  const method = init?.method ?? "GET";
+  if (method === "GET" && path === "git/ref/heads/main") {
+    if (init?.cache === "no-store") sawNoStoreOnRef = true;
+    return Response.json({ object: { sha: returnStaleRef ? "sha-0" : staleHead } });
+  }
+  if (method === "GET" && path?.startsWith("git/commits/")) {
+    return Response.json({ tree: { sha: `tree-${path.split("/")[2]}` } });
+  }
+  if (method === "GET" && path?.startsWith("git/trees/")) {
+    const sha = path.replace("git/trees/tree-", "").replace("?recursive=1", "");
+    return Response.json({ tree: [{ type: "blob", path: "index.json", sha: `blob-${sha}` }] });
+  }
+  if (method === "GET" && path?.startsWith("contents/index.json?ref=")) {
+    const sha = path.split("ref=")[1];
+    return Response.json(commits.get(sha));
+  }
+  if (method === "GET" && path?.startsWith("git/blobs/blob-")) {
+    const sha = path.replace("git/blobs/blob-", "");
+    return Response.json(commits.get(sha));
+  }
+  if (method === "POST" && path === "git/blobs") {
+    await new Promise((r) => setTimeout(r, 20));
+    uploaded = JSON.parse(JSON.parse(String(init?.body)).content);
+    return Response.json({ sha: "new-blob" });
+  }
+  if (method === "POST" && path === "git/trees") return Response.json({ sha: "new-tree" });
+  if (method === "POST" && path === "git/commits") {
+    commitCount++;
+    const nextSha = `sha-${commitCount}`;
+    commits.set(nextSha, structuredClone(uploaded));
+    return Response.json({ sha: nextSha });
+  }
+  if (method === "PATCH" && path === "git/refs/heads/main") {
+    staleHead = JSON.parse(String(init?.body)).sha;
+    return Response.json({});
+  }
+  throw new Error(method + " " + path);
+};
+
+await updateSession("one", { weather: ["cloudy"], snow: ["hardpack"] });
+await Promise.all([maybeGitHubAutoBackup(), maybeGitHubAutoBackup(), backupToGitHub()]);
+assert.equal(sawNoStoreOnRef, true, "Expected cache: no-store on git/ref/heads/main");
+assert.equal(commitCount, 1, `Expected concurrent triggers to collapse into 1 commit, got ${commitCount}`);
+
+// Now simulate a stale proxy returning sha-0 even though we already advanced to sha-1:
+// local weather/snow edits must NOT be overwritten or reconciled backwards.
+returnStaleRef = true;
+await updateSession("one", { weather: ["bluebird"], snow: ["pow"] });
+await assert.rejects(() => backupToGitHub(), /stale branch ref/i);
+assert.deepEqual(doc.sessions.find((s) => s.id === "one")?.weather, ["bluebird"]);
+assert.deepEqual(doc.sessions.find((s) => s.id === "one")?.snow, ["pow"]);
+assert.equal(doc.settings.github?.lastSyncedSha, "sha-1");
+console.log("No-store ref fetch, stale-SHA guard, and synchronous sync lock preserve edits: PASS");
