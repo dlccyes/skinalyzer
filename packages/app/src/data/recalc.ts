@@ -1,4 +1,4 @@
-import { buildSessionRecord, matchSessionToTrailMap, normalizeResortName, parseGPX } from "@skinalyzer/core";
+import { ANALYSIS_VERSION, buildSessionRecord, matchSessionToTrailMap, normalizeResortName, parseGPX } from "@skinalyzer/core";
 import { getSettings, listSessions, updateSession } from "./db";
 import { analyzeWithSettings } from "./analyze";
 import { readTrack } from "./trackStore";
@@ -11,6 +11,7 @@ export interface RecalcResult {
 
 export async function recalcAll(
   onProgress?: (done: number, total: number) => void,
+  opts?: { onlyStale?: boolean },
 ): Promise<RecalcResult> {
   const sessions = listSessions();
   const settings = await getSettings();
@@ -19,7 +20,7 @@ export async function recalcAll(
 
   for (let i = 0; i < sessions.length; i++) {
     const rec = sessions[i];
-    if (rec.manual) {
+    if (rec.manual || (opts?.onlyStale && rec.analysisVersion >= ANALYSIS_VERSION)) {
       onProgress?.(i + 1, sessions.length);
       continue;
     }

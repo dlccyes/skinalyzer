@@ -87,7 +87,7 @@ export function SessionsListScreen() {
       }
       const stale = doc.sessions.some((s) => !s.manual && s.analysisVersion < ANALYSIS_VERSION);
       if (stale) {
-        await recalcAll();
+        await recalcAll(undefined, { onlyStale: true });
         const refreshed = await loadDb();
         if (!cancelled) setSessions([...refreshed.sessions]);
       }

@@ -292,6 +292,16 @@ async function getBranchHead(
   }
 }
 
+function trackFileChanged(local: SkiSessionRecord, remote: SkiSessionRecord): boolean {
+  return (
+    !remote.manual &&
+    (local.startTime !== remote.startTime ||
+      local.totalDuration !== remote.totalDuration ||
+      local.maxAlt !== remote.maxAlt ||
+      local.minAlt !== remote.minAlt)
+  );
+}
+
 // A device can have pending edits while another has already pushed a deletion.
 // Compare both to the last synced version before creating the replacement index.
 async function reconcileBackup(
@@ -311,18 +321,29 @@ async function reconcileBackup(
   }
   const local = new Map(doc.sessions.map(day => [day.id, day]));
   const previous = new Set(base.sessions.map(day => day.id));
+  const refreshedTrackRefs = new Map<string, string>();
   await runPool(latest.sessions, BLOB_CONCURRENCY, async day => {
     const existing = local.get(day.id);
-    if (existing || day.manual || previous.has(day.id)) return;
+    if (day.manual) return;
+    const isNewRemote = !existing && !previous.has(day.id);
+    const isEditedRemoteTrack = Boolean(existing && trackFileChanged(existing, day));
+    if (!isNewRemote && !isEditedRemoteTrack) return;
     const track = latest.tracks[day.id];
     const sha = head.tree.find(entry => entry.path === track?.path)?.sha;
     if (!track || !sha) throw new Error("Missing track in remote backup");
-    day.trackRef = await saveTrack(day.id, track.ext, await ghRawBlob(repo, sha, token));
+    const ref = await saveTrack(day.id, track.ext, await ghRawBlob(repo, sha, token));
+    day.trackRef = ref;
+    refreshedTrackRefs.set(day.id, ref);
   });
   const merged = mergeEdits(base, doc, latest);
   for (const day of merged.sessions) {
-    const existing = local.get(day.id);
-    if (existing) day.trackRef = existing.trackRef;
+    const refreshed = refreshedTrackRefs.get(day.id);
+    if (refreshed) {
+      day.trackRef = refreshed;
+    } else {
+      const existing = local.get(day.id);
+      if (existing) day.trackRef = existing.trackRef;
+    }
   }
   doc.sessions = merged.sessions;
   doc.settings = { ...doc.settings, ...merged.settings };
@@ -995,13 +1016,6 @@ export async function pullFromGitHub(): Promise<{ changed: boolean; message: str
         const text = await ghRawBlob(repo, blobSha, token);
         return saveTrack(rec.id, ext, text);
       };
-
-      const trackFileChanged = (local: SkiSessionRecord, remote: SkiSessionRecord): boolean =>
-        !remote.manual &&
-        (local.startTime !== remote.startTime ||
-          local.totalDuration !== remote.totalDuration ||
-          local.maxAlt !== remote.maxAlt ||
-          local.minAlt !== remote.minAlt);
 
       let added = 0;
       let updated = 0;
