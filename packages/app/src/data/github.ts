@@ -1,6 +1,6 @@
 import { getPlatform } from "../platform";
 import { loadDb, onDbDirty, refreshSharedDb, saveDb } from "./db";
-import { mergeEdits } from "./mergeEdits";
+import { mergeEdits, sameJson } from "./mergeEdits";
 import { stripDemoSessionsFromDoc } from "./demo";
 import { readTrack, saveTrack } from "./trackStore";
 import { ANALYSIS_VERSION, migrateLegacySettings, type DbDocument, type Settings, type SkiSessionRecord } from "./model";
@@ -1040,7 +1040,7 @@ export async function pullFromGitHub(): Promise<{ changed: boolean; message: str
               : existing.trackRef;
           const { trackRef: _a, ...prevMeta } = existing;
           const { trackRef: _b, ...nextMeta } = rec;
-          if (JSON.stringify(prevMeta) !== JSON.stringify(nextMeta)) {
+          if (!sameJson(prevMeta, nextMeta)) {
             updated++;
           }
           return { ...rec, trackRef };
@@ -1072,7 +1072,7 @@ export async function pullFromGitHub(): Promise<{ changed: boolean; message: str
             if (!remote) return local;
             const { trackRef: _a, ...prevMeta } = local;
             const { trackRef: _b, ...nextMeta } = remote;
-            if (JSON.stringify(prevMeta) !== JSON.stringify(nextMeta)) {
+            if (!sameJson(prevMeta, nextMeta)) {
               updated++;
               const trackRef =
                 !local.trackRef || trackFileChanged(local, remote)

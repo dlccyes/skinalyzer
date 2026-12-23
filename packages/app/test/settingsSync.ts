@@ -3,6 +3,24 @@ import { initPlatform, type Platform } from "../src/platform";
 import { addSnowOption, loadDb, saveSettings, updateSession } from "../src/data/db";
 import { backupToGitHub, maybeGitHubAutoBackup, pullFromGitHub } from "../src/data/github";
 import { moveOption } from "../src/data/options";
+import { mergeEdits } from "../src/data/mergeEdits";
+
+const aliases = (resortAliases: Record<string, string>) => ({ settings: { resortAliases }, sessions: [] });
+const original = aliases({ a: "1", b: "2" });
+const reordered = aliases({ b: "2", a: "1" });
+const edited = aliases({ a: "3", b: "2" });
+assert.deepEqual(mergeEdits(original, reordered, edited), edited);
+assert.deepEqual(mergeEdits(original, reordered, aliases({ b: "2" })), aliases({ b: "2" }));
+for (const local of [edited, aliases({ a: "1" }), aliases({ a: "1", b: "2", c: "3" })]) {
+  assert.deepEqual(mergeEdits(original, local, reordered), local);
+}
+const columns = [{ id: "note" as const, visible: true }, { id: "snow" as const, visible: false }];
+const layout = { settings: { columns }, sessions: [] };
+const sameLayout = { settings: { columns: columns.map(({ id, visible }) => ({ visible, id })) }, sessions: [] };
+const moved = { settings: { columns: [...columns].reverse() }, sessions: [] };
+assert.deepEqual(mergeEdits(layout, sameLayout, moved), moved);
+assert.deepEqual(mergeEdits(layout, moved, sameLayout), moved);
+console.log("Alias and column key order preserves concurrent edits, deletions and array order: PASS");
 
 const base = {
   format: "skinalyzer-github-backup",
@@ -22,6 +40,14 @@ initPlatform({
 } as Platform);
 
 const doc = await loadDb();
+await saveSettings(original.settings);
+const concurrent = JSON.parse(stored);
+concurrent.settings.resortAliases.a = "3";
+stored = JSON.stringify(concurrent);
+await saveSettings(reordered.settings, { markDirty: true });
+assert.deepEqual(JSON.parse(stored).settings.resortAliases, edited.settings.resortAliases);
+console.log("A stale tab saving reordered aliases keeps the stored edit: PASS");
+
 assert.deepEqual(doc.settings.columns.slice(0, 4), [
   oldColumns[0], { id: "record", visible: true }, oldColumns[1], oldColumns[2],
 ]);
@@ -126,6 +152,7 @@ console.log("Serialized writeRaw queue prevents slower earlier saves from overwr
 // Verify GitHub API fetches disable HTTP caching, refuse to reconcile backwards against a superseded SHA,
 // and serialize concurrent auto-backup triggers (e.g. Android appStateChange + visibilitychange).
 let commitCount = 0;
+let writeRequests = 0;
 let sawNoStoreOnRef = false;
 let staleHead = "sha-0";
 let returnStaleRef = false;
@@ -136,6 +163,7 @@ commits.set("sha-0", { ...base, sessions: [{ id: "one", manual: true, note: "Ori
 globalThis.fetch = async (url, init) => {
   const path = String(url).split("/repos/test/ski/")[1];
   const method = init?.method ?? "GET";
+  if (method !== "GET") writeRequests++;
   if (method === "GET" && path === "git/ref/heads/main") {
     if (init?.cache === "no-store") sawNoStoreOnRef = true;
     return Response.json({ object: { sha: returnStaleRef ? "sha-0" : staleHead } });
@@ -188,3 +216,36 @@ assert.deepEqual(doc.sessions.find((s) => s.id === "one")?.weather, ["bluebird"]
 assert.deepEqual(doc.sessions.find((s) => s.id === "one")?.snow, ["pow"]);
 assert.equal(doc.settings.github?.lastSyncedSha, "sha-1");
 console.log("No-store ref fetch, stale-SHA guard, and synchronous sync lock preserve edits: PASS");
+
+// Only the property order differs, both in a local patch and in the remote index.
+returnStaleRef = false;
+doc.settings.resortAliases = original.settings.resortAliases;
+doc.sessions[0].weatherMeta = { source: "manual", tempMaxC: 2 };
+doc.settings.lastModifiedAt = 1;
+doc.settings.github!.lastBackupAt = 2;
+const writesBefore = writeRequests;
+await saveSettings(reordered.settings, { markDirty: true });
+await updateSession(doc.sessions[0].id, { weatherMeta: { tempMaxC: 2, source: "manual" } });
+await maybeGitHubAutoBackup();
+assert.equal(writeRequests, writesBefore);
+
+for (const previousSha of [undefined, "sha-1"]) {
+  doc.settings.github!.lastSyncedSha = previousSha;
+  staleHead = previousSha ? "fast-forward" : "first-pull";
+  const sessions = previousSha
+    ? structuredClone(doc.sessions)
+    : doc.sessions.map(day => Object.fromEntries(Object.entries(day).reverse()));
+  if (previousSha) sessions[0].weatherMeta = { source: "manual", tempMaxC: 2 };
+  commits.set(staleHead, { ...base, sessions, exportedAt: Date.now() });
+  assert.equal((await pullFromGitHub()).changed, false);
+  assert.equal(doc.settings.github!.lastSyncedSha, staleHead);
+  assert.equal(writeRequests, writesBefore);
+}
+staleHead = "edited-weather";
+const changed = structuredClone(commits.get("fast-forward"));
+changed.sessions[0].weatherMeta.tempMaxC = 3;
+commits.set(staleHead, changed);
+assert.equal((await pullFromGitHub()).changed, true);
+assert.equal(doc.sessions[0].weatherMeta?.tempMaxC, 3);
+assert.equal(writeRequests, writesBefore);
+console.log("Reordered keys cause no backup writes or false updates on first pull and fast-forward: PASS");

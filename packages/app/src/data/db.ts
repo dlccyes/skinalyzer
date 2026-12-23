@@ -17,7 +17,7 @@ import {
   DEFAULT_VISIBLE,
   migrateLegacySettings,
 } from "./model";
-import { mergeEdits } from "./mergeEdits";
+import { mergeEdits, sameJson } from "./mergeEdits";
 import { getPlatform } from "../platform";
 
 let cache: DbDocument | null = null;
@@ -417,8 +417,9 @@ export async function addSession(rec: SkiSessionRecord): Promise<void> {
 export async function updateSession(id: string, patch: Partial<SkiSessionRecord>): Promise<void> {
   const doc = await loadDb();
   const rec = doc.sessions.find((s) => s.id === id);
+  const changed = !!rec && !sameJson(rec, { ...rec, ...patch });
   if (rec) Object.assign(rec, patch);
-  await saveDb(doc, { markDirty: true });
+  await saveDb(doc, { markDirty: changed });
 }
 
 export async function deleteSession(id: string): Promise<void> {
@@ -444,8 +445,9 @@ export async function saveSettings(patch: Partial<Settings>, opts?: { markDirty?
   ] as const) {
     if (key in patch) Object.assign(next, { [key]: patch[key] });
   }
+  const markDirty = opts?.markDirty && !sameJson(doc.settings, next);
   doc.settings = next;
-  await saveDb(doc, opts);
+  await saveDb(doc, { markDirty });
   return doc.settings;
 }
 

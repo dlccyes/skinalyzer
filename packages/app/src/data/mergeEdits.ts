@@ -2,22 +2,33 @@ import type { Settings, SkiSessionRecord } from "./model";
 
 type Snapshot = { settings: Partial<Settings>; sessions: SkiSessionRecord[] };
 
-function same(a: unknown, b: unknown) {
-  return JSON.stringify(a) === JSON.stringify(b);
+// Compare persisted values. JSON omits undefined object fields but preserves array order.
+export function sameJson(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (!a || !b || typeof a !== "object" || typeof b !== "object") return false;
+  if (Array.isArray(a) || Array.isArray(b)) {
+    return Array.isArray(a) && Array.isArray(b) && a.length === b.length &&
+      a.every((value, i) => sameJson(value, b[i]));
+  }
+  const left = a as Record<string, unknown>;
+  const right = b as Record<string, unknown>;
+  const keys = Object.keys(left).filter(key => left[key] !== undefined);
+  return keys.length === Object.keys(right).filter(key => right[key] !== undefined).length &&
+    keys.every(key => Object.hasOwn(right, key) && sameJson(left[key], right[key]));
 }
 
 // Start with the latest stored values. Only replay fields actually edited here.
 function mergeFields<T extends object>(base: T, local: T, stored: T): T {
   const result = { ...stored };
   for (const key of Object.keys({ ...base, ...local }) as (keyof T)[]) {
-    if (!same(base[key], local[key])) result[key] = local[key];
+    if (!sameJson(base[key], local[key])) result[key] = local[key];
   }
   return result;
 }
 
 // A reorder or addition on one device must respect deletions on the other.
 function mergeList(base: string[], local: string[], stored: string[]) {
-  if (same(base, local)) return stored;
+  if (sameJson(base, local)) return stored;
   return [...local.filter(id => !base.includes(id) || stored.includes(id)),
     ...stored.filter(id => !base.includes(id) && !local.includes(id))];
 }
@@ -41,7 +52,7 @@ export function mergeEdits(base: Snapshot, local: Snapshot, stored: Snapshot) {
     } else if (other) {
       const merged = mergeFields(before, day, other);
       for (const key of ["snow", "weather"] as const) {
-        if (same(before[key], day[key]) || same(before[key], other[key])) continue;
+        if (sameJson(before[key], day[key]) || sameJson(before[key], other[key])) continue;
         const tags = mergeList(before[key] ?? [], day[key] ?? [], other[key] ?? []);
         merged[key] = tags.length ? tags : undefined;
       }
