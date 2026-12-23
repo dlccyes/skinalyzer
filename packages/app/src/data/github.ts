@@ -996,6 +996,13 @@ export async function pullFromGitHub(): Promise<{ changed: boolean; message: str
         return saveTrack(rec.id, ext, text);
       };
 
+      const trackFileChanged = (local: SkiSessionRecord, remote: SkiSessionRecord): boolean =>
+        !remote.manual &&
+        (local.startTime !== remote.startTime ||
+          local.totalDuration !== remote.totalDuration ||
+          local.maxAlt !== remote.maxAlt ||
+          local.minAlt !== remote.minAlt);
+
       let added = 0;
       let updated = 0;
       let removed = 0;
@@ -1013,7 +1020,10 @@ export async function pullFromGitHub(): Promise<{ changed: boolean; message: str
             const trackRef = await downloadTrackFor(rec);
             return { ...rec, trackRef };
           }
-          const trackRef = existing.trackRef || (await downloadTrackFor(rec));
+          const trackRef =
+            !existing.trackRef || trackFileChanged(existing, rec)
+              ? await downloadTrackFor(rec)
+              : existing.trackRef;
           const { trackRef: _a, ...prevMeta } = existing;
           const { trackRef: _b, ...nextMeta } = rec;
           if (JSON.stringify(prevMeta) !== JSON.stringify(nextMeta)) {
@@ -1043,14 +1053,18 @@ export async function pullFromGitHub(): Promise<{ changed: boolean; message: str
         const stillClean = !localPending && !hasPendingGitHubBackup(doc);
         if (stillClean && remoteNewer) {
           const remoteById = new Map(index.sessions.map((s) => [s.id, s]));
-          doc.sessions = doc.sessions.map((local) => {
+          doc.sessions = await runPool(doc.sessions, BLOB_CONCURRENCY, async (local) => {
             const remote = remoteById.get(local.id);
             if (!remote) return local;
             const { trackRef: _a, ...prevMeta } = local;
             const { trackRef: _b, ...nextMeta } = remote;
             if (JSON.stringify(prevMeta) !== JSON.stringify(nextMeta)) {
               updated++;
-              return { ...remote, trackRef: local.trackRef };
+              const trackRef =
+                !local.trackRef || trackFileChanged(local, remote)
+                  ? await downloadTrackFor(remote)
+                  : local.trackRef;
+              return { ...remote, trackRef };
             }
             return local;
           });
