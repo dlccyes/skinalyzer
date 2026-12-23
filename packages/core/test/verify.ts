@@ -817,8 +817,35 @@ function makeSyntheticSkiDay(): string {
 
   const climb: Leg = [400, 200, 40];
   const traverse: Leg = [1200, 900, 72];
-  assert.equal(skinTour([traverse]).hikes.length, 0, "A shallow leg alone stays idle");
-  assert.equal(skinTour([climb, traverse]).hikes.length, 1, "A larger rejected leg must not hide a climb");
+  const flatWalk: Leg = [480, 340, -6];
+  const shortWalk: Leg = [140, 100, 0];
+  const fastShuttle: Leg = [400, 1000, 0];
+  assert.equal(skinTour([traverse]).hikes.length, 1, "A sustained walking traverse counts as a hike");
+  assert.equal(skinTour([flatWalk]).hikes.length, 1, "A long flat walking traverse counts as a hike");
+  assert.equal(skinTour([shortWalk]).hikes.length, 0, "A short base-area walk stays idle");
+  assert.equal(skinTour([fastShuttle]).hikes.length, 0, "A fast flat glide/shuttle stays idle");
+  // Meandering back-and-forth around a lodge or lift corral (low straightness ratio) stays idle.
+  {
+    const fixes: Fix[] = [];
+    let time = Date.UTC(2026, 1, 28, 18);
+    let lat = 38.7;
+    let alt = 2800;
+    const step = (seconds: number, metres: number, gain: number) => {
+      time += seconds * 1000;
+      lat += metres / 111_200;
+      alt += gain;
+      fixes.push({ time, lat, lon: -120, alt });
+    };
+    for (let i = 0; i < 100; i++) step(2, 15, -4);
+    for (let lap = 0; lap < 3; lap++) {
+      for (let i = 0; i < 40; i++) step(2, 1.8, 0);
+      for (let i = 0; i < 20; i++) step(2, -1.5, 0);
+    }
+    for (let i = 0; i < 100; i++) step(2, 15, -4);
+    const meander = analyzeTrack({ meta: { source: "gpx" }, fixes });
+    assert.equal(meander.hikes.length, 0, "Meandering lodge/corral pacing stays idle");
+  }
+  assert.equal(skinTour([climb, shortWalk]).hikes.length, 1, "A rejected walk must not hide a climb");
   const crossing = skinTour([climb], true);
   assert.equal(crossing.hikes.length, 1);
   assert.ok(Math.abs(crossing.stats.timeHiking - 820) < 10, "Include both flat approaches and exclude GPS jitter");
@@ -835,7 +862,7 @@ function makeSyntheticSkiDay(): string {
   for (let i = 1; i < tour.phases.length; i++) {
     assert.equal(tour.phases[i].startIdx, tour.phases[i - 1].endIdx);
   }
-  assert.equal(skinTour([climb, [1200, 1800, 72], climb]).hikes.length, 2, "Combined pitch still matters");
+  assert.equal(skinTour([climb, [1200, 2400, 72], climb]).hikes.length, 2, "Faster-than-walking leg stays idle");
   // A rope tow can climb fast enough for a lift on average while its steep
   // section alone falls short of the minimum lift gain.
   assert.equal(skinTour([[140, 210, 38]]).hikes.length, 0, "A rope tow is not a hike");

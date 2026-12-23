@@ -633,6 +633,116 @@ export function detectPhases(
   };
 
   const pushGapPhases = (sIdx: number, eIdx: number) => {
+    const minFlatTraverseDur = 120;
+    const minFlatTraverseStraight = 150;
+    const minFlatTraverseSpeed = 0.25;
+    const flatTraverseBridgeSec = 180;
+
+    // Detect long sustained walking-speed flat/gentle traverses inside idle gaps
+    // (e.g. ridge traverses like Alpine High Traverse) without capturing lift queues,
+    // stationary GPS jitter, short base-area walks, rope tows, or fast glides/shuttles.
+    const pushFlatTraversesOrStops = (subS: number, subE: number) => {
+      if (subE <= subS) return;
+      const len = subE - subS + 1;
+      const isWalk = new Uint8Array(len);
+      for (let i = subS; i < subE; i++) {
+        let j = i;
+        let dropout = false;
+        while (j < subE && d.t[j] - d.t[i] < GAP_BREAK_SEC) {
+          if (d.dt[j + 1] > GAP_BREAK_SEC) {
+            dropout = true;
+            break;
+          }
+          j++;
+        }
+        if (dropout) continue;
+        const dt = d.t[j] - d.t[i];
+        if (dt < 15) continue;
+        const dist = d.cumDist[j] - d.cumDist[i];
+        const progress = haversine(fixes[i].lat, fixes[i].lon, fixes[j].lat, fixes[j].lon);
+        const dAlt = d.smoothAlt[j] - d.smoothAlt[i];
+        if (
+          progress >= minFlatTraverseSpeed * dt &&
+          dist <= maxHikeSpeed * dt &&
+          Math.abs(dAlt) <= LIFT_VARIO_THRESHOLD * dt
+        ) {
+          for (let k = i; k <= j; k++) isWalk[k - subS] = 1;
+        }
+      }
+
+      const rawWalks: [number, number][] = [];
+      for (let k = 0; k < len; ) {
+        if (!isWalk[k]) { k++; continue; }
+        let m = k;
+        while (m + 1 < len && isWalk[m + 1]) m++;
+        rawWalks.push([subS + k, subS + m]);
+        k = m + 1;
+      }
+
+      const mergedWalks: [number, number][] = [];
+      for (const [a, b] of rawWalks) {
+        if (mergedWalks.length > 0) {
+          const prev = mergedWalks[mergedWalks.length - 1];
+          const gapT = d.t[a] - d.t[prev[1]];
+          let hasDropout = false;
+          for (let k = prev[1] + 1; k <= a; k++) {
+            if (d.dt[k] > UNRECORDED_LIFT_GAP_SEC) {
+              hasDropout = true;
+              break;
+            }
+          }
+          if (!hasDropout && gapT <= flatTraverseBridgeSec) {
+            prev[1] = b;
+            continue;
+          }
+        }
+        mergedWalks.push([a, b]);
+      }
+
+      let cur = subS;
+      for (const [rawS, rawE] of mergedWalks) {
+        let wS = rawS;
+        const wE = rawE;
+        const dur = d.t[wE] - d.t[wS];
+        const dist = d.cumDist[wE] - d.cumDist[wS];
+        const straight = haversine(fixes[wS].lat, fixes[wS].lon, fixes[wE].lat, fixes[wE].lon);
+        const avgSpeed = dur > 0 ? dist / dur : 0;
+        let maxClimb = 0;
+        let runMin = d.smoothAlt[wS];
+        for (let k = wS + 1; k <= wE; k++) {
+          const a = d.smoothAlt[k];
+          if (a < runMin) runMin = a;
+          else if (a - runMin > maxClimb) maxClimb = a - runMin;
+        }
+        const netClimb = Math.max(0, d.smoothAlt[wE] - d.smoothAlt[wS]);
+        const climbRate = dur > 0 ? netClimb / dur : 0;
+        if (avgSpeed >= MIN_LIFT_SPEED_MS && climbRate > LIFT_VARIO_THRESHOLD) continue;
+        if (
+          dur < minFlatTraverseDur ||
+          straight < minFlatTraverseStraight ||
+          dist < straight * 0.7 ||
+          straight < dist * 0.5 ||
+          avgSpeed < minFlatTraverseSpeed ||
+          avgSpeed > maxHikeSpeed
+        ) {
+          continue;
+        }
+        // Snap tiny chair-unload micro-gaps (< 20s, no GPS dropout) at the start
+        // of the gap into the traverse to avoid noisy 10-second idle stops.
+        if (cur === subS && subS === sIdx && wS > cur && d.t[wS] - d.t[cur] < 20) {
+          let hasGap = false;
+          for (let k = cur + 1; k <= wS; k++) {
+            if (d.dt[k] > UNRECORDED_LIFT_GAP_SEC) { hasGap = true; break; }
+          }
+          if (!hasGap) wS = cur;
+        }
+        if (cur < wS) stops.push(makeStop(cur, wS));
+        pushHike(wS, wE, maxClimb);
+        cur = wE;
+      }
+      if (cur < subE) stops.push(makeStop(cur, subE));
+    };
+
     const climbs = [];
     let start = sIdx;
     for (let k = sIdx + 1; k <= eIdx + 1; k++) {
@@ -665,11 +775,11 @@ export function detectPhases(
       const end = leg.blockEnd === eIdx && d.t[eIdx] - d.t[leg.end] < cfg.minStopDurationSec ? eIdx : leg.end;
       const hS = traverseEdge(start, leg.blockStart);
       const hE = traverseEdge(end, leg.blockEnd);
-      if (cursor < hS) stops.push(makeStop(cursor, hS));
+      if (cursor < hS) pushFlatTraversesOrStops(cursor, hS);
       pushHike(hS, hE, Math.max(0, d.smoothAlt[end] - d.smoothAlt[start]));
       cursor = hE;
     }
-    if (cursor < eIdx) stops.push(makeStop(cursor, eIdx));
+    if (cursor < eIdx) pushFlatTraversesOrStops(cursor, eIdx);
   };
 
   for (let i = 1; i < activeSegs.length; i++) {
