@@ -110,10 +110,28 @@ assert.deepEqual(withRecords([{ ...older, isDemo: true }, track(1, 0, 0), track(
   .map(r => r.record), ["", "", "speed"]);
 console.log("Personal records use prior sessions across resorts, independent of import order and filters: PASS");
 const vertical = [0, 1500, 1400, 1700, 1700].map((totalVerticalDrop, i) => ({
-  ...track(i, 0, 0), totalVerticalDrop, totalVerticalGain: 3000 - i, longestRunVert: 100 + i,
+  ...track(i, 0, 0), totalVerticalDrop, totalVerticalGain: 3000 - i,
 }));
 assert.deepEqual(withRecords(vertical).map(r => r.record), ["", "vert", "", "vert", ""]);
 assert.deepEqual(personalBests(vertical).map(b => [b.label, b.track.id, b.value]), [["vert", "3", 1700]]);
+const runRecords = [
+  { ...track(1, 0, 0), skiDistance: 5000, totalVerticalDrop: 1200, longestRunDist: 1800, longestRunVert: 420 },
+  { ...track(2, 0, 0), skiDistance: 4000, totalVerticalDrop: 1000, longestRunDist: 2400, longestRunVert: 380 },
+  { ...track(3, 0, 0), skiDistance: 4500, totalVerticalDrop: 1100, longestRunDist: 2100, longestRunVert: 550 },
+  { ...track(4, 0, 0), skiDistance: 4500, totalVerticalDrop: 1100, longestRunDist: 2400, longestRunVert: 550 },
+];
+assert.deepEqual(withRecords(runRecords).map(r => r.record), [
+  "run dist, run vert, dist, vert",
+  "run dist",
+  "run vert",
+  "",
+]);
+assert.deepEqual(personalBests(runRecords).map(b => [b.label, b.track.id, b.value]), [
+  ["run dist", "2", 2400],
+  ["run vert", "3", 550],
+  ["dist", "1", 5000],
+  ["vert", "1", 1200],
+]);
 const terrainDay = (day: number, timeSkiing: number, skiDistance: number, black: number, db: number) => ({
   ...track(day, 0, 0), timeSkiing, skiDistance,
   trailAnalysis: {

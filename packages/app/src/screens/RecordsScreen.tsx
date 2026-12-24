@@ -9,15 +9,28 @@ import { DriveSyncPill } from "../components/DriveSyncPill";
 import { RecordLabel } from "../components/RecordLabels";
 import { analyzeWithSettings } from "../data/analyze";
 import { loadDb, onDbChanged } from "../data/db";
-import { personalBests, type PersonalBest } from "../data/filter";
+import { personalBests, type PersonalBest, type RecordType } from "../data/filter";
 import type { Settings } from "../data/model";
 import { readTrack } from "../data/trackStore";
 import { usePageScroll } from "../usePageScroll";
+
+const RUN_RECORD_FIELD: Partial<Record<RecordType, "maxSpeed" | "maxPitchDeg" | "distance" | "verticalDrop">> = {
+  speed: "maxSpeed",
+  pitch: "maxPitchDeg",
+  "run dist": "distance",
+  "run vert": "verticalDrop",
+};
+
+function isRunRecord(label: RecordType): boolean {
+  return label in RUN_RECORD_FIELD;
+}
 
 function displayBest({ label, value }: PersonalBest, fmt: UnitFormatter) {
   switch (label) {
     case "speed": return ["Max speed", fmt.speed(value)];
     case "pitch": return ["Max pitch", fmt.pitch(value)];
+    case "run dist": return ["Longest run", fmt.distance(value)];
+    case "run vert": return ["Highest vert run", fmt.vertical(value)];
     case "ski time": return ["Ski time", formatDuration(value, true)];
     case "dist": return ["Ski distance", fmt.distance(value)];
     case "vert": return ["Vertical drop", fmt.vertical(value)];
@@ -26,8 +39,13 @@ function displayBest({ label, value }: PersonalBest, fmt: UnitFormatter) {
 }
 
 function runContext({ label, value, track }: PersonalBest, runs: RunPhase[]) {
-  const field = label === "speed" ? "maxSpeed" : "maxPitchDeg";
-  const run = runs.find(r => r[field] === value);
+  const field = RUN_RECORD_FIELD[label];
+  if (!field) return "Whole track";
+  let run = runs.find(r => r[field] === value);
+  if (!run && runs.length > 0) {
+    const top = runs.reduce((best, r) => (r[field] > best[field] ? r : best), runs[0]);
+    if (Math.abs(top[field] - value) <= value * 0.01) run = top;
+  }
   if (!run) return "Run unavailable";
   const prefix = `Run ${run.index}`;
   const analysis = track.trailAnalysis;
@@ -56,8 +74,8 @@ export function RecordsScreen() {
       setBests(records);
       setContexts({});
 
-      // Only speed and pitch belong to a run. Read at most two winning GPX files.
-      const peaks = records.filter(b => b.label === "speed" || b.label === "pitch");
+      // Only single-run records belong to a specific run. Read each winning GPX at most once.
+      const peaks = records.filter(b => isRunRecord(b.label));
       for (const id of new Set(peaks.map(b => b.track.id))) {
         const winners = peaks.filter(b => b.track.id === id);
         const { track } = winners[0];
@@ -113,7 +131,7 @@ export function RecordsScreen() {
                   <h2>{title}<strong>{value}</strong></h2>
                   <div>{resort}</div>
                   <div className="record-context">
-                    {label === "speed" || label === "pitch" ? contexts[label] ?? "Finding run…" : "Whole track"}
+                    {isRunRecord(label) ? contexts[label] ?? "Finding run…" : "Whole track"}
                   </div>
                   <footer>
                     <span>{date} · {formatClockHM(track.startTime, tz)}</span>
