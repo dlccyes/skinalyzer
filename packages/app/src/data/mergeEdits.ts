@@ -39,6 +39,17 @@ export function mergeEdits(base: Snapshot, local: Snapshot, stored: Snapshot) {
     const before = base.settings[key], here = local.settings[key], latest = stored.settings[key];
     if (before && here && latest) settings[key] = mergeList(before, here, latest);
   }
+  if (base.settings.resortRatings || local.settings.resortRatings || stored.settings.resortRatings) {
+    const mergedRatings = mergeFields(
+      base.settings.resortRatings ?? {},
+      local.settings.resortRatings ?? {},
+      stored.settings.resortRatings ?? {},
+    );
+    for (const k of Object.keys(mergedRatings)) {
+      if (mergedRatings[k] === undefined) delete mergedRatings[k];
+    }
+    settings.resortRatings = Object.keys(mergedRatings).length ? mergedRatings : undefined;
+  }
 
   const previous = new Map(base.sessions.map(s => [s.id, s]));
   const latest = new Map(stored.sessions.map(s => [s.id, s]));

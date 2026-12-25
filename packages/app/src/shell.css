@@ -1928,3 +1928,339 @@ body:has(.picker-panel[open]) { overflow: hidden; }
 .empty-sub {
   font-size: 13px;
 }
+
+/* ── Resort ratings (card badges, detail editor, comparison matrix) ──────── */
+.resort-card-badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.resort-rating-badge {
+  display: inline-flex;
+  align-items: center;
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(56, 189, 248, 0.14);
+  color: var(--clr-accent);
+  white-space: nowrap;
+}
+.resort-rating-badge.rating-high {
+  background: rgba(74, 222, 128, 0.15);
+  color: #4ade80;
+}
+.resort-rating-badge.rating-mid {
+  background: rgba(56, 189, 248, 0.15);
+  color: #38bdf8;
+}
+.resort-rating-badge.rating-low {
+  background: rgba(251, 146, 60, 0.15);
+  color: #fb923c;
+}
+.resort-rating-badge-sub {
+  font-weight: 500;
+  opacity: 0.78;
+}
+
+.rating-high { color: #4ade80; }
+.rating-mid { color: #38bdf8; }
+.rating-low { color: #fb923c; }
+
+.resort-rating-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.rating-summary-strip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  padding: 0 16px;
+}
+.rating-kpi {
+  background: var(--clr-bg);
+  border: 1px solid var(--clr-border);
+  border-radius: 10px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.rating-kpi-val {
+  font-size: 22px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+}
+.rating-kpi-lbl {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--clr-text);
+}
+.rating-kpi-sub {
+  font-size: 11px;
+  color: var(--clr-muted);
+}
+
+.rating-bars-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 18px;
+  padding: 0 16px 16px;
+}
+.rating-bar-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.rating-bar-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12.5px;
+}
+.rating-bar-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--clr-text);
+  font-weight: 500;
+  min-width: 0;
+}
+.rating-weight-pill {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--clr-muted);
+  background: var(--clr-bg);
+  border: 1px solid var(--clr-border);
+  border-radius: 999px;
+  padding: 0 6px;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+}
+.rating-bar-val {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  font-size: 13px;
+}
+.rating-bar-track {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--clr-bg);
+  border: 1px solid var(--clr-border);
+  overflow: hidden;
+}
+.rating-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--clr-accent);
+  transition: width 0.15s ease;
+}
+.rating-bar-fill.rating-high { background: #4ade80; }
+.rating-bar-fill.rating-mid { background: #38bdf8; }
+.rating-bar-fill.rating-low { background: #fb923c; }
+
+.rating-empty-hint {
+  padding: 0 16px 16px;
+  font-size: 13px;
+  color: var(--clr-muted);
+}
+
+.rating-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 0 16px 16px;
+}
+.rating-edit-personal {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--clr-bg);
+  border: 1px solid var(--clr-border);
+}
+.rating-edit-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 14px;
+}
+.rating-edit-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 9px 11px;
+  border-radius: 10px;
+  background: var(--clr-bg);
+  border: 1px solid var(--clr-border);
+}
+.rating-edit-row-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.rating-edit-cat-info {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.rating-edit-cat-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--clr-text);
+}
+.rating-edit-cat-desc {
+  font-size: 11px;
+  color: var(--clr-muted);
+}
+.rating-stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.rating-step-btn {
+  min-width: 26px;
+  padding: 2px 6px;
+  font-weight: 700;
+}
+.rating-clear-btn {
+  padding: 2px 5px;
+  opacity: 0.7;
+}
+.rating-num-input {
+  width: 52px;
+  text-align: center;
+  font-size: 13.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  font-family: inherit;
+  color: var(--clr-text);
+  background: var(--clr-surface);
+  border: 1px solid var(--clr-border);
+  border-radius: 7px;
+  padding: 4px 4px;
+  outline: none;
+}
+.rating-num-input:focus {
+  border-color: var(--clr-accent);
+}
+.rating-slider {
+  width: 100%;
+  accent-color: var(--clr-accent);
+  margin: 0;
+  cursor: pointer;
+}
+.rating-edit-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.rating-reset-btn {
+  margin-left: auto;
+  color: var(--clr-muted);
+}
+
+.ratings-table-card {
+  overflow: hidden;
+}
+.ratings-matrix-table th,
+.ratings-matrix-table td {
+  white-space: nowrap;
+  padding: 8px 10px;
+}
+.ratings-th-weight {
+  display: block;
+  font-size: 10px;
+  font-weight: 500;
+  color: var(--clr-muted);
+  margin-top: 1px;
+}
+.ratings-col-sticky {
+  position: sticky;
+  left: 0;
+  background: var(--clr-surface);
+  z-index: 2;
+  border-right: 1px solid var(--clr-border);
+}
+thead .ratings-col-sticky {
+  z-index: 3;
+}
+.ratings-row-clickable {
+  cursor: pointer;
+}
+.ratings-row-clickable:hover td,
+.ratings-row-clickable:focus-visible td {
+  background: rgba(56, 189, 248, 0.08);
+}
+.ratings-row-clickable:hover .ratings-col-sticky,
+.ratings-row-clickable:focus-visible .ratings-col-sticky {
+  background: var(--clr-surface);
+}
+.ratings-resort-cell {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+  max-width: 180px;
+}
+.ratings-resort-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ratings-partial-tag {
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--clr-muted);
+  background: var(--clr-bg);
+  border: 1px solid var(--clr-border);
+  border-radius: 999px;
+  padding: 0 5px;
+  flex-shrink: 0;
+}
+.ratings-score-cell {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 640px) {
+  .rating-summary-strip {
+    gap: 6px;
+    padding: 0 12px;
+  }
+  .rating-kpi {
+    padding: 8px 9px;
+  }
+  .rating-kpi-val {
+    font-size: 19px;
+  }
+  .rating-bars-grid,
+  .rating-edit-grid {
+    grid-template-columns: 1fr;
+    padding-left: 12px;
+    padding-right: 12px;
+  }
+  .rating-editor {
+    padding: 0 12px 14px;
+  }
+  .rating-num-input {
+    font-size: 16px;
+    width: 58px;
+  }
+  .ratings-resort-cell {
+    max-width: 135px;
+  }
+}

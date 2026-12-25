@@ -1,6 +1,8 @@
 import type { AnalyzeOptions, SkiSessionRecord } from "@skinalyzer/core";
+import type { ResortRating } from "./resortRatings";
 export type { SkiSessionRecord };
 export { ANALYSIS_VERSION } from "@skinalyzer/core";
+export type { ResortRating, ResortRatingCategory, ResortRatingSummary } from "./resortRatings";
 
 export const DB_SCHEMA_VERSION = 4;
 
@@ -92,6 +94,8 @@ export interface Settings {
   resorts: string[];
   /** Optional map of official resort name -> user-chosen display alias (e.g. "Palisades Tahoe" -> "Palisades"). */
   resortAliases?: Record<string, string>;
+  /** Optional map of official resort name -> user resort ratings (personal + weighted category scores). */
+  resortRatings?: Record<string, ResortRating>;
   /** User-manageable activity options (defaults: ski, snowboard, backcountry). */
   activities?: string[];
   /** User-manageable gear options (single-select; seeded from sessions). */

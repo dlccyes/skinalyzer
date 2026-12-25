@@ -249,3 +249,35 @@ assert.equal((await pullFromGitHub()).changed, true);
 assert.equal(doc.sessions[0].weatherMeta?.tempMaxC, 3);
 assert.equal(writeRequests, writesBefore);
 console.log("Reordered keys cause no backup writes or false updates on first pull and fast-forward: PASS");
+
+// Concurrent edits to different resorts' ratings merge without overwriting each other.
+{
+  const rBase = { settings: { resortRatings: { Heavenly: { personal: 8, scores: { scenery: 10 } } } }, sessions: [] };
+  const rLocal = {
+    settings: {
+      resortRatings: {
+        Heavenly: { personal: 8, scores: { scenery: 10 } },
+        Snowbird: { personal: 9.0, scores: { expertTerrain: 10 } },
+      },
+    },
+    sessions: [],
+  };
+  const rRemote = {
+    settings: {
+      resortRatings: {
+        Heavenly: { personal: 8.5, scores: { scenery: 10 } },
+        "Palisades Tahoe": { scores: { expertTerrain: 10 } },
+      },
+    },
+    sessions: [],
+  };
+  const rMerged = mergeEdits(rBase, rLocal, rRemote);
+  assert.deepEqual(rMerged.settings.resortRatings, {
+    Heavenly: { personal: 8.5, scores: { scenery: 10 } },
+    "Palisades Tahoe": { scores: { expertTerrain: 10 } },
+    Snowbird: { personal: 9.0, scores: { expertTerrain: 10 } },
+  });
+  await saveSettings({ resortRatings: rLocal.settings.resortRatings }, { markDirty: true });
+  assert.deepEqual(JSON.parse(stored).settings.resortRatings, rLocal.settings.resortRatings);
+  console.log("Resort ratings saveSettings persistence and concurrent per-resort merge: PASS");
+}

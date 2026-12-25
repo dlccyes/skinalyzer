@@ -17,6 +17,8 @@ import { backfillMissingTrailAnalyses, needsTrailBackfill } from "../data/trailM
 import type { Settings, SkiSessionRecord } from "../data/model";
 import { SectionJumper } from "../components/SectionJumper";
 import { DriveSyncPill } from "../components/DriveSyncPill";
+import { ResortRatingCard } from "../components/ResortRatingCard";
+import type { ResortRating } from "../data/resortRatings";
 
 export function ResortDetailScreen() {
   const { name } = useParams<{ name: string }>();
@@ -227,6 +229,20 @@ export function ResortDetailScreen() {
     }
   };
 
+  const handleSaveRating = async (nextRating: ResortRating | undefined) => {
+    if (!settings) return;
+    const nextRatings = { ...(settings.resortRatings ?? {}) };
+    if (!nextRating) {
+      delete nextRatings[officialName];
+    } else {
+      nextRatings[officialName] = nextRating;
+    }
+    await saveSettings(
+      { resortRatings: Object.keys(nextRatings).length > 0 ? nextRatings : undefined },
+      { markDirty: true },
+    );
+  };
+
   const handleBackfill = async () => {
     if (trailMatchBusy || backfillCount <= 0) return;
     setTrailMatchBusy({ done: 0, total: backfillCount });
@@ -323,6 +339,14 @@ export function ResortDetailScreen() {
             </div>
           )}
         </div>
+
+        {/* Resort rating card (editable, works even before sessions exist) */}
+        {settings && (
+          <ResortRatingCard
+            rating={settings.resortRatings?.[officialName]}
+            onSave={handleSaveRating}
+          />
+        )}
 
         {resortSessions.length === 0 ? (
           <div className="empty-state">

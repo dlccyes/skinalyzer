@@ -5,6 +5,12 @@ import { groupBreakdown, UNKNOWN_KEY } from "../src/data/breakdown";
 import { applyFilters, personalBests, withRecords } from "../src/data/filter";
 import { loadDb, saveDb } from "../src/data/db";
 import { moveOption, optionActions, optionId, removalImpact } from "../src/data/options";
+import {
+  compareResortRatings,
+  computeResortRatingSummary,
+  RESORT_RATING_CATEGORIES,
+  sanitizeResortRating,
+} from "../src/data/resortRatings";
 
 let stored = JSON.stringify({
   schemaVersion: 4,
@@ -184,3 +190,54 @@ assert.deepEqual(
   ["steep"],
 );
 console.log("Session avgPitchDeg derivation and filtering: PASS");
+
+// Resort rating weights, Airtable formula fidelity, sanitization, and sorting
+{
+  const weightSum = RESORT_RATING_CATEGORIES.reduce((s, c) => s + c.weight, 0);
+  assert.ok(Math.abs(weightSum - 1) < 1e-9, `Expected weights to sum to 1, got ${weightSum}`);
+
+  const l3v = computeResortRatingSummary({
+    personal: 9.5,
+    scores: {
+      scenery: 10, expertTerrain: 9, terrainVariety: 6, snowQuality: 9, effectiveSize: 10,
+      navigation: 7, lifts: 10, crowds: 5, lodges: 10, village: 10, town: 10,
+    },
+  });
+  assert.equal(l3v.weightedAverage?.toFixed(1), "8.8");
+  assert.equal(l3v.average?.toFixed(1), "8.7");
+  assert.equal(l3v.filledCount, 11);
+
+  const partial = computeResortRatingSummary({
+    scores: { expertTerrain: 10, crowds: 1, lodges: 5, village: 8, town: 7 },
+  });
+  assert.equal(partial.weightedAverage?.toFixed(1), "2.8");
+  assert.equal(partial.average?.toFixed(1), "6.2");
+  assert.equal(partial.filledCount, 5);
+  assert.equal(partial.personal, null);
+
+  const withZero = computeResortRatingSummary({
+    personal: 7.5,
+    scores: {
+      scenery: 7, expertTerrain: 9, terrainVariety: 7, snowQuality: 6, effectiveSize: 6,
+      navigation: 7, lifts: 4, crowds: 9, lodges: 3, village: 3, town: 0,
+    },
+  });
+  assert.equal(withZero.weightedAverage?.toFixed(1), "7.2");
+  assert.equal(withZero.average?.toFixed(1), "5.5");
+  assert.equal(withZero.filledCount, 11);
+
+  const empty = computeResortRatingSummary(undefined);
+  assert.equal(empty.weightedAverage, null);
+  assert.equal(empty.average, null);
+  assert.equal(empty.hasAny, false);
+
+  assert.equal(sanitizeResortRating({ scores: {} }), undefined);
+  assert.deepEqual(
+    sanitizeResortRating({ personal: 11.44, scores: { scenery: -2, town: 0, lifts: 7.6 } }),
+    { personal: 10, scores: { scenery: 0, lifts: 8, town: 0 } },
+  );
+
+  assert.ok(compareResortRatings(l3v, withZero) < 0);
+  assert.ok(compareResortRatings(partial, empty) < 0);
+  console.log("Resort rating weighted formula, partial scores, sanitization and sort: PASS");
+}

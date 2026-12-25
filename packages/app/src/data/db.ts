@@ -18,6 +18,7 @@ import {
   migrateLegacySettings,
 } from "./model";
 import { mergeEdits, sameJson } from "./mergeEdits";
+import { sanitizeResortRating } from "./resortRatings";
 import { getPlatform } from "../platform";
 
 let cache: DbDocument | null = null;
@@ -119,6 +120,25 @@ function canonicalizeDbResorts(doc: DbDocument): boolean {
     }
     if (aliasChanged) {
       doc.settings.resortAliases = nextAliases;
+      changed = true;
+    }
+  }
+
+  if (doc.settings.resortRatings) {
+    const nextRatings: NonNullable<Settings["resortRatings"]> = {};
+    let ratingChanged = false;
+    for (const [k, v] of Object.entries(doc.settings.resortRatings)) {
+      const normKey = normalizeResortName(k);
+      const clean = sanitizeResortRating(v);
+      if (!normKey || !clean) {
+        ratingChanged = true;
+        continue;
+      }
+      if (normKey !== k || !sameJson(clean, v)) ratingChanged = true;
+      nextRatings[normKey] = clean;
+    }
+    if (ratingChanged) {
+      doc.settings.resortRatings = Object.keys(nextRatings).length > 0 ? nextRatings : undefined;
       changed = true;
     }
   }
@@ -440,7 +460,7 @@ export async function saveSettings(patch: Partial<Settings>, opts?: { markDirty?
   // passes us an entire screen snapshot.
   const next = { ...doc.settings };
   for (const key of [
-    "columns", "filters", "sort", "units", "dateFormat", "resortAliases", "mapBase", "showPistes",
+    "columns", "filters", "sort", "units", "dateFormat", "resortAliases", "resortRatings", "mapBase", "showPistes",
     "minRunVertM", "minLiftVertM", "runBridgeGapSec", "liftBridgeGapSec", "stopSpeedMs", "minStopDurationSec",
   ] as const) {
     if (key in patch) Object.assign(next, { [key]: patch[key] });

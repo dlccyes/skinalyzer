@@ -18,13 +18,31 @@ import { groupBreakdown, UNKNOWN_KEY } from "../data/breakdown";
 import { ensureDemoSeeded } from "../data/demo";
 import { backfillMissingTrailAnalyses, needsTrailBackfill } from "../data/trailMap";
 import type { Settings, SkiSessionRecord } from "../data/model";
+import {
+  compareResortRatings,
+  computeResortRatingSummary,
+  formatRatingScore,
+  RESORT_RATING_CATEGORIES,
+  type ResortRating,
+  type ResortRatingCategory,
+  type ResortRatingSummary,
+} from "../data/resortRatings";
 import { AppTabs } from "../components/AppTabs";
 import { DriveSyncPill } from "../components/DriveSyncPill";
 
-type ResortSort = "days" | "vertical" | "recent" | "name";
+type ResortSort = "days" | "vertical" | "rating" | "recent" | "name";
+type ResortsView = "cards" | "ratings";
+type RatingTableSortKey = "name" | "personal" | "weighted" | "average" | ResortRatingCategory;
 
 function normalizeSearch(value: string): string {
   return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+}
+
+function ratingTierClass(score: number | null): string {
+  if (score === null) return "";
+  if (score >= 8) return "rating-high";
+  if (score >= 6) return "rating-mid";
+  return "rating-low";
 }
 
 interface ResortAggregate {
@@ -45,6 +63,8 @@ interface ResortAggregate {
   uniqueTrails: number;
   uniqueLifts: number;
   topTrails: NamedTrailStat[];
+  rating?: ResortRating;
+  ratingSummary: ResortRatingSummary;
 }
 
 export function ResortsScreen() {
@@ -52,7 +72,12 @@ export function ResortsScreen() {
   const [sessions, setSessions] = useState<SkiSessionRecord[]>([]);
   const [settings, setSettings] = useState<Settings | null>(null);
   const bodyRef = usePageScroll(Boolean(settings));
+  const [viewMode, setViewMode] = useViewState<ResortsView>("viewMode", "cards");
   const [sortBy, setSortBy] = useViewState<ResortSort>("sortBy", "days");
+  const [ratingSort, setRatingSort] = useViewState<{ key: RatingTableSortKey; dir: "asc" | "desc" }>(
+    "ratingSort",
+    { key: "weighted", dir: "desc" },
+  );
   const [chartMetric, setChartMetric] = useViewState<ResortMetric>("chartMetric", "vertical");
   const [seasonFilter, setSeasonFilter] = useViewState<string>("seasonFilter", "");
   const [searchQuery, setSearchQuery] = useViewState<string>("searchQuery", "");
@@ -86,6 +111,7 @@ export function ResortsScreen() {
 
   const resorts = useMemo<ResortAggregate[]>(() => {
     const aliases = settings?.resortAliases;
+    const ratingsMap = settings?.resortRatings;
     const map = new Map<string, { items: SkiSessionRecord[]; seasons: Set<string> }>();
 
     for (const s of filtered) {
@@ -103,6 +129,8 @@ export function ResortsScreen() {
     const list: ResortAggregate[] = [];
     for (const [officialName, bucket] of map) {
       const displayName = formatResortName(officialName, aliases);
+      const rating = ratingsMap?.[officialName];
+      const ratingSummary = computeResortRatingSummary(rating);
       let runs = 0;
       let lifts = 0;
       let verticalDrop = 0;
@@ -146,17 +174,20 @@ export function ResortsScreen() {
         uniqueTrails: aggTrails?.topTrails.length ?? 0,
         uniqueLifts: aggTrails?.topLifts.length ?? 0,
         topTrails: aggTrails?.topTrails.slice(0, 3) ?? [],
+        rating,
+        ratingSummary,
       });
     }
 
     list.sort((a, b) => {
       if (sortBy === "vertical") return b.verticalDrop - a.verticalDrop || b.days - a.days;
+      if (sortBy === "rating") return compareResortRatings(a.ratingSummary, b.ratingSummary) || b.days - a.days;
       if (sortBy === "recent") return b.lastVisit - a.lastVisit;
       if (sortBy === "name") return a.displayName.localeCompare(b.displayName);
       return b.days - a.days || b.verticalDrop - a.verticalDrop;
     });
     return list;
-  }, [filtered, settings?.resortAliases, sortBy]);
+  }, [filtered, settings?.resortAliases, settings?.resortRatings, sortBy]);
 
   const trimmedQuery = normalizeSearch(searchQuery.trim());
   const visibleResorts = useMemo(
@@ -166,6 +197,40 @@ export function ResortsScreen() {
         : resorts,
     [resorts, trimmedQuery],
   );
+
+  const ratingRows = useMemo(() => {
+    const valOf = (r: ResortAggregate, key: RatingTableSortKey): number | null => {
+      if (key === "personal") return r.ratingSummary.personal;
+      if (key === "weighted") return r.ratingSummary.weightedAverage;
+      if (key === "average") return r.ratingSummary.average;
+      if (key === "name") return null;
+      return r.rating?.scores?.[key] ?? null;
+    };
+    return [...visibleResorts].sort((a, b) => {
+      if (ratingSort.key === "name") {
+        const cmp = a.displayName.localeCompare(b.displayName);
+        return ratingSort.dir === "asc" ? cmp : -cmp;
+      }
+      const av = valOf(a, ratingSort.key);
+      const bv = valOf(b, ratingSort.key);
+      if (av === null && bv === null) return compareResortRatings(a.ratingSummary, b.ratingSummary) || b.days - a.days;
+      if (av === null) return 1;
+      if (bv === null) return -1;
+      if (av !== bv) return ratingSort.dir === "asc" ? av - bv : bv - av;
+      return compareResortRatings(a.ratingSummary, b.ratingSummary) || b.days - a.days;
+    });
+  }, [visibleResorts, ratingSort]);
+
+  const toggleRatingSort = (key: RatingTableSortKey) => {
+    setRatingSort((prev) =>
+      prev.key === key
+        ? { key, dir: prev.dir === "desc" ? "asc" : "desc" }
+        : { key, dir: key === "name" ? "asc" : "desc" },
+    );
+  };
+
+  const sortIndicator = (key: RatingTableSortKey) =>
+    ratingSort.key === key ? (ratingSort.dir === "desc" ? " ▾" : " ▴") : "";
 
   const fmt = useMemo(() => makeFormatter(settings?.units ?? "imperial"), [settings?.units]);
   const dateFormat = settings?.dateFormat ?? "ymd";
@@ -238,26 +303,47 @@ export function ResortsScreen() {
           </div>
 
           <div className="resorts-sort-group">
-            <span className="resorts-toolbar-label">Sort by</span>
-            <div className="metric-pills" role="group" aria-label="Sort resorts">
-              {(
-                [
-                  ["days", "Days"],
-                  ["vertical", "Vertical"],
-                  ["recent", "Recent"],
-                  ["name", "Name"],
-                ] as const
-              ).map(([k, label]) => (
-                <button
-                  key={k}
-                  type="button"
-                  className={`metric-pill${sortBy === k ? " active" : ""}`}
-                  onClick={() => setSortBy(k)}
-                >
-                  {label}
-                </button>
-              ))}
+            <div className="metric-pills" role="group" aria-label="Resorts view">
+              <button
+                type="button"
+                className={`metric-pill${viewMode === "cards" ? " active" : ""}`}
+                onClick={() => setViewMode("cards")}
+              >
+                Cards
+              </button>
+              <button
+                type="button"
+                className={`metric-pill${viewMode === "ratings" ? " active" : ""}`}
+                onClick={() => setViewMode("ratings")}
+              >
+                Ratings
+              </button>
             </div>
+            {viewMode === "cards" && (
+              <>
+                <span className="resorts-toolbar-label">Sort</span>
+                <div className="metric-pills" role="group" aria-label="Sort resorts">
+                  {(
+                    [
+                      ["days", "Days"],
+                      ["vertical", "Vertical"],
+                      ["rating", "Rating"],
+                      ["recent", "Recent"],
+                      ["name", "Name"],
+                    ] as const
+                  ).map(([k, label]) => (
+                    <button
+                      key={k}
+                      type="button"
+                      className={`metric-pill${sortBy === k ? " active" : ""}`}
+                      onClick={() => setSortBy(k)}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
           </div>
 
           {seasons.length > 1 && (
@@ -300,6 +386,91 @@ export function ResortsScreen() {
               <button type="button" className="btn btn-sm btn-ghost" onClick={() => setSearchQuery("")}>
                 Clear search
               </button>
+            </div>
+          </div>
+        ) : viewMode === "ratings" ? (
+          <div className="card ratings-table-card">
+            <div className="panel-title">
+              <span>Resort Ratings</span>
+              <span className="count">
+                {trimmedQuery
+                  ? `${ratingRows.length} of ${resorts.length} resorts`
+                  : `${ratingRows.filter((r) => r.ratingSummary.hasAny).length}/${ratingRows.length} rated · tap a resort to edit`}
+              </span>
+            </div>
+            <div className="table-scroll">
+              <table className="ratings-matrix-table">
+                <thead>
+                  <tr>
+                    <th className="sortable ratings-col-sticky" onClick={() => toggleRatingSort("name")}>
+                      Resort{sortIndicator("name")}
+                    </th>
+                    <th className="sortable" onClick={() => toggleRatingSort("personal")}>
+                      Personal{sortIndicator("personal")}
+                    </th>
+                    <th className="sortable" onClick={() => toggleRatingSort("weighted")}>
+                      Weighted{sortIndicator("weighted")}
+                    </th>
+                    <th className="sortable" onClick={() => toggleRatingSort("average")}>
+                      Avg{sortIndicator("average")}
+                    </th>
+                    {RESORT_RATING_CATEGORIES.map((cat) => (
+                      <th
+                        key={cat.key}
+                        className="sortable"
+                        title={`${cat.label} (${Math.round(cat.weight * 100)}%)${cat.description ? ` · ${cat.description}` : ""}`}
+                        onClick={() => toggleRatingSort(cat.key)}
+                      >
+                        <span>{cat.shortLabel}{sortIndicator(cat.key)}</span>
+                        <span className="ratings-th-weight">{Math.round(cat.weight * 100)}%</span>
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {ratingRows.map((r) => {
+                    const s = r.ratingSummary;
+                    return (
+                      <tr
+                        key={r.officialName}
+                        className="ratings-row-clickable"
+                        tabIndex={0}
+                        onClick={() => navigate(`/resorts/${encodeURIComponent(r.officialName)}`)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            navigate(`/resorts/${encodeURIComponent(r.officialName)}`);
+                          }
+                        }}
+                      >
+                        <td className="ratings-col-sticky ratings-resort-cell">
+                          <span className="ratings-resort-name">{r.displayName}</span>
+                          {s.filledCount > 0 && s.filledCount < s.totalCount && (
+                            <span className="ratings-partial-tag">{s.filledCount}/{s.totalCount}</span>
+                          )}
+                        </td>
+                        <td className={`ratings-score-cell ${ratingTierClass(s.personal)}`}>
+                          <b>{formatRatingScore(s.personal)}</b>
+                        </td>
+                        <td className={`ratings-score-cell ${ratingTierClass(s.weightedAverage)}`}>
+                          <b>{formatRatingScore(s.weightedAverage)}</b>
+                        </td>
+                        <td className="ratings-score-cell dim">
+                          {formatRatingScore(s.average)}
+                        </td>
+                        {RESORT_RATING_CATEGORIES.map((cat) => {
+                          const v = r.rating?.scores?.[cat.key];
+                          return (
+                            <td key={cat.key} className={`ratings-score-cell ${ratingTierClass(v ?? null)}`}>
+                              {v != null ? v : "—"}
+                            </td>
+                          );
+                        })}
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
             </div>
           </div>
         ) : (
@@ -361,9 +532,22 @@ export function ResortsScreen() {
                       <div className="resort-card-official">{r.officialName}</div>
                     )}
                   </div>
-                  <span className="resort-days-badge">
-                    {r.days} {r.days === 1 ? "day" : "days"}
-                  </span>
+                  <div className="resort-card-badges">
+                    {r.ratingSummary.hasAny && (
+                      <span
+                        className={`resort-rating-badge ${ratingTierClass(r.ratingSummary.weightedAverage ?? r.ratingSummary.personal)}`}
+                        title={`Weighted: ${formatRatingScore(r.ratingSummary.weightedAverage)} · Personal: ${formatRatingScore(r.ratingSummary.personal)}`}
+                      >
+                        ★ {formatRatingScore(r.ratingSummary.weightedAverage ?? r.ratingSummary.personal)}
+                        {r.ratingSummary.weightedAverage !== null && r.ratingSummary.personal !== null && (
+                          <span className="resort-rating-badge-sub"> · {r.ratingSummary.personal.toFixed(1)}</span>
+                        )}
+                      </span>
+                    )}
+                    <span className="resort-days-badge">
+                      {r.days} {r.days === 1 ? "day" : "days"}
+                    </span>
+                  </div>
                 </div>
 
                 <div className="resort-card-stats">
