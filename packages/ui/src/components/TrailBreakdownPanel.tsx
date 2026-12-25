@@ -25,9 +25,17 @@ export interface TrailBreakdownPanelProps {
   defaultListsCollapsed?: boolean;
   /** Optional click handler when a trail row is clicked (opens Trail Detail view). */
   onSelectTrail?: (trail: NamedTrailStat) => void;
+  /** Optional controlled search query (e.g. from the Trails screen toolbar). */
+  searchQuery?: string;
+  /** Optional callback for controlled search query changes. */
+  onSearchQueryChange?: (query: string) => void;
 }
 
 const DIFF_FILTERS: TrailDifficulty[] = ["easy", "intermediate", "advanced", "expert", "unmapped"];
+
+function normalizeSearch(value: string): string {
+  return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+}
 
 function computeAvgPitchDeg(verticalDropM: number, distanceM: number): number {
   if (verticalDropM <= 0 || distanceM <= 0) return 0;
@@ -44,12 +52,20 @@ export function TrailBreakdownPanel({
   flat = false,
   defaultListsCollapsed = false,
   onSelectTrail,
+  searchQuery: controlledSearch,
+  onSearchQueryChange,
 }: TrailBreakdownPanelProps) {
   const [showAllTrails, setShowAllTrails] = useViewState("expandedTrails", false);
   const [listsOpen, setListsOpen] = useState(!defaultListsCollapsed);
   const [diffFilter, setDiffFilter] = useViewState<TrailDifficulty | "all">("difficulty", "all");
   const [searchOpen, setSearchOpen] = useState(false);
-  const [searchQuery, setSearchQuery] = useState("");
+  const [localSearch, setLocalSearch] = useState("");
+  const isControlledSearch = controlledSearch !== undefined;
+  const searchQuery = isControlledSearch ? controlledSearch : localSearch;
+  const setSearchQuery = (q: string) => {
+    if (isControlledSearch) onSearchQueryChange?.(q);
+    else setLocalSearch(q);
+  };
 
   const topTrails = analysis?.topTrails ?? [];
   const topLifts = analysis?.topLifts ?? [];
@@ -60,16 +76,27 @@ export function TrailBreakdownPanel({
     return DIFF_FILTERS.filter((d) => present.has(d));
   }, [topTrails]);
 
-  const trimmedQuery = searchQuery.trim().toLowerCase();
+  const trimmedQuery = normalizeSearch(searchQuery.trim());
 
   const filteredTrails = useMemo(
     () =>
       topTrails.filter((t) => {
         if (diffFilter !== "all" && t.difficulty !== diffFilter) return false;
-        if (trimmedQuery && !t.name.toLowerCase().includes(trimmedQuery)) return false;
+        if (trimmedQuery) {
+          const hay = normalizeSearch(`${t.name} ${t.baseName ?? ""} ${t.resort ?? ""}`);
+          if (!hay.includes(trimmedQuery)) return false;
+        }
         return true;
       }),
     [topTrails, diffFilter, trimmedQuery],
+  );
+
+  const filteredLifts = useMemo(
+    () =>
+      trimmedQuery
+        ? topLifts.filter((l) => normalizeSearch(l.name).includes(trimmedQuery))
+        : topLifts,
+    [topLifts, trimmedQuery],
   );
 
   const hasMultiDay = useMemo(
@@ -105,7 +132,7 @@ export function TrailBreakdownPanel({
   );
 
   const trailSort = useSortableRows(filteredTrails, trailColumns, "trails");
-  const liftSort = useSortableRows(topLifts, liftColumns, "lifts");
+  const liftSort = useSortableRows(filteredLifts, liftColumns, "lifts");
 
   if (status === "idle" && !analysis && !actionSlot) return null;
 
@@ -154,7 +181,7 @@ export function TrailBreakdownPanel({
         )}
       </div>
 
-      {difficultyBreakdown.length > 0 && (
+      {difficultyBreakdown.length > 0 && !(isControlledSearch && trimmedQuery) && (
         <div className="trail-diff-section">
           <div className="trail-diff-bar" role="img" aria-label="Skiing time by trail difficulty">
             {difficultyBreakdown.map((item) => {
@@ -207,7 +234,34 @@ export function TrailBreakdownPanel({
 
           {listsOpen && (
             <div className="trail-stats-sections">
-              {topTrails.length > 0 && (
+              {trimmedQuery && filteredTrails.length === 0 && filteredLifts.length === 0 && (
+                <div className="trail-search-empty">
+                  <span>No trails or lifts match &ldquo;{searchQuery.trim()}&rdquo;</span>
+                  <div className="trail-search-empty-actions">
+                    {diffFilter !== "all" && (
+                      <button
+                        type="button"
+                        className="btn btn-xs btn-ghost"
+                        onClick={() => setDiffFilter("all")}
+                      >
+                        Clear difficulty filter
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="btn btn-xs btn-ghost"
+                      onClick={() => {
+                        setSearchQuery("");
+                        setSearchOpen(false);
+                      }}
+                    >
+                      Clear search
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {topTrails.length > 0 && (!trimmedQuery || filteredTrails.length > 0 || diffFilter !== "all") && (
                 <div className="trail-stats-section" data-jump="Trail stats">
                   <div className="trail-stats-header">
                     <div className="trail-stats-title">
@@ -219,14 +273,14 @@ export function TrailBreakdownPanel({
                       </span>
                     </div>
                     <div className="trail-stats-tools">
-                      {searchOpen || searchQuery ? (
+                      {!isControlledSearch && (searchOpen || searchQuery ? (
                         <div className="trail-search-box">
                           <input
                             type="search"
                             className="trail-search-input"
                             autoFocus
-                            placeholder="Search trails…"
-                            aria-label="Search trails"
+                            placeholder="Search trails or lifts…"
+                            aria-label="Search trails or lifts"
                             value={searchQuery}
                             onChange={(e) => setSearchQuery(e.target.value)}
                             onKeyDown={(e) => {
@@ -253,11 +307,11 @@ export function TrailBreakdownPanel({
                           type="button"
                           className="trail-filter-chip trail-search-btn"
                           onClick={() => setSearchOpen(true)}
-                          aria-label="Search trails"
+                          aria-label="Search trails or lifts"
                         >
                           🔍 Search
                         </button>
-                      )}
+                      ))}
                       {availableDiffs.length > 1 && (
                         <div className="trail-diff-filters" role="group" aria-label="Filter trails by difficulty">
                           <button
@@ -399,12 +453,16 @@ export function TrailBreakdownPanel({
                 </div>
               )}
 
-              {topLifts.length > 0 && (
+              {topLifts.length > 0 && (!trimmedQuery || filteredLifts.length > 0) && (
                 <div className="trail-stats-section" data-jump="Lift stats">
                   <div className="trail-stats-header">
                     <div className="trail-stats-title">
                       <span>Lifts Ridden</span>
-                      <span className="count">{topLifts.length} unique</span>
+                      <span className="count">
+                        {filteredLifts.length === topLifts.length
+                          ? `${topLifts.length} unique`
+                          : `${filteredLifts.length} of ${topLifts.length}`}
+                      </span>
                     </div>
                   </div>
                   <div className="table-scroll">

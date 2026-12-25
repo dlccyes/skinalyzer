@@ -22,6 +22,7 @@ export function TrailsScreen() {
   const bodyRef = usePageScroll(Boolean(settings));
   const [seasonFilter, setSeasonFilter] = useViewState<string>("seasonFilter", "");
   const [resortFilter, setResortFilter] = useViewState<string>("resortFilter", "");
+  const [searchQuery, setSearchQuery] = useViewState<string>("searchQuery", "");
   const [trailMatchBusy, setTrailMatchBusy] = useState<{ done: number; total: number } | null>(null);
 
   const reload = async () => {
@@ -121,33 +122,61 @@ export function TrailsScreen() {
 
       <div className="tab-screen-body" ref={bodyRef}>
         <div className="resorts-toolbar">
-          {seasons.length > 1 && (
-            <select
-              className="site-select resorts-season-select"
-              value={seasonFilter}
-              onChange={(e) => setSeasonFilter(e.target.value)}
-              aria-label="Filter by season"
-            >
-              <option value="">All seasons</option>
-              {seasons.map((s) => (
-                <option key={s} value={s}>{s}</option>
-              ))}
-            </select>
-          )}
-          {resorts.length > 1 && (
-            <select
-              className="site-select resorts-season-select"
-              value={resortFilter}
-              onChange={(e) => setResortFilter(e.target.value)}
-              aria-label="Filter by resort"
-            >
-              <option value="">All resorts</option>
-              {resorts.map((official) => (
-                <option key={official} value={official}>
-                  {formatResortName(official, settings?.resortAliases)}
-                </option>
-              ))}
-            </select>
+          <div className="tab-search-box">
+            <span className="tab-search-icon" aria-hidden="true">🔍</span>
+            <input
+              type="search"
+              className="tab-search-input"
+              placeholder="Search trails or lifts…"
+              aria-label="Search trails or lifts"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Escape") setSearchQuery("");
+              }}
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                className="btn btn-xs btn-ghost tab-search-clear"
+                aria-label="Clear trail search"
+                onClick={() => setSearchQuery("")}
+              >
+                ✕
+              </button>
+            )}
+          </div>
+          {(seasons.length > 1 || resorts.length > 1) && (
+            <div className="resorts-sort-group">
+              {seasons.length > 1 && (
+                <select
+                  className="site-select resorts-season-select"
+                  value={seasonFilter}
+                  onChange={(e) => setSeasonFilter(e.target.value)}
+                  aria-label="Filter by season"
+                >
+                  <option value="">All seasons</option>
+                  {seasons.map((s) => (
+                    <option key={s} value={s}>{s}</option>
+                  ))}
+                </select>
+              )}
+              {resorts.length > 1 && (
+                <select
+                  className="site-select resorts-season-select"
+                  value={resortFilter}
+                  onChange={(e) => setResortFilter(e.target.value)}
+                  aria-label="Filter by resort"
+                >
+                  <option value="">All resorts</option>
+                  {resorts.map((official) => (
+                    <option key={official} value={official}>
+                      {formatResortName(official, settings?.resortAliases)}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
           )}
         </div>
 
@@ -161,6 +190,8 @@ export function TrailsScreen() {
             analysis={analysis}
             status={trailMatchBusy ? "loading" : analysis ? "ready" : "idle"}
             fmt={fmt}
+            searchQuery={searchQuery}
+            onSearchQueryChange={setSearchQuery}
             onSelectTrail={(trail) => {
               const targetName = trail.baseName ?? trail.name;
               const params = new URLSearchParams();

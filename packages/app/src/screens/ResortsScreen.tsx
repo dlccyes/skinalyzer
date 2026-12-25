@@ -23,6 +23,10 @@ import { DriveSyncPill } from "../components/DriveSyncPill";
 
 type ResortSort = "days" | "vertical" | "recent" | "name";
 
+function normalizeSearch(value: string): string {
+  return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+}
+
 interface ResortAggregate {
   officialName: string;
   displayName: string;
@@ -51,6 +55,7 @@ export function ResortsScreen() {
   const [sortBy, setSortBy] = useViewState<ResortSort>("sortBy", "days");
   const [chartMetric, setChartMetric] = useViewState<ResortMetric>("chartMetric", "vertical");
   const [seasonFilter, setSeasonFilter] = useViewState<string>("seasonFilter", "");
+  const [searchQuery, setSearchQuery] = useViewState<string>("searchQuery", "");
   const [trailMatchBusy, setTrailMatchBusy] = useState<{ done: number; total: number } | null>(null);
 
   const reload = async () => {
@@ -153,6 +158,15 @@ export function ResortsScreen() {
     return list;
   }, [filtered, settings?.resortAliases, sortBy]);
 
+  const trimmedQuery = normalizeSearch(searchQuery.trim());
+  const visibleResorts = useMemo(
+    () =>
+      trimmedQuery
+        ? resorts.filter((r) => normalizeSearch(`${r.displayName} ${r.officialName}`).includes(trimmedQuery))
+        : resorts,
+    [resorts, trimmedQuery],
+  );
+
   const fmt = useMemo(() => makeFormatter(settings?.units ?? "imperial"), [settings?.units]);
   const dateFormat = settings?.dateFormat ?? "ymd";
   const chartData = useMemo(
@@ -198,6 +212,31 @@ export function ResortsScreen() {
 
       <div className="tab-screen-body" ref={bodyRef}>
         <div className="resorts-toolbar">
+          <div className="tab-search-box">
+            <span className="tab-search-icon" aria-hidden="true">🔍</span>
+            <input
+              type="search"
+              className="tab-search-input"
+              placeholder="Search resorts…"
+              aria-label="Search resorts"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Escape") setSearchQuery("");
+              }}
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                className="btn btn-xs btn-ghost tab-search-clear"
+                aria-label="Clear resort search"
+                onClick={() => setSearchQuery("")}
+              >
+                ✕
+              </button>
+            )}
+          </div>
+
           <div className="resorts-sort-group">
             <span className="resorts-toolbar-label">Sort by</span>
             <div className="metric-pills" role="group" aria-label="Sort resorts">
@@ -254,46 +293,61 @@ export function ResortsScreen() {
             <div className="empty-title">No resorts recorded yet</div>
             <div className="empty-sub">Import a GPX track or start live tracking to populate your resorts.</div>
           </div>
+        ) : visibleResorts.length === 0 ? (
+          <div className="empty-state">
+            <div className="empty-title">No resorts match &ldquo;{searchQuery.trim()}&rdquo;</div>
+            <div className="empty-sub">
+              <button type="button" className="btn btn-sm btn-ghost" onClick={() => setSearchQuery("")}>
+                Clear search
+              </button>
+            </div>
+          </div>
         ) : (
           <>
-            <div className="card resorts-chart-card">
-              <div className="dashboard-controls" role="toolbar" aria-label="Resort breakdown metric">
-                <span className="resorts-toolbar-label">Chart</span>
-                <div className="metric-pills">
-                  {(
-                    [
-                      ["vertical", "Vertical"],
-                      ["days", "Days"],
-                      ["distance", "Distance"],
-                      ["time", "Time"],
-                    ] as const
-                  ).map(([m, label]) => (
-                    <button
-                      key={m}
-                      type="button"
-                      className={`metric-pill${chartMetric === m ? " active" : ""}`}
-                      onClick={() => setChartMetric(m)}
-                    >
-                      {label}
-                    </button>
-                  ))}
+            {trimmedQuery ? (
+              <div className="resorts-search-count">
+                Showing {visibleResorts.length} of {resorts.length} {resorts.length === 1 ? "resort" : "resorts"}
+              </div>
+            ) : (
+              <div className="card resorts-chart-card">
+                <div className="dashboard-controls" role="toolbar" aria-label="Resort breakdown metric">
+                  <span className="resorts-toolbar-label">Chart</span>
+                  <div className="metric-pills">
+                    {(
+                      [
+                        ["vertical", "Vertical"],
+                        ["days", "Days"],
+                        ["distance", "Distance"],
+                        ["time", "Time"],
+                      ] as const
+                    ).map(([m, label]) => (
+                      <button
+                        key={m}
+                        type="button"
+                        className={`metric-pill${chartMetric === m ? " active" : ""}`}
+                        onClick={() => setChartMetric(m)}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div style={{ padding: "8px 16px 14px" }}>
+                  <ResortBreakdownChart
+                    data={chartData}
+                    metric={chartMetric}
+                    dimension="resort"
+                    units={settings?.units ?? "imperial"}
+                    onSegmentClick={(official) => {
+                      if (official && official !== UNKNOWN_KEY) navigate(`/resorts/${encodeURIComponent(official)}`);
+                    }}
+                  />
                 </div>
               </div>
-              <div style={{ padding: "8px 16px 14px" }}>
-                <ResortBreakdownChart
-                  data={chartData}
-                  metric={chartMetric}
-                  dimension="resort"
-                  units={settings?.units ?? "imperial"}
-                  onSegmentClick={(official) => {
-                    if (official && official !== UNKNOWN_KEY) navigate(`/resorts/${encodeURIComponent(official)}`);
-                  }}
-                />
-              </div>
-            </div>
+            )}
 
             <div className="resorts-grid">
-            {resorts.map((r) => (
+            {visibleResorts.map((r) => (
               <button
                 key={r.officialName}
                 type="button"

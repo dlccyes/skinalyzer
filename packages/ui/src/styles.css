@@ -992,6 +992,10 @@ td.fast-val, .fast-val { color: var(--fast); font-weight: 600; }
   width: 150px;
   outline: none;
 }
+.trail-search-input::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+  appearance: none;
+}
 .trail-search-clear {
   border-radius: 999px;
   padding: 1px 6px;
@@ -1000,6 +1004,22 @@ td.fast-val, .fast-val { color: var(--fast); font-weight: 600; }
   display: inline-flex;
   align-items: center;
   gap: 4px;
+}
+.trail-search-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 24px 16px;
+  color: var(--text-dim, var(--clr-muted));
+  font-size: 13px;
+  text-align: center;
+}
+.trail-search-empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
 }
 .trail-row-clickable {
   cursor: pointer;
@@ -1032,6 +1052,9 @@ td.fast-val, .fast-val { color: var(--fast); font-weight: 600; }
 @media (max-width: 640px) {
   .trail-instances-map .leaflet-map {
     height: 310px;
+  }
+  .trail-search-input {
+    font-size: 16px;
   }
 }
 
