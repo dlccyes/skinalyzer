@@ -262,3 +262,65 @@ console.log("Session avgPitchDeg derivation and filtering: PASS");
   assert.ok(compareResortRatings(partial, empty) < 0);
   console.log("Resort rating weighted formula, partial scores, sanitization and sort: PASS");
 }
+
+// Multi-resort split: each resort counts as a full day while vertical/distance/time split cleanly.
+{
+  const splitDay = {
+    ...sessions[0],
+    id: "altabird",
+    resort: "Snowbird",
+    totalVerticalDrop: 4000,
+    skiDistance: 20000,
+    totalDuration: 10000,
+    timeSkiing: 4000,
+    timeOnLift: 3000,
+    timeIdle: 3000,
+    trailAnalysis: {
+      version: 5,
+      runs: {},
+      lifts: {},
+      difficultyBreakdown: [],
+      topTrails: [],
+      topLifts: [],
+      totalMatchedTimeSec: 0,
+      totalSkiMovingTimeSec: 0,
+      resortBreakdown: [
+        {
+          resort: "Snowbird",
+          fraction: 0.82,
+          durationSec: 8200,
+          skiTimeSec: 3200,
+          liftTimeSec: 2500,
+          verticalDropM: 3000,
+          skiDistanceM: 15000,
+          runs: 10,
+          lifts: 8,
+        },
+        {
+          resort: "Alta",
+          fraction: 0.18,
+          durationSec: 1800,
+          skiTimeSec: 800,
+          liftTimeSec: 500,
+          verticalDropM: 1000,
+          skiDistanceM: 5000,
+          runs: 3,
+          lifts: 2,
+        },
+      ],
+    },
+  };
+  const daysBreakdown = groupBreakdown([splitDay], "days", "resort");
+  assert.deepEqual(
+    daysBreakdown.map((e) => [e.label, e.value]).sort((a, b) => String(a[0]).localeCompare(String(b[0]))),
+    [["Alta", 1], ["Snowbird", 1]],
+  );
+  const vertBreakdown = groupBreakdown([splitDay], "vertical", "resort");
+  assert.deepEqual(
+    vertBreakdown.map((e) => [e.label, e.value]),
+    [["Snowbird", 3000], ["Alta", 1000]],
+  );
+  assert.equal(applyFilters([splitDay], [{ field: "resort", op: "equals", value: "Alta" }]).length, 1);
+  assert.equal(applyFilters([splitDay], [{ field: "resort", op: "equals", value: "Snowbird" }]).length, 1);
+  console.log("Multi-resort split breakdown (full day count + split vert) & filter test: PASS");
+}

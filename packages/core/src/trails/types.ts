@@ -16,6 +16,13 @@ export interface OsmLiftWay {
   coords: [number, number][];
 }
 
+export interface OsmResortArea {
+  id: number;
+  name: string;
+  /** Closed outer polygon rings as [lat, lon] pairs. */
+  rings: [number, number][][];
+}
+
 /** Bounding box as [minLat, minLon, maxLat, maxLon]. */
 export type GeoBbox = [number, number, number, number];
 
@@ -24,6 +31,8 @@ export interface ResortTrailMap {
   fetchedAt: number;
   trails: OsmTrailWay[];
   lifts: OsmLiftWay[];
+  /** OSM landuse=winter_sports resort boundary polygons inside the bbox. */
+  resorts?: OsmResortArea[];
 }
 
 export interface MatchedTrailSegment {
@@ -70,7 +79,28 @@ export interface DifficultyBreakdownItem {
   verticalDropM: number;
 }
 
-export const TRAIL_ANALYSIS_VERSION = 4;
+export const TRAIL_ANALYSIS_VERSION = 5;
+
+export interface ResortShare {
+  /** Normalized official resort name (e.g. "Snowbird", "Alta"). */
+  resort: string;
+  /** Share of session time inside this resort (0..1, sums to 1 across entries). */
+  fraction: number;
+  /** Elapsed duration attributed to this resort (seconds). */
+  durationSec: number;
+  /** Active skiing time attributed to this resort (seconds). */
+  skiTimeSec: number;
+  /** Lift time attributed to this resort (seconds). */
+  liftTimeSec: number;
+  /** Vertical drop skied in this resort (meters). */
+  verticalDropM: number;
+  /** Ski distance in this resort (meters). */
+  skiDistanceM: number;
+  /** Number of runs whose majority fixes fall in this resort. */
+  runs: number;
+  /** Number of lifts whose majority fixes fall in this resort. */
+  lifts: number;
+}
 
 export interface NamedTrailStat {
   name: string;
@@ -104,7 +134,7 @@ export interface NamedLiftStat {
 }
 
 export interface SessionTrailAnalysis {
-  /** Version 2 added per-trail speed/pitch/days; v3 removed 60° cap; v4 added per-segment speed/pitch/time/fixRanges. */
+  /** Version 2 added per-trail speed/pitch/days; v3 removed 60° cap; v4 added per-segment fixRanges; v5 added OSM resortBreakdown. */
   version?: number;
   runs: Record<number, RunTrailMatch>;
   lifts: Record<number, LiftTrailMatch>;
@@ -114,4 +144,6 @@ export interface SessionTrailAnalysis {
   topLifts: NamedLiftStat[];
   totalMatchedTimeSec: number;
   totalSkiMovingTimeSec: number;
+  /** Present only when the track spans 2+ distinct OSM ski resort boundaries (e.g. Alta + Snowbird). */
+  resortBreakdown?: ResortShare[];
 }

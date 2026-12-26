@@ -1,6 +1,6 @@
 import { usePageScroll } from "../usePageScroll";
 import { OptionPicker } from "../components/OptionPicker";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import type {
   ActivityType,
@@ -14,6 +14,7 @@ import type {
 import {
   formatDate,
   formatResortName,
+  formatResortSplit,
   normalizeResortName,
   makeFormatter,
   parseGPX,
@@ -396,7 +397,14 @@ function TrackDetail({ id }: { id?: string }) {
     </>
   ) : null;
 
-  const displayResort = rec?.resort ? formatResortName(rec.resort, fullSettings?.resortAliases) : "";
+  const activeTrailAnalysis = trailAnalysis ?? rec?.trailAnalysis;
+  const displayResort = rec
+    ? formatResortSplit(rec.resort, activeTrailAnalysis?.resortBreakdown, fullSettings?.resortAliases)
+    : "";
+  const displaySession = useMemo(
+    () => (session ? { ...session, meta: { ...session.meta, resort: displayResort || session.meta.resort } } : null),
+    [session, displayResort],
+  );
   const title = rec
     ? `${formatDate(rec.startTime, rec.tzOffsetMinutes ?? 0, dateFormat)}${displayResort ? ` · ${displayResort}` : ""}`
     : "Track";
@@ -435,9 +443,9 @@ function TrackDetail({ id }: { id?: string }) {
         ) : (
           <>
             {!session && !error && <div className="loading">Analyzing GPX…</div>}
-            {session && rec && (
+            {displaySession && rec && (
               <AnalysisView
-                session={session}
+                session={displaySession}
                 units={units}
                 dateFormat={dateFormat}
                 onUnitsChange={handleUnitsChange}
@@ -449,7 +457,7 @@ function TrackDetail({ id }: { id?: string }) {
                 onShowPistesChange={handleShowPistesChange}
                 trailAnalysis={trailAnalysis}
                 trailStatus={trailStatus}
-                onRefreshTrails={() => runTrailLookup(rec.id, session, true)}
+                onRefreshTrails={() => runTrailLookup(rec.id, displaySession, true)}
                 initialRunIndex={initialRunIndex}
                 onSelectTrail={(trail: NamedTrailStat) => {
                   const targetName = trail.baseName ?? trail.name;

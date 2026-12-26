@@ -97,11 +97,41 @@ export function normalizeResortName(raw: string): string {
   }
   if (lower === "heavenly" || lower === "heavenly mountain resort") return "Heavenly";
   if (lower === "kirkwood" || lower === "kirkwood mountain resort") return "Kirkwood";
-  if (lower === "park city" || lower === "park city mountain" || lower === "park city mountain resort") {
+  if (
+    lower === "park city" ||
+    lower === "park city mountain" ||
+    lower === "park city mountain resort" ||
+    lower === "canyons village"
+  ) {
     return "Park City";
   }
-  if (lower === "whistler" || lower === "whistler blackcomb") return "Whistler Blackcomb";
-  if (lower === "les 3 vallees" || lower === "les 3 vallées" || lower === "les trois vallees" || lower === "les trois vallées" || lower === "3 vallees") {
+  if (lower === "alta" || lower === "alta ski area") return "Alta";
+  if (lower === "snowbird" || lower === "snowbird ski and summer resort" || lower === "snowbird ski resort") {
+    return "Snowbird";
+  }
+  if (lower === "solitude" || lower === "solitude mountain resort") return "Solitude";
+  if (lower === "brighton" || lower === "brighton resort" || lower === "brighton ski resort") return "Brighton";
+  if (lower === "deer valley" || lower === "deer valley resort") return "Deer Valley";
+  if (
+    lower === "whistler" ||
+    lower === "whistler blackcomb" ||
+    lower === "whistler mountain" ||
+    lower === "blackcomb mountain"
+  ) {
+    return "Whistler Blackcomb";
+  }
+  if (
+    lower === "les 3 vallees" ||
+    lower === "les 3 vallées" ||
+    lower === "les trois vallees" ||
+    lower === "les trois vallées" ||
+    lower === "3 vallees" ||
+    lower === "val thorens" ||
+    lower === "méribel" ||
+    lower === "meribel" ||
+    lower === "courchevel" ||
+    lower === "les menuires"
+  ) {
     return "Les Trois Vallées";
   }
   if (lower === "fernie" || lower === "fernie alpine" || lower === "fernie alpine resort") {
@@ -128,6 +158,38 @@ export function formatResortName(
   if (!official) return "";
   const alias = aliases?.[official]?.trim() || aliases?.[raw.trim()]?.trim();
   return alias || official;
+}
+
+/**
+ * Format a session's resort label. When a session spans 2+ resorts via
+ * `resortBreakdown`, show each resort with rounded percentage shares summing to 100%
+ * (e.g. "Snowbird 82% / Alta 18%"). Otherwise fall back to `formatResortName`.
+ */
+export function formatResortSplit(
+  resort?: string | null,
+  resortBreakdown?: readonly { resort: string; fraction: number }[] | null,
+  aliases?: Record<string, string>,
+): string {
+  if (resortBreakdown && resortBreakdown.length >= 2) {
+    const sorted = [...resortBreakdown].sort((a, b) => b.fraction - a.fraction);
+    const total = sorted.reduce((s, r) => s + Math.max(0, r.fraction), 0);
+    if (total > 0) {
+      // Largest-remainder rounding so displayed integer percentages always sum to 100%.
+      const exact = sorted.map((r) => (Math.max(0, r.fraction) / total) * 100);
+      const floors = exact.map((x) => Math.floor(x));
+      let rem = 100 - floors.reduce((s, x) => s + x, 0);
+      const order = exact
+        .map((x, i) => ({ i, frac: x - floors[i] }))
+        .sort((a, b) => b.frac - a.frac);
+      for (let k = 0; k < rem && k < order.length; k++) {
+        floors[order[k].i] += 1;
+      }
+      return sorted
+        .map((r, i) => `${formatResortName(r.resort, aliases)} ${floors[i]}%`)
+        .join(" / ");
+    }
+  }
+  return formatResortName(resort, aliases);
 }
 
 /**

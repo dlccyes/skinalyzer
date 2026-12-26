@@ -45,18 +45,36 @@ export function TrailsScreen() {
     () => [...new Set(sessions.map((s) => s.season).filter((v): v is string => !!v))].sort().reverse(),
     [sessions],
   );
-  const resorts = useMemo(
-    () =>
-      [...new Set(sessions.map((s) => (s.resort ? normalizeResortName(s.resort) : "")).filter(Boolean))].sort(),
-    [sessions],
-  );
+  const resorts = useMemo(() => {
+    const set = new Set<string>();
+    for (const s of sessions) {
+      const shares = s.trailAnalysis?.resortBreakdown;
+      if (shares && shares.length >= 2) {
+        for (const b of shares) {
+          const norm = normalizeResortName(b.resort);
+          if (norm) set.add(norm);
+        }
+      } else if (s.resort) {
+        const norm = normalizeResortName(s.resort);
+        if (norm) set.add(norm);
+      }
+    }
+    return [...set].sort();
+  }, [sessions]);
 
   const gpxFiltered = useMemo(
     () =>
       sessions.filter((s) => {
         if (s.manual) return false;
         if (seasonFilter && s.season !== seasonFilter) return false;
-        if (resortFilter && (!s.resort || normalizeResortName(s.resort) !== resortFilter)) return false;
+        if (resortFilter) {
+          const shares = s.trailAnalysis?.resortBreakdown;
+          const matchesPrimary = Boolean(s.resort && normalizeResortName(s.resort) === resortFilter);
+          const matchesSplit = Boolean(
+            shares && shares.length >= 2 && shares.some((b) => normalizeResortName(b.resort) === resortFilter),
+          );
+          if (!matchesPrimary && !matchesSplit) return false;
+        }
         return true;
       }),
     [sessions, seasonFilter, resortFilter],

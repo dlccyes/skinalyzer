@@ -58,10 +58,42 @@ export function ResortDetailScreen() {
   const resortSessions = useMemo(
     () =>
       sessions
-        .filter((s) => s.resort && normalizeResortName(s.resort) === officialName)
+        .filter((s) => {
+          const shares = s.trailAnalysis?.resortBreakdown;
+          if (shares && shares.length >= 2) {
+            return shares.some((b) => normalizeResortName(b.resort) === officialName);
+          }
+          return Boolean(s.resort && normalizeResortName(s.resort) === officialName);
+        })
         .sort((a, b) => b.startTime - a.startTime),
     [sessions, officialName],
   );
+
+  const shareFor = (s: SkiSessionRecord) => {
+    const shares = s.trailAnalysis?.resortBreakdown;
+    if (!shares || shares.length < 2) return null;
+    const hit = shares.find((b) => normalizeResortName(b.resort) === officialName);
+    if (!hit) return null;
+    const totalVert = shares.reduce((acc, b) => acc + b.verticalDropM, 0);
+    const totalDist = shares.reduce((acc, b) => acc + b.skiDistanceM, 0);
+    const totalDur = shares.reduce((acc, b) => acc + b.durationSec, 0);
+    const totalSki = shares.reduce((acc, b) => acc + b.skiTimeSec, 0);
+    const totalLift = shares.reduce((acc, b) => acc + b.liftTimeSec, 0);
+    return {
+      fraction: hit.fraction,
+      totalDuration: totalDur > 0 ? s.totalDuration * (hit.durationSec / totalDur) : s.totalDuration * hit.fraction,
+      timeSkiing: totalSki > 0 ? s.timeSkiing * (hit.skiTimeSec / totalSki) : s.timeSkiing * hit.fraction,
+      timeOnLift: totalLift > 0 ? s.timeOnLift * (hit.liftTimeSec / totalLift) : s.timeOnLift * hit.fraction,
+      timeHiking: (s.timeHiking ?? 0) * hit.fraction,
+      timeIdle: s.timeIdle * hit.fraction,
+      totalVerticalDrop: totalVert > 0 ? s.totalVerticalDrop * (hit.verticalDropM / totalVert) : s.totalVerticalDrop * hit.fraction,
+      totalVerticalGain: s.totalVerticalGain * hit.fraction,
+      hikeVerticalGain: (s.hikeVerticalGain ?? 0) * hit.fraction,
+      skiDistance: totalDist > 0 ? s.skiDistance * (hit.skiDistanceM / totalDist) : s.skiDistance * hit.fraction,
+      runCount: hit.runs,
+      liftCount: hit.lifts,
+    };
+  };
 
   const stats = useMemo(() => {
     let totalDuration = 0;
@@ -86,17 +118,20 @@ export function ResortDetailScreen() {
     let weightedAvgSpdDen = 0;
 
     for (const s of resortSessions) {
-      totalDuration += s.totalDuration;
-      timeSkiing += s.timeSkiing;
-      timeOnLift += s.timeOnLift;
-      timeHiking += s.timeHiking ?? 0;
-      timeIdle += s.timeIdle;
-      totalVerticalDrop += s.totalVerticalDrop;
-      totalVerticalGain += s.totalVerticalGain;
-      hikeVerticalGain += s.hikeVerticalGain ?? 0;
-      skiDistance += s.skiDistance;
-      runCount += s.runCount;
-      liftCount += s.liftCount;
+      const sh = shareFor(s);
+      const sVert = sh ? sh.totalVerticalDrop : s.totalVerticalDrop;
+      const sDist = sh ? sh.skiDistance : s.skiDistance;
+      totalDuration += sh ? sh.totalDuration : s.totalDuration;
+      timeSkiing += sh ? sh.timeSkiing : s.timeSkiing;
+      timeOnLift += sh ? sh.timeOnLift : s.timeOnLift;
+      timeHiking += sh ? sh.timeHiking : (s.timeHiking ?? 0);
+      timeIdle += sh ? sh.timeIdle : s.timeIdle;
+      totalVerticalDrop += sVert;
+      totalVerticalGain += sh ? sh.totalVerticalGain : s.totalVerticalGain;
+      hikeVerticalGain += sh ? sh.hikeVerticalGain : (s.hikeVerticalGain ?? 0);
+      skiDistance += sDist;
+      runCount += sh ? sh.runCount : s.runCount;
+      liftCount += sh ? sh.liftCount : s.liftCount;
       hikeCount += s.hikeCount ?? 0;
       if (s.maxSpeed > maxSpeed) maxSpeed = s.maxSpeed;
       if (s.maxPitchDeg > maxPitchDeg) maxPitchDeg = s.maxPitchDeg;
@@ -104,9 +139,9 @@ export function ResortDetailScreen() {
       if (s.minAlt > 0 && s.minAlt < minAlt) minAlt = s.minAlt;
       if (s.longestRunVert > longestRunVert) longestRunVert = s.longestRunVert;
       if (s.longestRunDist > longestRunDist) longestRunDist = s.longestRunDist;
-      if (s.avgSkiSpeed > 0 && s.skiDistance > 0) {
-        weightedAvgSpdNum += s.skiDistance;
-        weightedAvgSpdDen += s.skiDistance / s.avgSkiSpeed;
+      if (s.avgSkiSpeed > 0 && sDist > 0) {
+        weightedAvgSpdNum += sDist;
+        weightedAvgSpdDen += sDist / s.avgSkiSpeed;
       }
     }
 
@@ -138,16 +173,17 @@ export function ResortDetailScreen() {
   const bySeason = useMemo(() => {
     const map = new Map<string, { season: string; days: number; vertical: number; runs: number; maxSpeed: number }>();
     for (const s of resortSessions) {
+      const sh = shareFor(s);
       const season = s.season ?? "Unknown";
       const cur = map.get(season) ?? { season, days: 0, vertical: 0, runs: 0, maxSpeed: 0 };
       cur.days += 1;
-      cur.vertical += s.totalVerticalDrop;
-      cur.runs += s.runCount;
+      cur.vertical += sh ? sh.totalVerticalDrop : s.totalVerticalDrop;
+      cur.runs += sh ? sh.runCount : s.runCount;
       if (s.maxSpeed > cur.maxSpeed) cur.maxSpeed = s.maxSpeed;
       map.set(season, cur);
     }
     return [...map.values()].sort((a, b) => b.season.localeCompare(a.season));
-  }, [resortSessions]);
+  }, [resortSessions, officialName]);
 
   const gpxSessions = useMemo(() => resortSessions.filter((s) => !s.manual && !!s.trackRef), [resortSessions]);
   const gpxSeasons = useMemo(
@@ -578,17 +614,27 @@ export function ResortDetailScreen() {
                     </tr>
                   </thead>
                   <tbody>
-                    {resortSessions.map((s) => (
-                      <tr key={s.id} onClick={() => navigate(`/session/${s.id}`, { state: { from: `/resorts/${encodeURIComponent(officialName)}` } })}>
-                        <td><b>{formatDate(s.startTime, s.tzOffsetMinutes ?? 0, dateFormat)}</b></td>
-                        <td className="dim">{s.season ?? "—"}</td>
-                        <td>{s.runCount}</td>
-                        <td className="run-val">{fmt.vertical(s.totalVerticalDrop)}</td>
-                        <td>{fmt.distance(s.skiDistance, 1)}</td>
-                        <td className="fast-val">{s.maxSpeed > 0 ? fmt.speed(s.maxSpeed) : "—"}</td>
-                        <td>{formatDurationHM(s.timeSkiing)}</td>
-                      </tr>
-                    ))}
+                    {resortSessions.map((s) => {
+                      const sh = shareFor(s);
+                      return (
+                        <tr key={s.id} onClick={() => navigate(`/session/${s.id}`, { state: { from: `/resorts/${encodeURIComponent(officialName)}` } })}>
+                          <td>
+                            <b>{formatDate(s.startTime, s.tzOffsetMinutes ?? 0, dateFormat)}</b>
+                            {sh && (
+                              <span className="ratings-partial-tag" style={{ marginLeft: 6 }}>
+                                {Math.round(sh.fraction * 100)}%
+                              </span>
+                            )}
+                          </td>
+                          <td className="dim">{s.season ?? "—"}</td>
+                          <td>{sh ? sh.runCount : s.runCount}</td>
+                          <td className="run-val">{fmt.vertical(sh ? sh.totalVerticalDrop : s.totalVerticalDrop)}</td>
+                          <td>{fmt.distance(sh ? sh.skiDistance : s.skiDistance, 1)}</td>
+                          <td className="fast-val">{s.maxSpeed > 0 ? fmt.speed(s.maxSpeed) : "—"}</td>
+                          <td>{formatDurationHM(sh ? sh.timeSkiing : s.timeSkiing)}</td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>

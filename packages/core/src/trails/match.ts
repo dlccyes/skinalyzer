@@ -1,4 +1,5 @@
 import type { Fix, SkiSession } from "../types";
+import { normalizeResortName } from "../resorts";
 import {
   TRAIL_ANALYSIS_VERSION,
   type DifficultyBreakdownItem,
@@ -8,7 +9,9 @@ import {
   type NamedLiftStat,
   type NamedTrailStat,
   type OsmLiftWay,
+  type OsmResortArea,
   type OsmTrailWay,
+  type ResortShare,
   type ResortTrailMap,
   type RunTrailMatch,
   type SessionTrailAnalysis,
@@ -78,21 +81,72 @@ export function bboxContains(outer: GeoBbox, inner: GeoBbox): boolean {
   );
 }
 
-/** Build Overpass QL query for ski pistes and aerialway lifts in a bbox. */
+/** Build Overpass QL query for ski pistes, aerialway lifts, and resort boundaries in a bbox. */
 export function buildOverpassTrailQuery(bbox: GeoBbox): string {
   const b = `${bbox[0].toFixed(4)},${bbox[1].toFixed(4)},${bbox[2].toFixed(4)},${bbox[3].toFixed(4)}`;
   return (
     `[out:json][timeout:25];(` +
     `way["piste:type"="downhill"](${b});` +
     `way["aerialway"~"chair_lift|gondola|cable_car|mixed_lift|drag_lift|t-bar|j-bar|platter|rope_tow|magic_carpet|funicular"](${b});` +
+    `way["landuse"="winter_sports"](${b});` +
+    `relation["landuse"="winter_sports"](${b});` +
     `);out body geom;`
   );
 }
 
+interface OverpassMember {
+  type?: string;
+  role?: string;
+  geometry?: { lat: number; lon: number }[];
+}
+
 interface OverpassElement {
+  type?: string;
   id: number;
   tags?: Record<string, string>;
   geometry?: { lat: number; lon: number }[];
+  members?: OverpassMember[];
+}
+
+function stitchOuterRings(members: OverpassMember[]): [number, number][][] {
+  const segs: [number, number][][] = [];
+  for (const m of members) {
+    if ((m.role === "outer" || !m.role) && m.geometry && m.geometry.length >= 2) {
+      segs.push(m.geometry.map((p) => [p.lat, p.lon]));
+    }
+  }
+  const rings: [number, number][][] = [];
+  const used = new Uint8Array(segs.length);
+  const samePt = (a: [number, number], b: [number, number]) =>
+    Math.abs(a[0] - b[0]) < 1e-7 && Math.abs(a[1] - b[1]) < 1e-7;
+
+  for (let i = 0; i < segs.length; i++) {
+    if (used[i]) continue;
+    used[i] = 1;
+    const ring = [...segs[i]];
+    let changed = true;
+    while (changed && !samePt(ring[0], ring[ring.length - 1])) {
+      changed = false;
+      const tail = ring[ring.length - 1];
+      for (let j = 0; j < segs.length; j++) {
+        if (used[j]) continue;
+        const s = segs[j];
+        if (samePt(s[0], tail)) {
+          ring.push(...s.slice(1));
+          used[j] = 1;
+          changed = true;
+          break;
+        } else if (samePt(s[s.length - 1], tail)) {
+          ring.push(...s.slice(0, -1).reverse());
+          used[j] = 1;
+          changed = true;
+          break;
+        }
+      }
+    }
+    if (ring.length >= 3) rings.push(ring);
+  }
+  return rings;
 }
 
 export function parseOverpassTrailMap(
@@ -102,13 +156,29 @@ export function parseOverpassTrailMap(
 ): ResortTrailMap {
   const trails: OsmTrailWay[] = [];
   const lifts: OsmLiftWay[] = [];
+  const resorts: OsmResortArea[] = [];
 
   for (const el of json.elements ?? []) {
+    const tags = el.tags ?? {};
+    const name = (tags.name ?? tags["piste:name"] ?? "").trim();
+
+    if (tags.landuse === "winter_sports" && name) {
+      if (el.type === "relation" && el.members) {
+        const rings = stitchOuterRings(el.members);
+        if (rings.length > 0) resorts.push({ id: el.id, name, rings });
+      } else if (el.geometry && el.geometry.length >= 3) {
+        resorts.push({
+          id: el.id,
+          name,
+          rings: [el.geometry.map((p) => [p.lat, p.lon])],
+        });
+      }
+      continue;
+    }
+
     const geom = el.geometry;
     if (!geom || geom.length < 2) continue;
-    const tags = el.tags ?? {};
     const coords: [number, number][] = geom.map((p) => [p.lat, p.lon]);
-    const name = (tags.name ?? tags["piste:name"] ?? "").trim();
 
     if (tags.aerialway && name) {
       lifts.push({
@@ -127,7 +197,7 @@ export function parseOverpassTrailMap(
     }
   }
 
-  return { bbox, fetchedAt, trails, lifts };
+  return { bbox, fetchedAt, trails, lifts, resorts };
 }
 
 function pointToSegmentDistM(
@@ -463,6 +533,8 @@ export function matchSessionToTrailMap(
     (a, b) => b.rides - a.rides || b.timeSec - a.timeSec,
   );
 
+  const resortBreakdown = computeResortBreakdown(session, map.resorts);
+
   return {
     version: TRAIL_ANALYSIS_VERSION,
     runs: runMatches,
@@ -472,7 +544,200 @@ export function matchSessionToTrailMap(
     topLifts,
     totalMatchedTimeSec,
     totalSkiMovingTimeSec,
+    ...(resortBreakdown ? { resortBreakdown } : {}),
   };
+}
+
+function pointInRing(lat: number, lon: number, ring: [number, number][]): boolean {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const yi = ring[i][0], xi = ring[i][1];
+    const yj = ring[j][0], xj = ring[j][1];
+    if ((yi > lat) !== (yj > lat) && lon < ((xj - xi) * (lat - yi)) / (yj - yi + 1e-18) + xi) {
+      inside = !inside;
+    }
+  }
+  return inside;
+}
+
+interface IndexedResortArea {
+  resort: string;
+  rings: [number, number][][];
+  bbox: GeoBbox;
+}
+
+function indexResortAreas(areas?: OsmResortArea[]): IndexedResortArea[] {
+  if (!areas || areas.length === 0) return [];
+  const indexed: IndexedResortArea[] = [];
+  for (const area of areas) {
+    const resort = normalizeResortName(area.name);
+    if (!resort || area.rings.length === 0) continue;
+    let minLat = Infinity, minLon = Infinity, maxLat = -Infinity, maxLon = -Infinity;
+    for (const ring of area.rings) {
+      for (const [lat, lon] of ring) {
+        if (lat < minLat) minLat = lat;
+        if (lat > maxLat) maxLat = lat;
+        if (lon < minLon) minLon = lon;
+        if (lon > maxLon) maxLon = lon;
+      }
+    }
+    if (!Number.isFinite(minLat)) continue;
+    indexed.push({ resort, rings: area.rings, bbox: [minLat, minLon, maxLat, maxLon] });
+  }
+  return indexed;
+}
+
+function findResortAt(lat: number, lon: number, areas: IndexedResortArea[]): string | null {
+  for (const a of areas) {
+    if (lat < a.bbox[0] || lat > a.bbox[2] || lon < a.bbox[1] || lon > a.bbox[3]) continue;
+    for (const ring of a.rings) {
+      if (pointInRing(lat, lon, ring)) return a.resort;
+    }
+  }
+  return null;
+}
+
+/**
+ * Compute per-resort time/vertical/distance/run/lift split when a session crosses
+ * 2+ distinct OSM landuse=winter_sports resort boundaries (e.g. Alta + Snowbird).
+ * Returns undefined for single-resort sessions (including single-resort + OOB sidecountry).
+ */
+function computeResortBreakdown(
+  session: SkiSession,
+  rawAreas?: OsmResortArea[],
+): ResortShare[] | undefined {
+  const areas = indexResortAreas(rawAreas);
+  if (areas.length < 2) return undefined;
+
+  const { fixes, derived, fixPhase, runs, lifts } = session;
+  const n = fixes.length;
+  if (n < 2) return undefined;
+
+  // Pass 1: classify each fix against OSM resort polygons
+  const fixResort: (string | null)[] = new Array(n).fill(null);
+  const rawTime = new Map<string, number>();
+  let totalMatchedTime = 0;
+
+  for (let i = 0; i < n; i++) {
+    const r = findResortAt(fixes[i].lat, fixes[i].lon, areas);
+    fixResort[i] = r;
+    if (i > 0 && r) {
+      const dt = derived.dt[i];
+      if (dt > 0 && dt <= 60) {
+        rawTime.set(r, (rawTime.get(r) ?? 0) + dt);
+        totalMatchedTime += dt;
+      }
+    }
+  }
+
+  if (totalMatchedTime <= 0) return undefined;
+
+  // Require >= 2 distinct resorts, each with meaningful share (>= 2% of matched time and >= 120s)
+  const qualifying = new Set<string>();
+  for (const [resort, t] of rawTime) {
+    if (t >= 120 && t / totalMatchedTime >= 0.02) {
+      qualifying.add(resort);
+    }
+  }
+  if (qualifying.size < 2) return undefined;
+
+  // Pass 2: assign brief gate-crossing/unmapped fixes to the last/next qualifying resort
+  const resolved: string[] = new Array(n).fill("");
+  let lastKnown = "";
+  for (let i = 0; i < n; i++) {
+    const r = fixResort[i];
+    if (r && qualifying.has(r)) {
+      lastKnown = r;
+      resolved[i] = r;
+    } else if (lastKnown) {
+      resolved[i] = lastKnown;
+    }
+  }
+  let nextKnown = "";
+  for (let i = n - 1; i >= 0; i--) {
+    if (resolved[i]) {
+      nextKnown = resolved[i];
+    } else if (nextKnown) {
+      resolved[i] = nextKnown;
+    }
+  }
+
+  // Pass 3: accumulate elapsed duration, ski time, lift time, vertical drop, and ski distance per resort
+  const accMap = new Map<string, ResortShare>();
+  const getAcc = (resort: string): ResortShare => {
+    let cur = accMap.get(resort);
+    if (!cur) {
+      cur = {
+        resort,
+        fraction: 0,
+        durationSec: 0,
+        skiTimeSec: 0,
+        liftTimeSec: 0,
+        verticalDropM: 0,
+        skiDistanceM: 0,
+        runs: 0,
+        lifts: 0,
+      };
+      accMap.set(resort, cur);
+    }
+    return cur;
+  };
+
+  let totalDur = 0;
+  for (let i = 1; i < n; i++) {
+    const resort = resolved[i];
+    if (!resort) continue;
+    const dt = derived.dt[i];
+    if (dt <= 0) continue;
+    const acc = getAcc(resort);
+    acc.durationSec += dt;
+    totalDur += dt;
+    const phase = fixPhase[i];
+    if (phase === "run") {
+      acc.skiTimeSec += dt;
+      const drop = derived.smoothAlt[i - 1] - derived.smoothAlt[i];
+      if (drop > 0) acc.verticalDropM += drop;
+      const dist = derived.cumDist[i] - derived.cumDist[i - 1];
+      if (dist > 0) acc.skiDistanceM += dist;
+    } else if (phase === "lift") {
+      acc.liftTimeSec += dt;
+    }
+  }
+
+  const majorityResort = (startIdx: number, endIdx: number): string | null => {
+    const counts = new Map<string, number>();
+    let best: string | null = null;
+    let bestCount = 0;
+    for (let i = Math.max(0, startIdx); i <= Math.min(n - 1, endIdx); i++) {
+      const r = resolved[i];
+      if (!r) continue;
+      const c = (counts.get(r) ?? 0) + 1;
+      counts.set(r, c);
+      if (c > bestCount) {
+        best = r;
+        bestCount = c;
+      }
+    }
+    return best;
+  };
+
+  for (const run of runs) {
+    const r = majorityResort(run.startIdx, run.endIdx);
+    if (r) getAcc(r).runs += 1;
+  }
+  for (const lift of lifts) {
+    const r = majorityResort(lift.startIdx, lift.endIdx);
+    if (r) getAcc(r).lifts += 1;
+  }
+
+  if (totalDur <= 0) return undefined;
+  const list = [...accMap.values()].filter((s) => s.durationSec > 0);
+  if (list.length < 2) return undefined;
+  for (const s of list) {
+    s.fraction = s.durationSec / totalDur;
+  }
+  list.sort((a, b) => b.fraction - a.fraction);
+  return list;
 }
 
 /**

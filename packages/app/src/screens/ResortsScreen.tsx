@@ -112,18 +112,50 @@ export function ResortsScreen() {
   const resorts = useMemo<ResortAggregate[]>(() => {
     const aliases = settings?.resortAliases;
     const ratingsMap = settings?.resortRatings;
-    const map = new Map<string, { items: SkiSessionRecord[]; seasons: Set<string> }>();
-
-    for (const s of filtered) {
-      const official = s.resort ? normalizeResortName(s.resort) : "";
-      if (!official) continue;
+    type BucketEntry = {
+      session: SkiSessionRecord;
+      runs: number;
+      lifts: number;
+      verticalDrop: number;
+      skiDistance: number;
+    };
+    const map = new Map<string, { items: BucketEntry[]; seasons: Set<string> }>();
+    const addEntry = (official: string, entry: BucketEntry) => {
+      if (!official) return;
       let bucket = map.get(official);
       if (!bucket) {
         bucket = { items: [], seasons: new Set() };
         map.set(official, bucket);
       }
-      bucket.items.push(s);
-      if (s.season) bucket.seasons.add(s.season);
+      bucket.items.push(entry);
+      if (entry.session.season) bucket.seasons.add(entry.session.season);
+    };
+
+    for (const s of filtered) {
+      const shares = s.trailAnalysis?.resortBreakdown;
+      if (shares && shares.length >= 2) {
+        const totalVert = shares.reduce((acc, b) => acc + b.verticalDropM, 0);
+        const totalDist = shares.reduce((acc, b) => acc + b.skiDistanceM, 0);
+        for (const b of shares) {
+          const official = normalizeResortName(b.resort);
+          addEntry(official, {
+            session: s,
+            runs: b.runs,
+            lifts: b.lifts,
+            verticalDrop: totalVert > 0 ? s.totalVerticalDrop * (b.verticalDropM / totalVert) : s.totalVerticalDrop * b.fraction,
+            skiDistance: totalDist > 0 ? s.skiDistance * (b.skiDistanceM / totalDist) : s.skiDistance * b.fraction,
+          });
+        }
+      } else {
+        const official = s.resort ? normalizeResortName(s.resort) : "";
+        addEntry(official, {
+          session: s,
+          runs: s.runCount,
+          lifts: s.liftCount,
+          verticalDrop: s.totalVerticalDrop,
+          skiDistance: s.skiDistance,
+        });
+      }
     }
 
     const list: ResortAggregate[] = [];
@@ -137,22 +169,22 @@ export function ResortsScreen() {
       let skiDistance = 0;
       let maxSpeed = 0;
       let lastVisit = 0;
-      for (const s of bucket.items) {
-        runs += s.runCount;
-        lifts += s.liftCount;
-        verticalDrop += s.totalVerticalDrop;
-        skiDistance += s.skiDistance;
-        if (s.maxSpeed > maxSpeed) maxSpeed = s.maxSpeed;
-        if (s.startTime > lastVisit) lastVisit = s.startTime;
+      for (const e of bucket.items) {
+        runs += e.runs;
+        lifts += e.lifts;
+        verticalDrop += e.verticalDrop;
+        skiDistance += e.skiDistance;
+        if (e.session.maxSpeed > maxSpeed) maxSpeed = e.session.maxSpeed;
+        if (e.session.startTime > lastVisit) lastVisit = e.session.startTime;
       }
-      const gpxItems = bucket.items.filter((s) => !s.manual);
-      const matched = gpxItems.filter((s) => !!s.trailAnalysis);
+      const gpxItems = bucket.items.filter((e) => !e.session.manual);
+      const matched = gpxItems.filter((e) => !!e.session.trailAnalysis);
       const aggTrails =
         matched.length > 0
           ? aggregateTrailAnalyses(
-              matched.map((s) => ({
-                trailAnalysis: s.trailAnalysis,
-                startTime: s.startTime,
+              matched.map((e) => ({
+                trailAnalysis: e.session.trailAnalysis,
+                startTime: e.session.startTime,
               })),
             )
           : null;

@@ -66,6 +66,35 @@ export function groupBreakdown(
 ): BreakdownEntry[] {
   const totals = new Map<string, number>();
   for (const rec of sessions) {
+    const shares = rec.trailAnalysis?.resortBreakdown;
+    if (dimension === "resort" && shares && shares.length >= 2) {
+      const totalVert = shares.reduce((s, b) => s + b.verticalDropM, 0);
+      const totalDist = shares.reduce((s, b) => s + b.skiDistanceM, 0);
+      const totalDur = shares.reduce((s, b) => s + b.durationSec, 0);
+      const totalSki = shares.reduce((s, b) => s + b.skiTimeSec, 0);
+      const totalLift = shares.reduce((s, b) => s + b.liftTimeSec, 0);
+      for (const b of shares) {
+        const key = normalizeResortName(b.resort);
+        let val = 0;
+        if (metric === "days") val = 1;
+        else if (metric === "vertical") {
+          val = totalVert > 0 ? rec.totalVerticalDrop * (b.verticalDropM / totalVert) : rec.totalVerticalDrop * b.fraction;
+        } else if (metric === "distance") {
+          val = totalDist > 0 ? rec.skiDistance * (b.skiDistanceM / totalDist) : rec.skiDistance * b.fraction;
+        } else if (metric === "time") {
+          val = totalDur > 0 ? rec.totalDuration * (b.durationSec / totalDur) : rec.totalDuration * b.fraction;
+        } else if (metric === "skiing") {
+          val = totalSki > 0 ? rec.timeSkiing * (b.skiTimeSec / totalSki) : rec.timeSkiing * b.fraction;
+        } else if (metric === "lift") {
+          val = totalLift > 0 ? rec.timeOnLift * (b.liftTimeSec / totalLift) : rec.timeOnLift * b.fraction;
+        } else {
+          val = rec.timeIdle * b.fraction;
+        }
+        totals.set(key, (totals.get(key) ?? 0) + val);
+      }
+      continue;
+    }
+
     const keys = dimension === "weather" || dimension === "snow"
       ? new Set(rec[dimension]?.filter((tag) => tag.trim()))
       : new Set([dimensionKey(rec, dimension)]);

@@ -109,7 +109,16 @@ export function makeFilterFn(
     if (op === "equals" && value === "") return true;
     if (raw == null) return false;
     if (field === "resort" && op === "equals") {
-      return normalizeResortName(String(raw)).toLowerCase() === normalizeResortName(String(value)).toLowerCase();
+      const target = normalizeResortName(String(value)).toLowerCase();
+      if (normalizeResortName(String(raw)).toLowerCase() === target) return true;
+      return Boolean(
+        rec.trailAnalysis?.resortBreakdown?.some((b) => normalizeResortName(b.resort).toLowerCase() === target),
+      );
+    }
+    if (field === "resort" && op === "contains") {
+      const needle = String(value).toLowerCase();
+      if (String(raw).toLowerCase().includes(needle)) return true;
+      return Boolean(rec.trailAnalysis?.resortBreakdown?.some((b) => b.resort.toLowerCase().includes(needle)));
     }
     if ((field === "weather" || field === "snow") && Array.isArray(raw)) {
       const target = String(value).toLowerCase();

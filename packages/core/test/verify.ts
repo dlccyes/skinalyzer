@@ -12,6 +12,7 @@ import {
   analyzeTrack,
   extractConditionsFromNote,
   formatResortName,
+  formatResortSplit,
   inferWeatherAndSnow,
   lookupResortCoords,
   matchSessionToTrailMap,
@@ -928,6 +929,81 @@ function makeSyntheticSkiDay(): string {
   assert.ok(lookupResortCoords("Palisades") != null);
   assert.ok(lookupResortCoords("Whistler") != null);
   console.log("Multi-select weather/snow note parser & inference test: PASS");
+}
+
+// 1r. OSM resort boundary parsing, multi-resort percentage split, and single-resort + OOB handling
+{
+  const fixes: Fix[] = [];
+  let t = Date.parse("2026-12-24T10:00:00-07:00");
+  // 200 fixes (400s) inside Snowbird polygon (lat 40.56..40.59, lon -111.67..-111.645)
+  for (let i = 0; i < 200; i++) {
+    t += 2000;
+    fixes.push({ time: t, lat: 40.575, lon: -111.655, alt: 3000 - i * 2 });
+  }
+  // 100 fixes (200s) inside Alta polygon (lat 40.56..40.59, lon -111.645..-111.61)
+  for (let i = 0; i < 100; i++) {
+    t += 2000;
+    fixes.push({ time: t, lat: 40.575, lon: -111.630, alt: 2900 - i * 2 });
+  }
+  const session = analyzeTrack({ meta: { source: "gpx" }, fixes });
+  const osmMap = parseOverpassTrailMap(
+    {
+      elements: [
+        {
+          type: "way",
+          id: 1,
+          tags: { landuse: "winter_sports", name: "Snowbird" },
+          geometry: [
+            { lat: 40.56, lon: -111.67 },
+            { lat: 40.59, lon: -111.67 },
+            { lat: 40.59, lon: -111.645 },
+            { lat: 40.56, lon: -111.645 },
+            { lat: 40.56, lon: -111.67 },
+          ],
+        },
+        {
+          type: "way",
+          id: 2,
+          tags: { landuse: "winter_sports", name: "Alta Ski Area" },
+          geometry: [
+            { lat: 40.56, lon: -111.645 },
+            { lat: 40.59, lon: -111.645 },
+            { lat: 40.59, lon: -111.61 },
+            { lat: 40.56, lon: -111.61 },
+            { lat: 40.56, lon: -111.645 },
+          ],
+        },
+      ],
+    },
+    [40.55, -111.68, 40.60, -111.60],
+  );
+  assert.equal(osmMap.resorts?.length, 2);
+  const ta = matchSessionToTrailMap(session, osmMap);
+  assert.equal(ta.resortBreakdown?.length, 2);
+  assert.equal(ta.resortBreakdown![0].resort, "Snowbird");
+  assert.equal(ta.resortBreakdown![1].resort, "Alta");
+  assert.ok(Math.abs(ta.resortBreakdown![0].fraction - 2 / 3) < 0.02);
+  assert.ok(Math.abs(ta.resortBreakdown![1].fraction - 1 / 3) < 0.02);
+  assert.equal(formatResortSplit("Snowbird", ta.resortBreakdown), "Snowbird 67% / Alta 33%");
+  assert.equal(
+    formatResortSplit("Snowbird", ta.resortBreakdown, { Snowbird: "Bird" }),
+    "Bird 67% / Alta 33%",
+  );
+
+  // Single resort + out-of-bounds sidecountry must NOT split into 2 resorts.
+  const oobFixes: Fix[] = [];
+  let t2 = Date.parse("2026-02-28T10:00:00-08:00");
+  for (let i = 0; i < 150; i++) {
+    t2 += 2000;
+    oobFixes.push({ time: t2, lat: 40.575, lon: -111.655, alt: 3000 - i * 2 });
+  }
+  for (let i = 0; i < 100; i++) {
+    t2 += 2000;
+    oobFixes.push({ time: t2, lat: 40.520, lon: -111.700, alt: 2800 - i * 2 }); // OOB
+  }
+  const oobTa = matchSessionToTrailMap(analyzeTrack({ meta: { source: "gpx" }, fixes: oobFixes }), osmMap);
+  assert.equal(oobTa.resortBreakdown, undefined, "Single resort + OOB should stay single-resort");
+  console.log("OSM resort boundary split & OOB preservation test: PASS");
 }
 
 // 2. Sample GPX test if bundled sample exists

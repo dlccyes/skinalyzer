@@ -63,7 +63,7 @@ function openTrailDb(): Promise<IDBDatabase | null> {
 async function findCachedMap(needed: GeoBbox): Promise<ResortTrailMap | null> {
   const now = Date.now();
   for (const m of memCache) {
-    if (now - m.fetchedAt < CACHE_TTL_MS && bboxContains(m.bbox, needed)) {
+    if (now - m.fetchedAt < CACHE_TTL_MS && Array.isArray(m.resorts) && bboxContains(m.bbox, needed)) {
       return m;
     }
   }
@@ -80,7 +80,7 @@ async function findCachedMap(needed: GeoBbox): Promise<ResortTrailMap | null> {
     }
   });
   for (const m of all) {
-    if (now - m.fetchedAt < CACHE_TTL_MS && bboxContains(m.bbox, needed)) {
+    if (now - m.fetchedAt < CACHE_TTL_MS && Array.isArray(m.resorts) && bboxContains(m.bbox, needed)) {
       if (!memCache.some((x) => x.key === m.key)) memCache.push(m);
       return m;
     }
