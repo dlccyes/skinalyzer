@@ -1,7 +1,8 @@
 import type { ReactNode } from "react";
-import type { SkiSession, SkiSessionRecord } from "@skinalyzer/core";
+import type { SessionTrailAnalysis, SkiSession, SkiSessionRecord } from "@skinalyzer/core";
 import {
   computeAvgPitchDeg,
+  DIFFICULTY_META,
   formatActivityLabel,
   formatClock,
   formatDate,
@@ -15,15 +16,17 @@ import {
 
 interface Props {
   session: SkiSession | SkiSessionRecord;
+  trailAnalysis?: SessionTrailAnalysis | null;
   record?: ReactNode;
   fmt: UnitFormatter;
   dateFormat?: "dmy" | "ymd";
   children?: ReactNode;
 }
 
-export function SummaryPanel({ session, record, fmt, dateFormat = "ymd", children }: Props) {
+export function SummaryPanel({ session, trailAnalysis, record, fmt, dateFormat = "ymd", children }: Props) {
   const meta = "meta" in session ? session.meta : session;
   const stats = "stats" in session ? session.stats : session;
+  const resolvedTrailAnalysis = trailAnalysis ?? ("trailAnalysis" in session ? session.trailAnalysis : null);
   const start = "start" in stats ? stats.start : stats.startTime;
   const manual = "manual" in session && session.manual;
   const hikeCount = stats.hikeCount ?? 0;
@@ -36,8 +39,8 @@ export function SummaryPanel({ session, record, fmt, dateFormat = "ymd", childre
     ? `${formatTzOffset(tz)}${"tzEstimated" in meta && meta.tzEstimated ? " est." : ""}`
     : "UTC";
 
-  const stat = (label: string, value: string, sub?: string) => (
-    <div className="stat">
+  const stat = (label: ReactNode, value: string, sub?: string, title?: string) => (
+    <div className="stat" title={title}>
       <div className="stat-value">{value}</div>
       <div className="stat-label">{label}</div>
       {sub && <div className="stat-sub">{sub}</div>}
@@ -54,6 +57,16 @@ export function SummaryPanel({ session, record, fmt, dateFormat = "ymd", childre
     stats.avgPitchDeg && stats.avgPitchDeg > 0
       ? stats.avgPitchDeg
       : computeAvgPitchDeg(stats.totalVerticalDrop, stats.skiDistance);
+
+  const breakdown = resolvedTrailAnalysis?.difficultyBreakdown;
+  const hasDifficulty = Boolean(breakdown && breakdown.length > 0);
+  const advItem = breakdown?.find((d) => d.difficulty === "advanced");
+  const expItem = breakdown?.find((d) => d.difficulty === "expert");
+  const blackTimeSec = advItem?.timeSec ?? 0;
+  const dbTimeSec = expItem?.timeSec ?? 0;
+  const blackDbTimeSec = blackTimeSec + dbTimeSec;
+  const blackDbFrac = (advItem?.fraction ?? 0) + (expItem?.fraction ?? 0);
+  const dbFrac = expItem?.fraction ?? 0;
 
   return (
     <section className="summary card">
@@ -92,6 +105,26 @@ export function SummaryPanel({ session, record, fmt, dateFormat = "ymd", childre
           {stat("Avg pitch", measured(avgPitchDeg, fmt.pitch), avgPitchDeg > 0 ? "all runs" : undefined)}
           {stat("Total time", formatDuration(stats.totalDuration, true))}
           {stat("Skiing time", formatDurationHM(stats.timeSkiing), pct(stats.timeSkiing))}
+          {hasDifficulty && stat(
+            <span className="stat-diff-label">
+              <span className="diff-sym diff-advanced">{DIFFICULTY_META.advanced.symbol}</span>
+              /
+              <span className="diff-sym diff-expert">{DIFFICULTY_META.expert.symbol}</span>
+              {" "}time
+            </span>,
+            blackDbTimeSec > 0 ? formatDuration(blackDbTimeSec, true) : "—",
+            blackDbTimeSec > 0 ? `${Math.round(blackDbFrac * 100)}% of skiing` : undefined,
+            "Black and double black time combined",
+          )}
+          {hasDifficulty && stat(
+            <span className="stat-diff-label">
+              <span className="diff-sym diff-expert">{DIFFICULTY_META.expert.symbol}</span>
+              {" "}time
+            </span>,
+            dbTimeSec > 0 ? formatDuration(dbTimeSec, true) : "—",
+            dbTimeSec > 0 ? `${Math.round(dbFrac * 100)}% of skiing` : undefined,
+            "Double black time",
+          )}
           {stat("Lift time", formatDurationHM(stats.timeOnLift), `${stats.liftCount} lift${stats.liftCount === 1 ? "" : "s"}`)}
           {hikeCount > 0 && stat(
             "Hiking",

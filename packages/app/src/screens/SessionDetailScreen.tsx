@@ -424,6 +424,7 @@ function TrackDetail({ id }: { id?: string }) {
           <div className="dashboard" data-jump="Overview">
             <SummaryPanel
               session={{ ...rec, resort: displayResort }}
+              trailAnalysis={trailAnalysis ?? rec.trailAnalysis}
               fmt={makeFormatter(units)}
               dateFormat={dateFormat}
               record={recordLabels}

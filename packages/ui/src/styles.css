@@ -153,6 +153,11 @@ body {
   color: var(--text-dim);
   margin-top: 2px;
 }
+.stat-diff-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
 .stat-sub {
   font-size: 11px;
   color: var(--muted);

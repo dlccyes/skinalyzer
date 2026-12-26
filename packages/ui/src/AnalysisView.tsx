@@ -95,7 +95,13 @@ export function AnalysisView({
         <UnitToggle value={units} onChange={changeUnits} />
       </div>
 
-      <SummaryPanel session={session} fmt={fmt} dateFormat={dateFormat} record={record}>
+      <SummaryPanel
+        session={session}
+        trailAnalysis={trailAnalysis}
+        fmt={fmt}
+        dateFormat={dateFormat}
+        record={record}
+      >
         {summarySlot}
       </SummaryPanel>
 
