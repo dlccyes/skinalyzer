@@ -52,6 +52,8 @@ export interface MatchedTrailSegment {
   startTime?: number;
   /** Contiguous [startIdx, endIdx] fix index ranges in session.fixes for this trail segment. */
   fixRanges?: [number, number][];
+  /** Official resort name when a session spans multiple OSM resort boundaries. */
+  resort?: string;
 }
 
 export interface RunTrailMatch {
@@ -61,12 +63,16 @@ export interface RunTrailMatch {
   primaryDifficulty: TrailDifficulty;
   /** Ordered sequence of significant trails visited during this run. */
   trails: MatchedTrailSegment[];
+  /** Majority resort name for this run on multi-resort sessions. */
+  resort?: string;
 }
 
 export interface LiftTrailMatch {
   liftIndex: number;
   name: string;
   aerialway: string;
+  /** Majority resort name for this lift ride on multi-resort sessions. */
+  resort?: string;
 }
 
 export interface DifficultyBreakdownItem {
@@ -79,7 +85,7 @@ export interface DifficultyBreakdownItem {
   verticalDropM: number;
 }
 
-export const TRAIL_ANALYSIS_VERSION = 5;
+export const TRAIL_ANALYSIS_VERSION = 6;
 
 export interface ResortShare {
   /** Normalized official resort name (e.g. "Snowbird", "Alta"). */
@@ -100,6 +106,10 @@ export interface ResortShare {
   runs: number;
   /** Number of lifts whose majority fixes fall in this resort. */
   lifts: number;
+  /** Difficulty breakdown restricted to skiing inside this resort (v6+). */
+  difficultyBreakdown?: DifficultyBreakdownItem[];
+  /** Contiguous [startIdx, endIdx] fix index ranges attributed to this resort (v6+). */
+  fixRanges?: [number, number][];
 }
 
 export interface NamedTrailStat {
@@ -127,6 +137,8 @@ export interface NamedTrailStat {
 
 export interface NamedLiftStat {
   name: string;
+  /** Official resort name when a session spans multiple OSM resort boundaries. */
+  resort?: string;
   aerialway: string;
   rides: number;
   timeSec: number;

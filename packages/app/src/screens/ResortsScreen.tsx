@@ -185,8 +185,10 @@ export function ResortsScreen() {
           ? aggregateTrailAnalyses(
               matched.map((e) => ({
                 trailAnalysis: e.session.trailAnalysis,
+                officialResort: e.session.resort ? normalizeResortName(e.session.resort) : undefined,
                 startTime: e.session.startTime,
               })),
+              { filterResort: officialName },
             )
           : null;
       list.push({

@@ -236,7 +236,10 @@ export async function computeAndPersistSessionTrails(
 export function needsTrailBackfill(rec: SkiSessionRecord): boolean {
   if (rec.manual || !rec.trackRef) return false;
   if (!rec.trailAnalysis) return true;
-  return (rec.trailAnalysis.version ?? 1) < TRAIL_ANALYSIS_VERSION;
+  const v = rec.trailAnalysis.version ?? 1;
+  if (v < 5) return true;
+  if (v < TRAIL_ANALYSIS_VERSION && (rec.trailAnalysis.resortBreakdown?.length ?? 0) >= 2) return true;
+  return false;
 }
 
 /**

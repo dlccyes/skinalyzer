@@ -180,13 +180,27 @@ export function TrailDetailScreen() {
       }
 
       for (const runMatch of Object.values(s.trailAnalysis.runs)) {
-        const seg = runMatch.trails.find((t) => t.name.toLowerCase() === targetLower);
+        const seg = runMatch.trails.find((t) => {
+          if (t.name.toLowerCase() !== targetLower) return false;
+          if (!lockedResort) return true;
+          const segRes = t.resort
+            ? normalizeResortName(t.resort)
+            : runMatch.resort
+              ? normalizeResortName(runMatch.resort)
+              : officialResort;
+          return segRes === lockedResort;
+        });
         if (!seg) continue;
+        const instResort = seg.resort
+          ? normalizeResortName(seg.resort)
+          : runMatch.resort
+            ? normalizeResortName(runMatch.resort)
+            : officialResort;
         out.push({
           key: `${s.id}:${runMatch.runIndex}`,
           sessionId: s.id,
           rec: s,
-          officialResort,
+          officialResort: instResort,
           runIndex: runMatch.runIndex,
           isPrimary: runMatch.primaryName.toLowerCase() === targetLower,
           route: runMatch.trails,

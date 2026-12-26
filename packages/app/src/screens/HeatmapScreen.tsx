@@ -101,6 +101,7 @@ export function HeatmapScreen() {
         setLoadingCount(Math.max(0, total - done));
       },
       signal,
+      resortFilter || undefined,
     ).then((loaded) => {
       if (!signal.cancelled) {
         setActiveTracks(loaded);
@@ -109,7 +110,7 @@ export function HeatmapScreen() {
     });
 
     return () => { signal.cancelled = true; };
-  }, [activeSessions, settings]);
+  }, [activeSessions, settings, resortFilter]);
 
   const fmt = makeFormatter(settings?.units ?? "imperial");
   const totalVert = activeSessions.reduce((s, r) => s + r.totalVerticalDrop, 0);

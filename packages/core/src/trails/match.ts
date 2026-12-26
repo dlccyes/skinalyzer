@@ -1,5 +1,5 @@
 import type { Fix, SkiSession } from "../types";
-import { normalizeResortName } from "../resorts";
+import { formatResortName, normalizeResortName } from "../resorts";
 import {
   TRAIL_ANALYSIS_VERSION,
   type DifficultyBreakdownItem,
@@ -307,6 +307,28 @@ export function matchSessionToTrailMap(
 ): SessionTrailAnalysis {
   const { fixes, derived, runs, lifts } = session;
   const indexedTrails = indexTrails(map.trails);
+  const split = computeResortBreakdown(session, map.resorts);
+  const resolvedResort = split?.resolved ?? null;
+
+  const majorityResortInRange = (startIdx: number, endIdx: number): string | undefined => {
+    if (!resolvedResort) return undefined;
+    const counts = new Map<string, number>();
+    let best: string | undefined;
+    let bestCount = 0;
+    const lo = Math.max(0, startIdx);
+    const hi = Math.min(resolvedResort.length - 1, endIdx);
+    for (let i = lo; i <= hi; i++) {
+      const r = resolvedResort[i];
+      if (!r) continue;
+      const c = (counts.get(r) ?? 0) + 1;
+      counts.set(r, c);
+      if (c > bestCount) {
+        best = r;
+        bestCount = c;
+      }
+    }
+    return best;
+  };
 
   // 1. Match lifts
   const liftMatches: Record<number, LiftTrailMatch> = {};
@@ -335,13 +357,17 @@ export function matchSessionToTrailMap(
       }
     }
     if (bestLift) {
+      const liftResort = majorityResortInRange(l.startIdx, l.endIdx);
       liftMatches[l.index] = {
         liftIndex: l.index,
         name: bestLift.name,
         aerialway: bestLift.aerialway,
+        ...(liftResort ? { resort: liftResort } : {}),
       };
-      const cur = liftStatMap.get(bestLift.name) ?? {
+      const liftKey = liftResort ? `${bestLift.name}|${liftResort}` : bestLift.name;
+      const cur = liftStatMap.get(liftKey) ?? {
         name: bestLift.name,
+        ...(liftResort ? { resort: liftResort } : {}),
         aerialway: bestLift.aerialway,
         rides: 0,
         timeSec: 0,
@@ -350,12 +376,14 @@ export function matchSessionToTrailMap(
       cur.rides += 1;
       cur.timeSec += l.duration;
       cur.verticalGainM += l.verticalGain;
-      liftStatMap.set(bestLift.name, cur);
+      liftStatMap.set(liftKey, cur);
     }
   }
 
   // 2. Match runs (time-weighted by moving skiing time)
   const diffTotals = new Map<TrailDifficulty, { timeSec: number; distanceM: number; verticalDropM: number }>();
+  const perResortDiff = new Map<string, Map<TrailDifficulty, { timeSec: number; distanceM: number; verticalDropM: number }>>();
+  const perResortMoving = new Map<string, number>();
   const globalTrailStats = new Map<string, NamedTrailStat>();
   const runMatches: Record<number, RunTrailMatch> = {};
   let totalSkiMovingTimeSec = 0;
@@ -375,6 +403,7 @@ export function matchSessionToTrailMap(
       string,
       {
         name: string;
+        resort?: string;
         difficulty: TrailDifficulty;
         timeSec: number;
         distanceM: number;
@@ -401,6 +430,7 @@ export function matchSessionToTrailMap(
 
       const difficulty: TrailDifficulty = hit ? hit.trail.difficulty : "unmapped";
       const name = hit ? (hit.trail.name || `Unnamed ${DIFFICULTY_META[difficulty].shortLabel}`) : UNMAPPED_LABEL;
+      const fixRes = resolvedResort?.[k] || undefined;
 
       totalSkiMovingTimeSec += dt;
       runTimeTotal += dt;
@@ -412,11 +442,26 @@ export function matchSessionToTrailMap(
       dAcc.verticalDropM += drop;
       diffTotals.set(difficulty, dAcc);
 
-      const key = `${name}|${difficulty}`;
+      if (fixRes) {
+        perResortMoving.set(fixRes, (perResortMoving.get(fixRes) ?? 0) + dt);
+        let rDiff = perResortDiff.get(fixRes);
+        if (!rDiff) {
+          rDiff = new Map();
+          perResortDiff.set(fixRes, rDiff);
+        }
+        const rdAcc = rDiff.get(difficulty) ?? { timeSec: 0, distanceM: 0, verticalDropM: 0 };
+        rdAcc.timeSec += dt;
+        rdAcc.distanceM += dist;
+        rdAcc.verticalDropM += drop;
+        rDiff.set(difficulty, rdAcc);
+      }
+
+      const key = fixRes ? `${name}|${difficulty}|${fixRes}` : `${name}|${difficulty}`;
       let tAcc = perTrail.get(key);
       if (!tAcc) {
         tAcc = {
           name,
+          ...(fixRes ? { resort: fixRes } : {}),
           difficulty,
           timeSec: 0,
           distanceM: 0,
@@ -462,6 +507,7 @@ export function matchSessionToTrailMap(
         ? namedOnly
         : effective;
     const primary = [...primaryPool].sort((a, b) => b.timeSec - a.timeSec)[0];
+    const runResort = majorityResortInRange(r.startIdx, r.endIdx);
 
     if (primary) {
       const trailSegs: MatchedTrailSegment[] = effective.map((t) => ({
@@ -474,21 +520,24 @@ export function matchSessionToTrailMap(
         maxPitchDeg: t.maxPitchDeg,
         startTime: t.startTime,
         fixRanges: t.fixRanges,
+        ...(t.resort ? { resort: t.resort } : {}),
       }));
       runMatches[r.index] = {
         runIndex: r.index,
         primaryName: primary.name,
         primaryDifficulty: primary.difficulty,
         trails: trailSegs,
+        ...(runResort ? { resort: runResort } : {}),
       };
     }
 
     // Accumulate global named trail stats (count 1 visit per run for significant trails)
     for (const t of allRunTrails) {
       if (t.name === UNMAPPED_LABEL) continue;
-      const key = `${t.name}|${t.difficulty}`;
+      const key = t.resort ? `${t.name}|${t.difficulty}|${t.resort}` : `${t.name}|${t.difficulty}`;
       const g = globalTrailStats.get(key) ?? {
         name: t.name,
+        ...(t.resort ? { resort: t.resort } : {}),
         difficulty: t.difficulty,
         timeSec: 0,
         visits: 0,
@@ -512,17 +561,35 @@ export function matchSessionToTrailMap(
   }
 
   // Build ordered time-weighted difficulty breakdown
-  const difficultyBreakdown: DifficultyBreakdownItem[] = [];
-  for (const diff of DIFFICULTY_ORDER) {
-    const acc = diffTotals.get(diff);
-    if (!acc || acc.timeSec <= 0) continue;
-    difficultyBreakdown.push({
-      difficulty: diff,
-      timeSec: acc.timeSec,
-      fraction: totalSkiMovingTimeSec > 0 ? acc.timeSec / totalSkiMovingTimeSec : 0,
-      distanceM: acc.distanceM,
-      verticalDropM: acc.verticalDropM,
-    });
+  const buildDiffList = (
+    totals: Map<TrailDifficulty, { timeSec: number; distanceM: number; verticalDropM: number }>,
+    movingSec: number,
+  ): DifficultyBreakdownItem[] => {
+    const out: DifficultyBreakdownItem[] = [];
+    for (const diff of DIFFICULTY_ORDER) {
+      const acc = totals.get(diff);
+      if (!acc || acc.timeSec <= 0) continue;
+      out.push({
+        difficulty: diff,
+        timeSec: acc.timeSec,
+        fraction: movingSec > 0 ? acc.timeSec / movingSec : 0,
+        distanceM: acc.distanceM,
+        verticalDropM: acc.verticalDropM,
+      });
+    }
+    return out;
+  };
+
+  const difficultyBreakdown = buildDiffList(diffTotals, totalSkiMovingTimeSec);
+
+  if (split) {
+    for (const sh of split.resortBreakdown) {
+      const rDiff = perResortDiff.get(sh.resort);
+      const rMoving = perResortMoving.get(sh.resort) ?? 0;
+      if (rDiff && rMoving > 0) {
+        sh.difficultyBreakdown = buildDiffList(rDiff, rMoving);
+      }
+    }
   }
 
   const topTrails = [...globalTrailStats.values()]
@@ -533,8 +600,6 @@ export function matchSessionToTrailMap(
     (a, b) => b.rides - a.rides || b.timeSec - a.timeSec,
   );
 
-  const resortBreakdown = computeResortBreakdown(session, map.resorts);
-
   return {
     version: TRAIL_ANALYSIS_VERSION,
     runs: runMatches,
@@ -544,7 +609,7 @@ export function matchSessionToTrailMap(
     topLifts,
     totalMatchedTimeSec,
     totalSkiMovingTimeSec,
-    ...(resortBreakdown ? { resortBreakdown } : {}),
+    ...(split ? { resortBreakdown: split.resortBreakdown } : {}),
   };
 }
 
@@ -605,7 +670,7 @@ function findResortAt(lat: number, lon: number, areas: IndexedResortArea[]): str
 function computeResortBreakdown(
   session: SkiSession,
   rawAreas?: OsmResortArea[],
-): ResortShare[] | undefined {
+): { resortBreakdown: ResortShare[]; resolved: string[] } | undefined {
   const areas = indexResortAreas(rawAreas);
   if (areas.length === 0) return undefined;
 
@@ -707,9 +772,19 @@ function computeResortBreakdown(
   for (let i = 1; i < n; i++) {
     const resort = resolved[i];
     if (!resort) continue;
+    const acc = getAcc(resort);
+    if (!acc.fixRanges) {
+      acc.fixRanges = [[i - 1, i]];
+    } else {
+      const last = acc.fixRanges[acc.fixRanges.length - 1];
+      if (i - 1 <= last[1] + 3) {
+        last[1] = i;
+      } else {
+        acc.fixRanges.push([i - 1, i]);
+      }
+    }
     const dt = derived.dt[i];
     if (dt <= 0) continue;
-    const acc = getAcc(resort);
     acc.durationSec += dt;
     totalDur += dt;
     const phase = fixPhase[i];
@@ -757,7 +832,7 @@ function computeResortBreakdown(
     s.fraction = s.durationSec / totalDur;
   }
   list.sort((a, b) => b.fraction - a.fraction);
-  return list;
+  return { resortBreakdown: list, resolved };
 }
 
 /**
@@ -792,34 +867,79 @@ export function detectOsmPrimaryResort(session: SkiSession, map: ResortTrailMap)
  */
 export function aggregateTrailAnalyses(
   items: { trailAnalysis?: SessionTrailAnalysis; resort?: string; officialResort?: string; startTime?: number }[],
+  opts?: { filterResort?: string; resortAliases?: Record<string, string> },
 ): SessionTrailAnalysis {
   const diffTotals = new Map<TrailDifficulty, { timeSec: number; distanceM: number; verticalDropM: number }>();
   const trailMap = new Map<string, NamedTrailStat>();
   const liftMap = new Map<string, NamedLiftStat>();
   let totalSkiMovingTimeSec = 0;
   let totalMatchedTimeSec = 0;
+  const filterNorm = opts?.filterResort ? normalizeResortName(opts.filterResort) : "";
 
   for (const item of items) {
     const ta = item.trailAnalysis;
     if (!ta) continue;
-    totalSkiMovingTimeSec += ta.totalSkiMovingTimeSec;
-    totalMatchedTimeSec += ta.totalMatchedTimeSec;
+    const isSplitDay = (ta.resortBreakdown?.length ?? 0) >= 2;
+    const itemOfficial = item.officialResort
+      ? normalizeResortName(item.officialResort)
+      : item.resort
+        ? normalizeResortName(item.resort)
+        : "";
 
-    for (const d of ta.difficultyBreakdown) {
-      const cur = diffTotals.get(d.difficulty) ?? { timeSec: 0, distanceM: 0, verticalDropM: 0 };
-      cur.timeSec += d.timeSec;
-      cur.distanceM += d.distanceM;
-      cur.verticalDropM += d.verticalDropM;
-      diffTotals.set(d.difficulty, cur);
+    if (filterNorm && isSplitDay) {
+      const share = ta.resortBreakdown!.find((b) => normalizeResortName(b.resort) === filterNorm);
+      if (share?.difficultyBreakdown) {
+        for (const d of share.difficultyBreakdown) {
+          totalSkiMovingTimeSec += d.timeSec;
+          if (d.difficulty !== "unmapped") totalMatchedTimeSec += d.timeSec;
+          const cur = diffTotals.get(d.difficulty) ?? { timeSec: 0, distanceM: 0, verticalDropM: 0 };
+          cur.timeSec += d.timeSec;
+          cur.distanceM += d.distanceM;
+          cur.verticalDropM += d.verticalDropM;
+          diffTotals.set(d.difficulty, cur);
+        }
+      } else if (!share && itemOfficial === filterNorm) {
+        totalSkiMovingTimeSec += ta.totalSkiMovingTimeSec;
+        totalMatchedTimeSec += ta.totalMatchedTimeSec;
+        for (const d of ta.difficultyBreakdown) {
+          const cur = diffTotals.get(d.difficulty) ?? { timeSec: 0, distanceM: 0, verticalDropM: 0 };
+          cur.timeSec += d.timeSec;
+          cur.distanceM += d.distanceM;
+          cur.verticalDropM += d.verticalDropM;
+          diffTotals.set(d.difficulty, cur);
+        }
+      }
+    } else {
+      totalSkiMovingTimeSec += ta.totalSkiMovingTimeSec;
+      totalMatchedTimeSec += ta.totalMatchedTimeSec;
+
+      for (const d of ta.difficultyBreakdown) {
+        const cur = diffTotals.get(d.difficulty) ?? { timeSec: 0, distanceM: 0, verticalDropM: 0 };
+        cur.timeSec += d.timeSec;
+        cur.distanceM += d.distanceM;
+        cur.verticalDropM += d.verticalDropM;
+        diffTotals.set(d.difficulty, cur);
+      }
     }
 
     for (const t of ta.topTrails) {
-      const label = item.resort ? `${t.name} (${item.resort})` : t.name;
+      const trailOfficial = t.resort ? normalizeResortName(t.resort) : itemOfficial;
+      if (filterNorm) {
+        if (t.resort) {
+          if (trailOfficial !== filterNorm) continue;
+        } else if (isSplitDay && itemOfficial && itemOfficial !== filterNorm) {
+          continue;
+        }
+      }
+      const displayRes = item.resort
+        ? (trailOfficial ? formatResortName(trailOfficial, opts?.resortAliases) : item.resort)
+        : undefined;
+      const label = displayRes ? `${t.name} (${displayRes})` : t.name;
       const key = `${label}|${t.difficulty}`;
       const cur = trailMap.get(key) ?? {
         name: t.name,
         baseName: t.name,
-        resort: item.officialResort ?? item.resort,
+        resort: trailOfficial || item.resort,
         difficulty: t.difficulty,
         timeSec: 0,
         visits: 0,
@@ -843,9 +963,21 @@ export function aggregateTrailAnalyses(
     }
 
     for (const l of ta.topLifts) {
-      const key = item.resort ? `${l.name}|${item.resort}` : l.name;
+      const liftOfficial = l.resort ? normalizeResortName(l.resort) : itemOfficial;
+      if (filterNorm) {
+        if (l.resort) {
+          if (liftOfficial !== filterNorm) continue;
+        } else if (isSplitDay && itemOfficial && itemOfficial !== filterNorm) {
+          continue;
+        }
+      }
+      const displayRes = item.resort
+        ? (liftOfficial ? formatResortName(liftOfficial, opts?.resortAliases) : item.resort)
+        : undefined;
+      const key = displayRes ? `${l.name}|${displayRes}` : l.name;
       const cur = liftMap.get(key) ?? {
         name: l.name,
+        ...(liftOfficial ? { resort: liftOfficial } : {}),
         aerialway: l.aerialway,
         rides: 0,
         timeSec: 0,

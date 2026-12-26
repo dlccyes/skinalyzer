@@ -97,9 +97,10 @@ export function TrailsScreen() {
               officialResort: s.resort ? normalizeResortName(s.resort) : undefined,
               startTime: s.startTime,
             })),
+            { filterResort: resortFilter || undefined, resortAliases: settings?.resortAliases },
           )
         : null,
-    [matchedDays, settings?.resortAliases],
+    [matchedDays, resortFilter, settings?.resortAliases],
   );
 
   const fmt = useMemo(() => makeFormatter(settings?.units ?? "imperial"), [settings?.units]);

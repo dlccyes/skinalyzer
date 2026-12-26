@@ -973,6 +973,24 @@ function makeSyntheticSkiDay(): string {
             { lat: 40.56, lon: -111.645 },
           ],
         },
+        {
+          type: "way",
+          id: 10,
+          tags: { "piste:type": "downhill", "piste:difficulty": "advanced", name: "Chip's Run" },
+          geometry: [
+            { lat: 40.575, lon: -111.655 },
+            { lat: 40.575, lon: -111.655 },
+          ],
+        },
+        {
+          type: "way",
+          id: 11,
+          tags: { "piste:type": "downhill", "piste:difficulty": "intermediate", name: "Main Street" },
+          geometry: [
+            { lat: 40.575, lon: -111.625 },
+            { lat: 40.575, lon: -111.625 },
+          ],
+        },
       ],
     },
     [40.55, -111.68, 40.60, -111.60],
@@ -982,6 +1000,8 @@ function makeSyntheticSkiDay(): string {
   assert.equal(ta.resortBreakdown?.length, 2);
   assert.equal(ta.resortBreakdown![0].resort, "Snowbird");
   assert.equal(ta.resortBreakdown![1].resort, "Alta");
+  assert.ok(ta.resortBreakdown![0].fixRanges && ta.resortBreakdown![0].fixRanges.length > 0);
+  assert.ok(ta.resortBreakdown![1].fixRanges && ta.resortBreakdown![1].fixRanges.length > 0);
   assert.ok(Math.abs(ta.resortBreakdown![0].fraction - 2 / 3) < 0.02);
   assert.ok(Math.abs(ta.resortBreakdown![1].fraction - 1 / 3) < 0.02);
   assert.equal(formatResortSplit("Snowbird", ta.resortBreakdown), "Snowbird 67% / Alta 33%");
@@ -989,6 +1009,17 @@ function makeSyntheticSkiDay(): string {
     formatResortSplit("Snowbird", ta.resortBreakdown, { Snowbird: "Bird" }),
     "Bird 67% / Alta 33%",
   );
+  // Per-resort filtering must isolate Alta trails/lifts from Snowbird trails/lifts on split days.
+  const altaOnly = aggregateTrailAnalyses(
+    [{ trailAnalysis: ta, officialResort: "Snowbird" }],
+    { filterResort: "Alta" },
+  );
+  assert.ok(altaOnly.topTrails.every((t) => t.resort === "Alta"), "Alta view must exclude Snowbird trails");
+  const birdOnly = aggregateTrailAnalyses(
+    [{ trailAnalysis: ta, officialResort: "Snowbird" }],
+    { filterResort: "Snowbird" },
+  );
+  assert.ok(birdOnly.topTrails.every((t) => t.resort === "Snowbird"), "Snowbird view must exclude Alta trails");
 
   // Single resort + active out-of-bounds skiing resolves OOB to "Backcountry".
   const oobFixes: Fix[] = [];

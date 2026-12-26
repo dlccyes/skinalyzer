@@ -217,6 +217,7 @@ export function ResortDetailScreen() {
         setHeatmapProgress(done < total ? { done, total } : null);
       },
       signal,
+      officialName,
     ).then((loaded) => {
       if (!signal.cancelled) {
         setHeatmapTracks(loaded);
@@ -224,7 +225,7 @@ export function ResortDetailScreen() {
       }
     });
     return () => { signal.cancelled = true; };
-  }, [heatmapSessions, settings]);
+  }, [heatmapSessions, settings, officialName]);
 
   const matchedDays = useMemo(() => gpxSessions.filter((s) => !!s.trailAnalysis), [gpxSessions]);
   const backfillCount = useMemo(() => gpxSessions.filter(needsTrailBackfill).length, [gpxSessions]);
@@ -235,11 +236,13 @@ export function ResortDetailScreen() {
         ? aggregateTrailAnalyses(
             matchedDays.map((s) => ({
               trailAnalysis: s.trailAnalysis,
+              officialResort: s.resort ? normalizeResortName(s.resort) : undefined,
               startTime: s.startTime,
             })),
+            { filterResort: officialName },
           )
         : null,
-    [matchedDays],
+    [matchedDays, officialName],
   );
 
   const fmt = useMemo(() => makeFormatter(settings?.units ?? "imperial"), [settings?.units]);
