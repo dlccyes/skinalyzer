@@ -347,7 +347,7 @@ export function ResortRatingCard({ rating, onSave }: ResortRatingCardProps) {
         </div>
       ) : (
         <div className="rating-empty-hint">
-          No scores yet. Click <b>+ Rate resort</b> to score Scenery, Expert Terrain, Snow Quality, and more.
+          No scores yet. Click <b>+ Rate resort</b> to score Scenery, Steeps, Trees, Snow Quality, and more.
         </div>
       )}
     </div>

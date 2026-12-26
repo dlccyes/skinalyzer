@@ -74,6 +74,7 @@ function buildColumns(
     col("creator", (r) => r.creator || (r.manual ? "Manual" : "—")),
     col("runCount", (r) => String(r.runCount), (rows) => String(sumOf(rows, "runCount"))),
     col("liftCount", (r) => String(r.liftCount), (rows) => String(sumOf(rows, "liftCount"))),
+    col("hikeCount", (r) => String(r.hikeCount ?? 0), (rows) => String(sumOf(rows, "hikeCount"))),
     col("stopCount", (r) => String(r.stopCount), (rows) => String(sumOf(rows, "stopCount"))),
     col(
       "totalVerticalDrop",
@@ -86,6 +87,11 @@ function buildColumns(
       (rows) => fmt.vertical(sumOf(rows, "totalVerticalGain")),
     ),
     col(
+      "hikeVerticalGain",
+      (r) => ((r.hikeVerticalGain ?? 0) > 0 ? fmt.vertical(r.hikeVerticalGain ?? 0) : "—"),
+      (rows) => fmt.vertical(sumOf(rows, "hikeVerticalGain")),
+    ),
+    col(
       "skiDistance",
       (r) => fmt.distance(r.skiDistance),
       (rows) => fmt.distance(sumOf(rows, "skiDistance")),
@@ -94,6 +100,11 @@ function buildColumns(
       "liftDistance",
       (r) => fmt.distance(r.liftDistance),
       (rows) => fmt.distance(sumOf(rows, "liftDistance")),
+    ),
+    col(
+      "hikeDistance",
+      (r) => ((r.hikeDistance ?? 0) > 0 ? fmt.distance(r.hikeDistance ?? 0) : "—"),
+      (rows) => fmt.distance(sumOf(rows, "hikeDistance")),
     ),
     col(
       "totalDistance",
@@ -111,9 +122,24 @@ function buildColumns(
       (rows) => formatDurationHM(sumOf(rows, "timeSkiing")),
     ),
     col(
+      "blackDbTime",
+      (r) => (r.blackDbTime > 0 ? formatDuration(r.blackDbTime, true) : "—"),
+      (rows) => formatDurationHM(sumOf(rows, "blackDbTime")),
+    ),
+    col(
+      "doubleBlackTime",
+      (r) => (r.doubleBlackTime > 0 ? formatDuration(r.doubleBlackTime, true) : "—"),
+      (rows) => formatDurationHM(sumOf(rows, "doubleBlackTime")),
+    ),
+    col(
       "timeOnLift",
       (r) => formatDurationHM(r.timeOnLift),
       (rows) => formatDurationHM(sumOf(rows, "timeOnLift")),
+    ),
+    col(
+      "timeHiking",
+      (r) => ((r.timeHiking ?? 0) > 0 ? formatDurationHM(r.timeHiking ?? 0) : "—"),
+      (rows) => formatDurationHM(sumOf(rows, "timeHiking")),
     ),
     col(
       "timeIdle",

@@ -1,6 +1,7 @@
 export type ResortRatingCategory =
   | "scenery"
-  | "expertTerrain"
+  | "steeps"
+  | "trees"
   | "terrainVariety"
   | "snowQuality"
   | "effectiveSize"
@@ -20,12 +21,14 @@ export interface ResortRatingCategoryMeta {
 }
 
 /**
- * Exact category definitions and weights ported from Airtable Skiing -> Ski Resorts (Ratings view).
+ * Category definitions and weights (ported from Airtable Skiing -> Ski Resorts,
+ * with Expert Terrain 25% split into Steeps 20% and Trees 5%).
  * Weights sum to 1.00 (100%).
  */
 export const RESORT_RATING_CATEGORIES: readonly ResortRatingCategoryMeta[] = [
   { key: "scenery", label: "Scenery", shortLabel: "Scenery", weight: 0.30 },
-  { key: "expertTerrain", label: "Expert Terrain", shortLabel: "Expert", weight: 0.25 },
+  { key: "steeps", label: "Steeps", shortLabel: "Steeps", weight: 0.20 },
+  { key: "trees", label: "Trees", shortLabel: "Trees", weight: 0.05 },
   { key: "terrainVariety", label: "Terrain Variety", shortLabel: "Variety", weight: 0.10 },
   { key: "snowQuality", label: "Snow Quality", shortLabel: "Snow", weight: 0.08 },
   { key: "effectiveSize", label: "Effective Size", shortLabel: "Size", weight: 0.08 },
@@ -83,8 +86,17 @@ export function sanitizeResortRating(rating?: ResortRating | null): ResortRating
   const scores: Partial<Record<ResortRatingCategory, number>> = {};
   let scoreCount = 0;
   if (rating.scores && typeof rating.scores === "object") {
+    const rawScores = rating.scores as Record<string, unknown>;
+    const legacyExpert =
+      typeof rawScores.expertTerrain === "number" && Number.isFinite(rawScores.expertTerrain)
+        ? rawScores.expertTerrain
+        : undefined;
     for (const cat of RESORT_RATING_CATEGORIES) {
-      const raw = rating.scores[cat.key];
+      let raw = rawScores[cat.key];
+      // Migrate legacy Expert Terrain (25%) into Steeps (20%), leaving Trees (5%) unset.
+      if (raw === undefined && cat.key === "steeps" && legacyExpert !== undefined) {
+        raw = legacyExpert;
+      }
       if (typeof raw === "number" && Number.isFinite(raw)) {
         scores[cat.key] = Math.round(clamp(raw, 0, 10));
         scoreCount++;
@@ -108,10 +120,17 @@ export function computeResortRatingSummary(rating?: ResortRating | null): Resort
   let weightedSum = 0;
   let rawSum = 0;
   let filledCount = 0;
-  const scores = rating?.scores;
+  const scores = rating?.scores as Record<string, unknown> | undefined;
   if (scores) {
+    const legacyExpert =
+      typeof scores.expertTerrain === "number" && Number.isFinite(scores.expertTerrain)
+        ? scores.expertTerrain
+        : undefined;
     for (const cat of RESORT_RATING_CATEGORIES) {
-      const raw = scores[cat.key];
+      let raw = scores[cat.key];
+      if (raw === undefined && cat.key === "steeps" && legacyExpert !== undefined) {
+        raw = legacyExpert;
+      }
       if (typeof raw === "number" && Number.isFinite(raw)) {
         const val = clamp(raw, 0, 10);
         weightedSum += cat.weight * val;

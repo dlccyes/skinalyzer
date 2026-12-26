@@ -8,10 +8,10 @@ export const DB_SCHEMA_VERSION = 4;
 
 export type FieldId =
   | "startTime" | "resort" | "season" | "activity" | "gear" | "weather" | "snow" | "creator"
-  | "totalVerticalDrop" | "totalVerticalGain"
-  | "runCount" | "liftCount" | "stopCount"
-  | "skiDistance" | "liftDistance" | "totalDistance"
-  | "totalDuration" | "timeSkiing" | "timeOnLift" | "timeIdle"
+  | "totalVerticalDrop" | "totalVerticalGain" | "hikeVerticalGain"
+  | "runCount" | "liftCount" | "hikeCount" | "stopCount"
+  | "skiDistance" | "liftDistance" | "hikeDistance" | "totalDistance"
+  | "totalDuration" | "timeSkiing" | "blackDbTime" | "doubleBlackTime" | "timeOnLift" | "timeHiking" | "timeIdle"
   | "maxSpeed" | "avgSkiSpeed" | "maxPitchDeg" | "avgPitchDeg"
   | "maxAlt" | "minAlt" | "verticalSpan"
   | "longestRunVert" | "longestRunDist"
@@ -32,15 +32,21 @@ export const FIELD_TYPES: Record<FieldId, FilterFieldType> = {
   creator: "enum",
   totalVerticalDrop: "altitude",
   totalVerticalGain: "altitude",
+  hikeVerticalGain: "altitude",
   runCount: "count",
   liftCount: "count",
+  hikeCount: "count",
   stopCount: "count",
   skiDistance: "distance",
   liftDistance: "distance",
+  hikeDistance: "distance",
   totalDistance: "distance",
   totalDuration: "duration",
   timeSkiing: "duration",
+  blackDbTime: "duration",
+  doubleBlackTime: "duration",
   timeOnLift: "duration",
+  timeHiking: "duration",
   timeIdle: "duration",
   maxSpeed: "speed",
   avgSkiSpeed: "speed",
@@ -128,12 +134,12 @@ export interface DbDocument {
 
 export const ALL_FIELDS: FieldId[] = [
   "startTime", "resort", "season", "activity", "gear", "weather", "snow",
-  "runCount", "liftCount", "totalVerticalDrop", "skiDistance",
+  "runCount", "liftCount", "hikeCount", "totalVerticalDrop", "skiDistance",
   "maxSpeed", "avgSkiSpeed", "maxPitchDeg", "avgPitchDeg",
-  "totalDuration", "timeSkiing", "timeOnLift", "timeIdle",
+  "totalDuration", "timeSkiing", "blackDbTime", "doubleBlackTime", "timeOnLift", "timeHiking", "timeIdle",
   "maxAlt", "minAlt", "verticalSpan",
   "longestRunVert", "longestRunDist",
-  "totalVerticalGain", "liftDistance", "totalDistance",
+  "totalVerticalGain", "liftDistance", "hikeVerticalGain", "hikeDistance", "totalDistance",
   "stopCount", "creator", "record", "note",
 ];
 
@@ -148,15 +154,21 @@ export const FIELD_LABELS: Record<FieldId, string> = {
   creator: "Recorder",
   runCount: "Runs",
   liftCount: "Lifts",
+  hikeCount: "Hikes",
   stopCount: "Stops",
   totalVerticalDrop: "Vertical drop",
   totalVerticalGain: "Lift vert",
+  hikeVerticalGain: "Hike vert",
   skiDistance: "Ski dist",
   liftDistance: "Lift dist",
+  hikeDistance: "Hike dist",
   totalDistance: "Total dist",
   totalDuration: "Total time",
   timeSkiing: "Skiing",
+  blackDbTime: "◆/◆◆ time",
+  doubleBlackTime: "◆◆ time",
   timeOnLift: "Lift time",
+  timeHiking: "Hiking",
   timeIdle: "Idle",
   maxSpeed: "Max speed",
   avgSkiSpeed: "Avg ski spd",

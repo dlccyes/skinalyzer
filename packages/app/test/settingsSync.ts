@@ -257,7 +257,7 @@ console.log("Reordered keys cause no backup writes or false updates on first pul
     settings: {
       resortRatings: {
         Heavenly: { personal: 8, scores: { scenery: 10 } },
-        Snowbird: { personal: 9.0, scores: { expertTerrain: 10 } },
+        Snowbird: { personal: 9.0, scores: { steeps: 10, trees: 7 } },
       },
     },
     sessions: [],
@@ -266,7 +266,7 @@ console.log("Reordered keys cause no backup writes or false updates on first pul
     settings: {
       resortRatings: {
         Heavenly: { personal: 8.5, scores: { scenery: 10 } },
-        "Palisades Tahoe": { scores: { expertTerrain: 10 } },
+        "Palisades Tahoe": { scores: { steeps: 10 } },
       },
     },
     sessions: [],
@@ -274,8 +274,8 @@ console.log("Reordered keys cause no backup writes or false updates on first pul
   const rMerged = mergeEdits(rBase, rLocal, rRemote);
   assert.deepEqual(rMerged.settings.resortRatings, {
     Heavenly: { personal: 8.5, scores: { scenery: 10 } },
-    "Palisades Tahoe": { scores: { expertTerrain: 10 } },
-    Snowbird: { personal: 9.0, scores: { expertTerrain: 10 } },
+    "Palisades Tahoe": { scores: { steeps: 10 } },
+    Snowbird: { personal: 9.0, scores: { steeps: 10, trees: 7 } },
   });
   await saveSettings({ resortRatings: rLocal.settings.resortRatings }, { markDirty: true });
   assert.deepEqual(JSON.parse(stored).settings.resortRatings, rLocal.settings.resortRatings);

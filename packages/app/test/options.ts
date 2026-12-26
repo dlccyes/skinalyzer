@@ -178,6 +178,18 @@ assert.deepEqual(personalBests([afternoon, morning, { ...afternoon, id: "tie", s
 assert.deepEqual(personalBests([{ ...afternoon, isDemo: true }, track(1, 0, 0)]), []);
 assert.deepEqual(personalBests(terrain).map(b => [b.label, b.track.id]),
   [["ski time", "5"], ["dist", "2"], ["black/DB time", "2"], ["DB time", "3"]]);
+const terrainRows = withRecords(terrain);
+assert.deepEqual(terrainRows.map(r => [r.blackDbTime, r.doubleBlackTime]), [
+  [200, 100], [300, 0], [200, 200], [300, 200], [0, 0],
+]);
+assert.deepEqual(
+  applyFilters(terrainRows, [{ field: "blackDbTime", op: "gte", value: 250 }]).map(r => r.id),
+  ["2", "4"],
+);
+assert.deepEqual(
+  applyFilters(terrainRows, [{ field: "doubleBlackTime", op: "gte", value: 150 }]).map(r => r.id),
+  ["3", "4"],
+);
 console.log("GPS availability, track search and reset: PASS");
 
 const steepDay = { ...sessions[0], id: "steep", totalVerticalDrop: 1000, skiDistance: 2000 };
@@ -199,18 +211,20 @@ console.log("Session avgPitchDeg derivation and filtering: PASS");
   const l3v = computeResortRatingSummary({
     personal: 9.5,
     scores: {
-      scenery: 10, expertTerrain: 9, terrainVariety: 6, snowQuality: 9, effectiveSize: 10,
+      scenery: 10, steeps: 9, trees: 9, terrainVariety: 6, snowQuality: 9, effectiveSize: 10,
       navigation: 7, lifts: 10, crowds: 5, lodges: 10, village: 10, town: 10,
     },
   });
   assert.equal(l3v.weightedAverage?.toFixed(1), "8.8");
-  assert.equal(l3v.average?.toFixed(1), "8.7");
-  assert.equal(l3v.filledCount, 11);
+  assert.equal(l3v.average?.toFixed(1), "8.8");
+  assert.equal(l3v.filledCount, 12);
+  assert.equal(l3v.totalCount, 12);
 
   const partial = computeResortRatingSummary({
-    scores: { expertTerrain: 10, crowds: 1, lodges: 5, village: 8, town: 7 },
+    scores: { steeps: 10, crowds: 1, lodges: 5, village: 8, town: 7 },
   });
-  assert.equal(partial.weightedAverage?.toFixed(1), "2.8");
+  // 0.20*10 + 0.07*1 + 0.01*5 + 0.01*8 + 0.02*7 = 2.34 -> 2.3
+  assert.equal(partial.weightedAverage?.toFixed(1), "2.3");
   assert.equal(partial.average?.toFixed(1), "6.2");
   assert.equal(partial.filledCount, 5);
   assert.equal(partial.personal, null);
@@ -218,13 +232,20 @@ console.log("Session avgPitchDeg derivation and filtering: PASS");
   const withZero = computeResortRatingSummary({
     personal: 7.5,
     scores: {
-      scenery: 7, expertTerrain: 9, terrainVariety: 7, snowQuality: 6, effectiveSize: 6,
+      scenery: 7, steeps: 9, trees: 8, terrainVariety: 7, snowQuality: 6, effectiveSize: 6,
       navigation: 7, lifts: 4, crowds: 9, lodges: 3, village: 3, town: 0,
     },
   });
-  assert.equal(withZero.weightedAverage?.toFixed(1), "7.2");
-  assert.equal(withZero.average?.toFixed(1), "5.5");
-  assert.equal(withZero.filledCount, 11);
+  // 7*0.30 + 9*0.20 + 8*0.05 + 7*0.10 + 6*0.08 + 6*0.08 + 7*0.05 + 4*0.03 + 9*0.07 + 3*0.01 + 3*0.01 + 0*0.02 = 7.12
+  assert.equal(withZero.weightedAverage?.toFixed(1), "7.1");
+  assert.equal(withZero.average?.toFixed(1), "5.8");
+  assert.equal(withZero.filledCount, 12);
+
+  // Legacy expertTerrain migrates cleanly into steeps (leaving trees blank).
+  assert.deepEqual(
+    sanitizeResortRating({ personal: 9, scores: { expertTerrain: 10, crowds: 5 } as Record<string, number> }),
+    { personal: 9, scores: { steeps: 10, crowds: 5 } },
+  );
 
   const empty = computeResortRatingSummary(undefined);
   assert.equal(empty.weightedAverage, null);

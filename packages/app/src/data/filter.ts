@@ -9,7 +9,12 @@ export const RECORD_TYPES = [
 ] as const;
 export type RecordType = typeof RECORD_TYPES[number];
 export type PersonalBest = { label: RecordType; value: number; track: SkiSessionRecord };
-export type SessionRow = SkiSessionRecord & { record: string; avgPitchDeg: number };
+export type SessionRow = SkiSessionRecord & {
+  record: string;
+  avgPitchDeg: number;
+  blackDbTime: number;
+  doubleBlackTime: number;
+};
 
 export function sessionAvgPitchDeg(rec: Pick<SkiSessionRecord, "avgPitchDeg" | "totalVerticalDrop" | "skiDistance">): number {
   return rec.avgPitchDeg && rec.avgPitchDeg > 0
@@ -17,9 +22,29 @@ export function sessionAvgPitchDeg(rec: Pick<SkiSessionRecord, "avgPitchDeg" | "
     : computeAvgPitchDeg(rec.totalVerticalDrop, rec.skiDistance);
 }
 
+export function sessionBlackTimes(rec: Pick<SkiSessionRecord, "trailAnalysis">): {
+  blackDbTime: number;
+  doubleBlackTime: number;
+} {
+  const breakdown = rec.trailAnalysis?.difficultyBreakdown;
+  if (!breakdown) return { blackDbTime: 0, doubleBlackTime: 0 };
+  const black = breakdown.find((d) => d.difficulty === "advanced")?.timeSec ?? 0;
+  const doubleBlack = breakdown.find((d) => d.difficulty === "expert")?.timeSec ?? 0;
+  return { blackDbTime: black + doubleBlack, doubleBlackTime: doubleBlack };
+}
+
 /** Derive personal records before filtering. Never persist labels that a backfill can change. */
 function calculateRecords(sessions: SkiSessionRecord[]) {
-  const rows = sessions.map((s) => ({ ...s, avgPitchDeg: sessionAvgPitchDeg(s), record: "" }));
+  const rows: SessionRow[] = sessions.map((s) => {
+    const { blackDbTime, doubleBlackTime } = sessionBlackTimes(s);
+    return {
+      ...s,
+      avgPitchDeg: sessionAvgPitchDeg(s),
+      blackDbTime,
+      doubleBlackTime,
+      record: "",
+    };
+  });
   const best = new Map<RecordType, PersonalBest>();
   for (const row of [...rows].sort((a, b) => a.startTime - b.startTime || a.id.localeCompare(b.id))) {
     if (row.isDemo) continue;
@@ -38,12 +63,9 @@ function calculateRecords(sessions: SkiSessionRecord[]) {
     check("dist", row.skiDistance);
     check("vert", row.totalVerticalDrop);
 
-    const breakdown = row.trailAnalysis?.difficultyBreakdown;
-    if (breakdown) {
-      const black = breakdown.find(d => d.difficulty === "advanced")?.timeSec ?? 0;
-      const doubleBlack = breakdown.find(d => d.difficulty === "expert")?.timeSec ?? 0;
-      check(BLACK_TIME, black + doubleBlack);
-      check(DOUBLE_BLACK_TIME, doubleBlack);
+    if (row.trailAnalysis?.difficultyBreakdown) {
+      check(BLACK_TIME, row.blackDbTime);
+      check(DOUBLE_BLACK_TIME, row.doubleBlackTime);
     }
     row.record = labels.join(", ");
   }
@@ -59,7 +81,9 @@ export function personalBests(sessions: SkiSessionRecord[]): PersonalBest[] {
   return RECORD_TYPES.flatMap(label => best.get(label) ?? []);
 }
 
-export function makeFilterFn(rule: FilterRule): (rec: SkiSessionRecord & { record?: string }) => boolean {
+export function makeFilterFn(
+  rule: FilterRule,
+): (rec: SkiSessionRecord & { record?: string; blackDbTime?: number; doubleBlackTime?: number }) => boolean {
   const { field, op, value } = rule;
   return (rec) => {
     if (field === "trackRef") {
@@ -69,7 +93,16 @@ export function makeFilterFn(rule: FilterRule): (rec: SkiSessionRecord & { recor
       const query = String(value).trim().toLowerCase();
       return !query || (hasTrack && [rec.trackName, rec.fileName].some((name) => name?.toLowerCase().includes(query)));
     }
-    const raw = field === "avgPitchDeg" ? sessionAvgPitchDeg(rec) : rec[field];
+    const raw =
+      field === "avgPitchDeg"
+        ? sessionAvgPitchDeg(rec)
+        : field === "blackDbTime"
+          ? (rec.blackDbTime ?? sessionBlackTimes(rec).blackDbTime)
+          : field === "doubleBlackTime"
+            ? (rec.doubleBlackTime ?? sessionBlackTimes(rec).doubleBlackTime)
+            : field === "timeHiking" || field === "hikeCount" || field === "hikeVerticalGain" || field === "hikeDistance"
+              ? (rec[field] ?? 0)
+              : rec[field];
     if (op === "isUnknown") {
       return raw == null || (Array.isArray(raw) ? !raw.some((t) => t.trim()) : !String(raw).trim());
     }
