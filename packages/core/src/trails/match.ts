@@ -599,15 +599,15 @@ function findResortAt(lat: number, lon: number, areas: IndexedResortArea[]): str
 
 /**
  * Compute per-resort time/vertical/distance/run/lift split when a session crosses
- * 2+ distinct OSM landuse=winter_sports resort boundaries (e.g. Alta + Snowbird).
- * Returns undefined for single-resort sessions (including single-resort + OOB sidecountry).
+ * 2+ distinct areas across OSM landuse=winter_sports resort boundaries (e.g. Alta + Snowbird)
+ * or a resort + meaningful out-of-bounds skiing/hiking ("Backcountry", e.g. 2/28 Kirkwood).
  */
 function computeResortBreakdown(
   session: SkiSession,
   rawAreas?: OsmResortArea[],
 ): ResortShare[] | undefined {
   const areas = indexResortAreas(rawAreas);
-  if (areas.length < 2) return undefined;
+  if (areas.length === 0) return undefined;
 
   const { fixes, derived, fixPhase, runs, lifts } = session;
   const n = fixes.length;
@@ -616,32 +616,49 @@ function computeResortBreakdown(
   // Pass 1: classify each fix against OSM resort polygons
   const fixResort: (string | null)[] = new Array(n).fill(null);
   const rawTime = new Map<string, number>();
-  let totalMatchedTime = 0;
+  let totalValidTime = 0;
+  let oobTime = 0;
+  let oobActiveTime = 0;
 
   for (let i = 0; i < n; i++) {
     const r = findResortAt(fixes[i].lat, fixes[i].lon, areas);
     fixResort[i] = r;
-    if (i > 0 && r) {
+    if (i > 0) {
       const dt = derived.dt[i];
       if (dt > 0 && dt <= 60) {
-        rawTime.set(r, (rawTime.get(r) ?? 0) + dt);
-        totalMatchedTime += dt;
+        totalValidTime += dt;
+        if (r) {
+          rawTime.set(r, (rawTime.get(r) ?? 0) + dt);
+        } else {
+          oobTime += dt;
+          if (fixPhase[i] === "run" || fixPhase[i] === "hike") {
+            oobActiveTime += dt;
+          }
+        }
       }
     }
   }
 
-  if (totalMatchedTime <= 0) return undefined;
+  if (totalValidTime <= 0) return undefined;
 
-  // Require >= 2 distinct resorts, each with meaningful share (>= 2% of matched time and >= 120s)
+  // Qualify resorts with >= 2% of valid time and >= 120s
   const qualifying = new Set<string>();
   for (const [resort, t] of rawTime) {
-    if (t >= 120 && t / totalMatchedTime >= 0.02) {
+    if (t >= 120 && t / totalValidTime >= 0.02) {
       qualifying.add(resort);
     }
   }
+
+  // Out-of-bounds fixes resolve to "Backcountry" when at least 1 resort was visited
+  // AND there is meaningful active skiing/hiking outside boundaries (>= 120s active, >= 2% total time).
+  const includeBackcountry =
+    qualifying.size >= 1 && oobActiveTime >= 120 && oobTime / totalValidTime >= 0.02;
+  if (includeBackcountry) {
+    qualifying.add("Backcountry");
+  }
   if (qualifying.size < 2) return undefined;
 
-  // Pass 2: assign brief gate-crossing/unmapped fixes to the last/next qualifying resort
+  // Pass 2: resolve each fix to a qualifying area
   const resolved: string[] = new Array(n).fill("");
   let lastKnown = "";
   for (let i = 0; i < n; i++) {
@@ -649,6 +666,9 @@ function computeResortBreakdown(
     if (r && qualifying.has(r)) {
       lastKnown = r;
       resolved[i] = r;
+    } else if (!r && includeBackcountry) {
+      lastKnown = "Backcountry";
+      resolved[i] = "Backcountry";
     } else if (lastKnown) {
       resolved[i] = lastKnown;
     }
@@ -738,6 +758,32 @@ function computeResortBreakdown(
   }
   list.sort((a, b) => b.fraction - a.fraction);
   return list;
+}
+
+/**
+ * Determine the primary resort name from OSM landuse=winter_sports boundaries for
+ * Auto-calculate override. Resolves out-of-bounds tracks (0 resort hits) to "Backcountry".
+ */
+export function detectOsmPrimaryResort(session: SkiSession, map: ResortTrailMap): string {
+  const areas = indexResortAreas(map.resorts);
+  if (areas.length === 0) return "Backcountry";
+  const { fixes, derived } = session;
+  const rawTime = new Map<string, number>();
+  let best: string | null = null;
+  let bestTime = 0;
+  for (let i = 1; i < fixes.length; i++) {
+    const dt = derived.dt[i];
+    if (dt <= 0 || dt > 60) continue;
+    const r = findResortAt(fixes[i].lat, fixes[i].lon, areas);
+    if (!r) continue;
+    const next = (rawTime.get(r) ?? 0) + dt;
+    rawTime.set(r, next);
+    if (next > bestTime) {
+      best = r;
+      bestTime = next;
+    }
+  }
+  return best && bestTime >= 60 ? best : "Backcountry";
 }
 
 /**

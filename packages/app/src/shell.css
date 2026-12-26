@@ -2272,3 +2272,133 @@ thead .ratings-col-sticky {
     max-width: 135px;
   }
 }
+
+/* ── Multi-resort split editor ────────────────────────────────────────────── */
+.resort-split-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  width: 100%;
+}
+.resort-split-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.resort-split-label-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.resort-split-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.resort-split-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.resort-split-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: var(--clr-bg);
+  border: 1px solid var(--clr-border);
+  font-size: 13px;
+  color: var(--clr-text);
+}
+.resort-split-pill b {
+  color: var(--clr-accent);
+  font-variant-numeric: tabular-nums;
+}
+.resort-split-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--clr-bg);
+  border: 1px solid var(--clr-border);
+}
+.resort-split-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.resort-split-picker-cell {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.resort-split-pct-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+}
+.resort-split-pct-input {
+  width: 58px;
+  text-align: right;
+  font-size: 13.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  font-family: inherit;
+  color: var(--clr-text);
+  background: var(--clr-surface);
+  border: 1px solid var(--clr-border);
+  border-radius: 7px;
+  padding: 5px 6px;
+  outline: none;
+}
+.resort-split-pct-input:focus {
+  border-color: var(--clr-accent);
+}
+.resort-split-pct-sym {
+  font-size: 12.5px;
+  color: var(--clr-muted);
+}
+.resort-split-rm {
+  flex-shrink: 0;
+  padding: 2px 6px;
+}
+.resort-split-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.resort-split-total {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.resort-split-total.ok {
+  color: #4ade80;
+}
+.resort-split-total.warn {
+  color: #fbbf24;
+}
+.resort-split-save-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.resort-split-error {
+  font-size: 12px;
+  color: #f87171;
+  margin-top: -4px;
+}
+@media (max-width: 640px) {
+  .resort-split-pct-input {
+    font-size: 16px;
+    width: 64px;
+  }
+}

@@ -1,4 +1,5 @@
 import { OptionPicker } from "../components/OptionPicker";
+import { ResortSplitEditor } from "../components/ResortSplitEditor";
 import { useEffect, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import {
@@ -8,6 +9,7 @@ import {
   normalizeResortName,
   parseHhMm,
   type ActivityType,
+  type ResortSplitEntry,
   type SnowCondition,
   type WeatherTag,
 } from "@skinalyzer/core";
@@ -50,6 +52,7 @@ export function ManualSessionScreen() {
   const [snowOptions, setSnowOptions] = useState<string[]>([]);
   const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [resort, setResort] = useState("");
+  const [resortSplits, setResortSplits] = useState<ResortSplitEntry[] | undefined>(undefined);
   const [activity, setActivity] = useState<ActivityType>("ski");
   const [gear, setGear] = useState("");
   const [weather, setWeather] = useState<WeatherTag[]>([]);
@@ -80,6 +83,7 @@ export function ManualSessionScreen() {
         if (!rec) return;
         setDate(new Date(rec.startTime).toISOString().slice(0, 10));
         setResort(rec.resort ? normalizeResortName(rec.resort) : "");
+        setResortSplits(rec.resortSplits);
         setActivity(rec.activity);
         setGear(rec.gear ?? "");
         setWeather(rec.weather ?? []);
@@ -116,7 +120,14 @@ export function ManualSessionScreen() {
     const runCount = Math.max(0, parseInt(runs, 10) || 0);
 
     const normalizedResort = resort.trim() ? normalizeResortName(resort.trim()) : "";
+    const normalizedSplits =
+      resortSplits && resortSplits.length >= 2
+        ? resortSplits
+            .map((s) => ({ resort: normalizeResortName(s.resort), fraction: s.fraction }))
+            .filter((s) => s.resort && s.fraction > 0)
+        : undefined;
     if (normalizedResort) await addResortOption(normalizedResort);
+    for (const s of normalizedSplits ?? []) await addResortOption(s.resort);
     const trimmedGear = gear.trim();
     if (trimmedGear) await addGearOption(trimmedGear);
 
@@ -129,7 +140,8 @@ export function ManualSessionScreen() {
       manual: true,
       startTime,
       tzOffsetMinutes: -new Date(startTime).getTimezoneOffset(),
-      resort: normalizedResort || undefined,
+      resort: normalizedSplits?.[0]?.resort || normalizedResort || undefined,
+      resortSplits: normalizedSplits && normalizedSplits.length >= 2 ? normalizedSplits : undefined,
       season: deriveSeason(startTime),
       activity,
       gear: trimmedGear || undefined,
@@ -182,13 +194,16 @@ export function ManualSessionScreen() {
           <input type="date" className="site-select" value={date} onChange={(e) => setDate(e.target.value)} />
         </div>
         <div className="form-field">
-          <label>Resort</label>
-          <OptionPicker field="resort"
-            value={resort}
+          <ResortSplitEditor
+            resort={resort}
+            resortSplits={resortSplits}
             options={resorts}
             onOptionsChange={setResorts}
             aliases={resortAliases}
-            onChange={setResort}
+            onSave={async (nextResort, nextSplits) => {
+              setResort(nextResort);
+              setResortSplits(nextSplits.length >= 2 ? nextSplits : undefined);
+            }}
           />
         </div>
         <div className="form-field">

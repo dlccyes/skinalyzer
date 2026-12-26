@@ -86,6 +86,20 @@ function canonicalizeDbResorts(doc: DbDocument): boolean {
         changed = true;
       }
     }
+    if (Array.isArray(s.resortSplits) && s.resortSplits.length > 0) {
+      let splitChanged = false;
+      const nextSplits = s.resortSplits
+        .map((e) => {
+          const norm = normalizeResortName(e.resort);
+          if (norm !== e.resort) splitChanged = true;
+          return { resort: norm, fraction: e.fraction };
+        })
+        .filter((e) => e.resort && e.fraction > 0);
+      if (splitChanged || nextSplits.length !== s.resortSplits.length) {
+        s.resortSplits = nextSplits;
+        changed = true;
+      }
+    }
   }
 
   const resortSet = new Set<string>();
@@ -95,6 +109,11 @@ function canonicalizeDbResorts(doc: DbDocument): boolean {
   }
   for (const s of doc.sessions) {
     if (s.resort) resortSet.add(s.resort);
+    if (Array.isArray(s.resortSplits)) {
+      for (const e of s.resortSplits) {
+        if (e.resort) resortSet.add(e.resort);
+      }
+    }
   }
   const nextResorts = [...resortSet];
   if (
@@ -438,7 +457,12 @@ export async function updateSession(id: string, patch: Partial<SkiSessionRecord>
   const doc = await loadDb();
   const rec = doc.sessions.find((s) => s.id === id);
   const changed = !!rec && !sameJson(rec, { ...rec, ...patch });
-  if (rec) Object.assign(rec, patch);
+  if (rec) {
+    for (const [k, v] of Object.entries(patch)) {
+      if (v === undefined) delete (rec as unknown as Record<string, unknown>)[k];
+      else (rec as unknown as Record<string, unknown>)[k] = v;
+    }
+  }
   await saveDb(doc, { markDirty: changed });
 }
 
@@ -500,6 +524,16 @@ export async function renameResortOption(oldName: string, newName: string): Prom
   updateOptionFilters(doc, "resort", oldName, trimmed);
   for (const s of doc.sessions) {
     if (s.resort === oldName) s.resort = trimmed;
+    if (Array.isArray(s.resortSplits) && s.resortSplits.some((e) => e.resort === oldName)) {
+      const merged = new Map<string, number>();
+      for (const e of s.resortSplits) {
+        const key = e.resort === oldName ? trimmed : e.resort;
+        merged.set(key, (merged.get(key) ?? 0) + e.fraction);
+      }
+      const next = [...merged.entries()].map(([resort, fraction]) => ({ resort, fraction }));
+      s.resortSplits = next.length >= 2 ? next : [];
+      if (next.length === 1) s.resort = next[0].resort;
+    }
   }
   await saveDb(doc, { markDirty: true });
   return doc.settings.resorts;
@@ -511,6 +545,19 @@ export async function removeResortOption(name: string): Promise<string[]> {
   updateOptionFilters(doc, "resort", name);
   for (const s of doc.sessions) {
     if (s.resort === name) s.resort = "";
+    if (Array.isArray(s.resortSplits) && s.resortSplits.some((e) => e.resort === name)) {
+      const rem = s.resortSplits.filter((e) => e.resort !== name);
+      if (rem.length >= 2) {
+        const sum = rem.reduce((acc, e) => acc + e.fraction, 0);
+        s.resortSplits = rem.map((e) => ({ resort: e.resort, fraction: sum > 0 ? e.fraction / sum : 1 / rem.length }));
+        if (!s.resort) s.resort = s.resortSplits[0].resort;
+      } else if (rem.length === 1) {
+        s.resort = rem[0].resort;
+        s.resortSplits = [];
+      } else {
+        s.resortSplits = [];
+      }
+    }
   }
   await saveDb(doc, { markDirty: true });
   return doc.settings.resorts;

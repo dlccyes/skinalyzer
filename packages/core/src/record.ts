@@ -1,7 +1,7 @@
 import type { ActivityType, ParsedTrack, SkiSession } from "./types";
 import type { SessionTrailAnalysis } from "./trails/types";
 import type { SessionWeatherMeta, SnowCondition, WeatherTag } from "./weather";
-import { normalizeResortName } from "./resorts";
+import { normalizeResortName, type ResortSplitEntry } from "./resorts";
 
 export const ANALYSIS_VERSION = 20;
 
@@ -21,6 +21,8 @@ export interface SkiSessionRecord {
   tzOffsetMinutes?: number;
   trackName?: string;
   resort?: string;
+  /** Optional user-edited resort percentage split; `[]` explicitly overrides an auto OSM split to single-resort. */
+  resortSplits?: ResortSplitEntry[];
   season?: string;
   activity: ActivityType;
   gear?: string;
@@ -74,6 +76,7 @@ export function buildSessionRecord(
     trackRef: string;
     importedAt?: number;
     resort?: string;
+    resortSplits?: ResortSplitEntry[];
     season?: string;
     activity?: ActivityType;
     gear?: string;
@@ -102,6 +105,7 @@ export function buildSessionRecord(
     tzOffsetMinutes: meta.tzOffsetMinutes,
     trackName: meta.trackName,
     resort,
+    ...(opts.resortSplits !== undefined ? { resortSplits: opts.resortSplits } : {}),
     season: opts.season ?? meta.season,
     activity: opts.activity ?? meta.activity ?? "ski",
     gear: opts.gear ?? meta.gear,

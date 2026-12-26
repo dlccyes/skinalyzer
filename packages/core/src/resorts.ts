@@ -145,6 +145,9 @@ export function normalizeResortName(raw: string): string {
   if (lower === "niseko" || lower === "niseko united") return "Niseko United";
   if (lower === "hakuba" || lower === "hakuba valley") return "Hakuba Valley";
   if (lower === "zermatt" || lower === "zermatt matterhorn") return "Zermatt";
+  if (lower === "backcountry" || lower === "oob" || lower === "out of bounds" || lower === "out-of-bounds") {
+    return "Backcountry";
+  }
   return s;
 }
 
@@ -158,6 +161,98 @@ export function formatResortName(
   if (!official) return "";
   const alias = aliases?.[official]?.trim() || aliases?.[raw.trim()]?.trim();
   return alias || official;
+}
+
+export interface ResortSplitEntry {
+  /** Normalized official resort name (e.g. "Snowbird", "Alta", "Backcountry"). */
+  resort: string;
+  /** Share of the session (0..1, sums to 1 across entries). */
+  fraction: number;
+}
+
+/**
+ * Resolve the effective multi-resort breakdown for a session record.
+ * - If `resortSplits` is defined (user manually edited):
+ *   - `resortSplits.length < 2` explicitly overrides any auto OSM split back to single-resort (`null`).
+ *   - `resortSplits.length >= 2` returns the manual split (reusing exact OSM sub-metrics when unchanged,
+ *     otherwise scaling session totals by `fraction`).
+ * - If `resortSplits` is undefined (auto mode): returns `trailAnalysis.resortBreakdown` when >= 2 entries.
+ */
+export function resolveSessionResortShares(rec: {
+  resort?: string;
+  resortSplits?: readonly ResortSplitEntry[];
+  trailAnalysis?: {
+    resortBreakdown?: readonly {
+      resort: string;
+      fraction: number;
+      durationSec: number;
+      skiTimeSec: number;
+      liftTimeSec: number;
+      verticalDropM: number;
+      skiDistanceM: number;
+      runs: number;
+      lifts: number;
+    }[];
+  };
+  totalDuration?: number;
+  timeSkiing?: number;
+  timeOnLift?: number;
+  totalVerticalDrop?: number;
+  skiDistance?: number;
+  runCount?: number;
+  liftCount?: number;
+}): {
+  resort: string;
+  fraction: number;
+  durationSec: number;
+  skiTimeSec: number;
+  liftTimeSec: number;
+  verticalDropM: number;
+  skiDistanceM: number;
+  runs: number;
+  lifts: number;
+}[] | null {
+  if (rec.resortSplits !== undefined) {
+    const cleaned = rec.resortSplits
+      .map((s) => ({ resort: normalizeResortName(s.resort), fraction: Math.max(0, s.fraction) }))
+      .filter((s) => s.resort && s.fraction > 0);
+    if (cleaned.length < 2) return null;
+    const total = cleaned.reduce((acc, s) => acc + s.fraction, 0);
+    if (total <= 0) return null;
+    const auto = rec.trailAnalysis?.resortBreakdown;
+    const totalDur = rec.totalDuration ?? 0;
+    const totalSki = rec.timeSkiing ?? 0;
+    const totalLift = rec.timeOnLift ?? 0;
+    const totalVert = rec.totalVerticalDrop ?? 0;
+    const totalDist = rec.skiDistance ?? 0;
+    const totalRuns = rec.runCount ?? 0;
+    const totalLifts = rec.liftCount ?? 0;
+    return cleaned
+      .map((s) => {
+        const frac = s.fraction / total;
+        const autoHit = auto?.find(
+          (b) => normalizeResortName(b.resort) === s.resort && Math.abs(b.fraction - frac) < 0.005,
+        );
+        if (autoHit) return { ...autoHit, resort: s.resort, fraction: frac };
+        return {
+          resort: s.resort,
+          fraction: frac,
+          durationSec: totalDur * frac,
+          skiTimeSec: totalSki * frac,
+          liftTimeSec: totalLift * frac,
+          verticalDropM: totalVert * frac,
+          skiDistanceM: totalDist * frac,
+          runs: Math.round(totalRuns * frac),
+          lifts: Math.round(totalLifts * frac),
+        };
+      })
+      .sort((a, b) => b.fraction - a.fraction);
+  }
+  const auto = rec.trailAnalysis?.resortBreakdown;
+  if (auto && auto.length >= 2) {
+    return auto.map((b) => ({ ...b, resort: normalizeResortName(b.resort) }));
+  }
+  return null;
 }
 
 /**

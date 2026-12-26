@@ -5,6 +5,7 @@ import { useLocation, useNavigate, useParams, useSearchParams } from "react-rout
 import type {
   ActivityType,
   NamedTrailStat,
+  ResortSplitEntry,
   SessionTrailAnalysis,
   SkiSession,
   SnowCondition,
@@ -12,15 +13,18 @@ import type {
   WeatherTag,
 } from "@skinalyzer/core";
 import {
+  detectOsmPrimaryResort,
   formatDate,
-  formatResortName,
   formatResortSplit,
+  matchSessionToTrailMap,
   normalizeResortName,
   makeFormatter,
   parseGPX,
+  resolveSessionResortShares,
 } from "@skinalyzer/core";
 import { AnalysisView, SummaryPanel, TimeBreakdownChart, type MapBase } from "@skinalyzer/ui";
 import {
+  addResortOption,
   deleteSession,
   getResolvedActivities,
   getResolvedGears,
@@ -35,8 +39,9 @@ import {
 } from "../data/db";
 import { deleteTrack, readTrack } from "../data/trackStore";
 import { analyzeWithSettings } from "../data/analyze";
-import { computeAndPersistSessionTrails } from "../data/trailMap";
+import { computeAndPersistSessionTrails, loadTrailMapForSession } from "../data/trailMap";
 import { ConditionsEditor } from "../components/ConditionsEditor";
+import { ResortSplitEditor } from "../components/ResortSplitEditor";
 import { SectionJumper } from "../components/SectionJumper";
 import { DriveSyncPill } from "../components/DriveSyncPill";
 import { withRecords, type SessionRow } from "../data/filter";
@@ -82,6 +87,8 @@ function TrackDetail({ id }: { id?: string }) {
   const [fullSettings, setFullSettings] = useState<Settings | null>(null);
   const [trailAnalysis, setTrailAnalysis] = useState<SessionTrailAnalysis | null>(null);
   const [trailStatus, setTrailStatus] = useState<"idle" | "loading" | "ready" | "error">("idle");
+  const [resortAutoBusy, setResortAutoBusy] = useState(false);
+  const [resortAutoError, setResortAutoError] = useState<string | null>(null);
 
   // Sync and other tabs can change the choices while this screen stays open.
   // Leave unsaved note text alone, and keep the top SummaryPanel metadata in sync with rec.
@@ -97,7 +104,11 @@ function TrackDetail({ id }: { id?: string }) {
       setWeatherOptions(getResolvedWeatherOptions(cfg));
       setSnowOptions(getResolvedSnowOptions(cfg));
       if (record) {
-        const displayResort = record.resort ? formatResortName(record.resort, cfg.resortAliases) : undefined;
+        const displayResort = formatResortSplit(
+          record.resort,
+          resolveSessionResortShares(record),
+          cfg.resortAliases,
+        ) || undefined;
         setSession((s) => (s ? {
           ...s,
           meta: {
@@ -197,9 +208,14 @@ function TrackDetail({ id }: { id?: string }) {
         const parsed = parseGPX(text, record.fileName ?? "session.gpx");
         // Overlay persisted user metadata onto parsed meta for display
         const resolvedResort = record.resort ?? parsed.meta.resort;
+        const formattedResort = formatResortSplit(
+          resolvedResort,
+          resolveSessionResortShares(record),
+          cfg.resortAliases,
+        ) || undefined;
         parsed.meta = {
           ...parsed.meta,
-          resort: resolvedResort ? formatResortName(resolvedResort, cfg.resortAliases) : undefined,
+          resort: formattedResort,
           activity: record.activity ?? parsed.meta.activity,
           gear: record.gear ?? parsed.meta.gear,
           season: record.season ?? parsed.meta.season,
@@ -216,12 +232,72 @@ function TrackDetail({ id }: { id?: string }) {
     return () => { cancelled = true; };
   }, [id]);
 
-  const handleResortChange = async (resort: string) => {
+  const handleResortSave = async (resort: string, resortSplits: ResortSplitEntry[]) => {
     if (!rec) return;
-    await updateSession(rec.id, { resort });
-    setRec((r) => (r ? { ...r, resort } : r));
-    const display = resort ? formatResortName(resort, fullSettings?.resortAliases) : undefined;
+    setResortAutoError(null);
+    const normResort = resort ? normalizeResortName(resort) : "";
+    const normSplits = resortSplits
+      .map((s) => ({ resort: normalizeResortName(s.resort), fraction: s.fraction }))
+      .filter((s) => s.resort && s.fraction > 0);
+    const nextResortsToAdd = new Set<string>();
+    if (normResort) nextResortsToAdd.add(normResort);
+    for (const s of normSplits) nextResortsToAdd.add(s.resort);
+    let latestResorts = resorts;
+    for (const name of nextResortsToAdd) {
+      latestResorts = await addResortOption(name);
+    }
+    setResorts(latestResorts);
+    await updateSession(rec.id, { resort: normResort, resortSplits: normSplits });
+    const nextRec: SessionRow = { ...rec, resort: normResort, resortSplits: normSplits };
+    setRec(nextRec);
+    const display =
+      formatResortSplit(normResort, resolveSessionResortShares(nextRec), fullSettings?.resortAliases) || undefined;
     setSession((s) => (s ? { ...s, meta: { ...s.meta, resort: display } } : s));
+  };
+
+  const handleResortAutoCalculate = async () => {
+    if (!rec || !session || resortAutoBusy) return;
+    setResortAutoBusy(true);
+    setResortAutoError(null);
+    setTrailStatus("loading");
+    try {
+      const map = await loadTrailMapForSession(session, true);
+      if (!map) {
+        setTrailStatus("error");
+        setResortAutoError("Could not reach OpenStreetMap mirrors. Try again when online.");
+        return;
+      }
+      const analysis = matchSessionToTrailMap(session, map);
+      const primary = analysis.resortBreakdown?.[0]?.resort ?? detectOsmPrimaryResort(session, map);
+      const toAdd = new Set<string>([primary]);
+      for (const b of analysis.resortBreakdown ?? []) toAdd.add(b.resort);
+      let latestResorts = resorts;
+      for (const name of toAdd) {
+        if (name) latestResorts = await addResortOption(name);
+      }
+      setResorts(latestResorts);
+      await updateSession(rec.id, {
+        resort: primary,
+        resortSplits: undefined,
+        trailAnalysis: analysis,
+      });
+      setTrailAnalysis(analysis);
+      setTrailStatus("ready");
+      setRec((r) => {
+        if (!r) return r;
+        const next: SessionRow = { ...r, resort: primary, trailAnalysis: analysis };
+        delete next.resortSplits;
+        return next;
+      });
+      const display =
+        formatResortSplit(primary, analysis.resortBreakdown, fullSettings?.resortAliases) || undefined;
+      setSession((s) => (s ? { ...s, meta: { ...s.meta, resort: display } } : s));
+    } catch {
+      setTrailStatus("error");
+      setResortAutoError("Auto-calculation failed. Try again.");
+    } finally {
+      setResortAutoBusy(false);
+    }
   };
 
   const handleActivityChange = async (activity: ActivityType) => {
@@ -305,16 +381,19 @@ function TrackDetail({ id }: { id?: string }) {
   const summarySlot = rec ? (
     <>
       <div className="detail-fields" data-jump="Track details">
-        <div className="detail-field">
-          <label className="detail-field-label">Resort</label>
-          <OptionPicker field="resort"
-            value={rec.resort ?? ""}
-            options={resorts}
-            onOptionsChange={setResorts}
-            aliases={fullSettings?.resortAliases}
-            onChange={handleResortChange}
-          />
-        </div>
+        <ResortSplitEditor
+          resort={rec.resort ?? ""}
+          resortSplits={rec.resortSplits}
+          autoBreakdown={(trailAnalysis ?? rec.trailAnalysis)?.resortBreakdown}
+          options={resorts}
+          onOptionsChange={setResorts}
+          aliases={fullSettings?.resortAliases}
+          canAutoCalculate={!rec.manual && Boolean(session)}
+          autoCalculating={resortAutoBusy}
+          onSave={handleResortSave}
+          onAutoCalculate={handleResortAutoCalculate}
+        />
+        {resortAutoError && <div className="resort-split-error">{resortAutoError}</div>}
         <div className="detail-field-pair">
           <div className="detail-field">
             <label className="detail-field-label">Activity</label>
@@ -399,7 +478,11 @@ function TrackDetail({ id }: { id?: string }) {
 
   const activeTrailAnalysis = trailAnalysis ?? rec?.trailAnalysis;
   const displayResort = rec
-    ? formatResortSplit(rec.resort, activeTrailAnalysis?.resortBreakdown, fullSettings?.resortAliases)
+    ? formatResortSplit(
+        rec.resort,
+        resolveSessionResortShares({ ...rec, trailAnalysis: activeTrailAnalysis }),
+        fullSettings?.resortAliases,
+      )
     : "";
   const displaySession = useMemo(
     () => (session ? { ...session, meta: { ...session.meta, resort: displayResort || session.meta.resort } } : null),

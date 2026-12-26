@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
-  formatClockHM, formatDate, formatDuration, formatResortSplit, makeFormatter, parseGPX,
+  formatClockHM, formatDate, formatDuration, formatResortSplit, makeFormatter, parseGPX, resolveSessionResortShares,
   type RunPhase, type UnitFormatter,
 } from "@skinalyzer/core";
 import { AppTabs } from "../components/AppTabs";
@@ -125,7 +125,7 @@ export function RecordsScreen() {
               const [title, value] = displayBest(best, fmt);
               const tz = track.tzOffsetMinutes ?? 0;
               const resort =
-                formatResortSplit(track.resort, track.trailAnalysis?.resortBreakdown, settings.resortAliases) ||
+                formatResortSplit(track.resort, resolveSessionResortShares(track), settings.resortAliases) ||
                 "Unknown resort";
               const date = formatDate(track.startTime, tz, settings.dateFormat);
               return (

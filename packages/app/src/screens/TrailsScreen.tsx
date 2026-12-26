@@ -6,6 +6,7 @@ import {
   formatResortName,
   makeFormatter,
   normalizeResortName,
+  resolveSessionResortShares,
 } from "@skinalyzer/core";
 import { TrailBreakdownPanel } from "@skinalyzer/ui";
 import { getSettings, loadDb, onDbChanged } from "../data/db";
@@ -48,7 +49,7 @@ export function TrailsScreen() {
   const resorts = useMemo(() => {
     const set = new Set<string>();
     for (const s of sessions) {
-      const shares = s.trailAnalysis?.resortBreakdown;
+      const shares = resolveSessionResortShares(s);
       if (shares && shares.length >= 2) {
         for (const b of shares) {
           const norm = normalizeResortName(b.resort);
@@ -68,12 +69,12 @@ export function TrailsScreen() {
         if (s.manual) return false;
         if (seasonFilter && s.season !== seasonFilter) return false;
         if (resortFilter) {
-          const shares = s.trailAnalysis?.resortBreakdown;
-          const matchesPrimary = Boolean(s.resort && normalizeResortName(s.resort) === resortFilter);
-          const matchesSplit = Boolean(
-            shares && shares.length >= 2 && shares.some((b) => normalizeResortName(b.resort) === resortFilter),
-          );
-          if (!matchesPrimary && !matchesSplit) return false;
+          const shares = resolveSessionResortShares(s);
+          if (shares && shares.length >= 2) {
+            if (!shares.some((b) => normalizeResortName(b.resort) === resortFilter)) return false;
+          } else {
+            if (!s.resort || normalizeResortName(s.resort) !== resortFilter) return false;
+          }
         }
         return true;
       }),

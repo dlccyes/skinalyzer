@@ -1,4 +1,4 @@
-import { formatActivityLabel, normalizeResortName, conditionOptionId } from "@skinalyzer/core";
+import { formatActivityLabel, normalizeResortName, conditionOptionId, resolveSessionResortShares } from "@skinalyzer/core";
 import * as db from "./db";
 
 export const optionActions = {
@@ -20,6 +20,12 @@ export function optionId(field: OptionField, input: string): string {
 
 export function usageCount(field: OptionField, id: string): number {
   return db.listSessions().filter((session) => {
+    if (field === "resort") {
+      const shares = resolveSessionResortShares(session);
+      if (shares && shares.length >= 2) {
+        return shares.some((s) => normalizeResortName(s.resort) === id);
+      }
+    }
     const value = session[field];
     return Array.isArray(value) ? value.includes(id) : value === id;
   }).length;

@@ -4,6 +4,7 @@ import {
   formatWeatherList,
   formatSnowList,
   normalizeResortName,
+  resolveSessionResortShares,
   RESORT_OTHER_COLOR,
   RESORT_PALETTE,
 } from "@skinalyzer/core";
@@ -66,7 +67,7 @@ export function groupBreakdown(
 ): BreakdownEntry[] {
   const totals = new Map<string, number>();
   for (const rec of sessions) {
-    const shares = rec.trailAnalysis?.resortBreakdown;
+    const shares = resolveSessionResortShares(rec);
     if (dimension === "resort" && shares && shares.length >= 2) {
       const totalVert = shares.reduce((s, b) => s + b.verticalDropM, 0);
       const totalDist = shares.reduce((s, b) => s + b.skiDistanceM, 0);

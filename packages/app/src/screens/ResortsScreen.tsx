@@ -9,6 +9,7 @@ import {
   formatResortName,
   makeFormatter,
   normalizeResortName,
+  resolveSessionResortShares,
   type DifficultyBreakdownItem,
   type NamedTrailStat,
 } from "@skinalyzer/core";
@@ -132,7 +133,7 @@ export function ResortsScreen() {
     };
 
     for (const s of filtered) {
-      const shares = s.trailAnalysis?.resortBreakdown;
+      const shares = resolveSessionResortShares(s);
       if (shares && shares.length >= 2) {
         const totalVert = shares.reduce((acc, b) => acc + b.verticalDropM, 0);
         const totalDist = shares.reduce((acc, b) => acc + b.skiDistanceM, 0);

@@ -39,6 +39,7 @@ export async function recalcAll(
         trackRef: rec.trackRef,
         importedAt: rec.importedAt,
         resort: rec.resort ? normalizeResortName(rec.resort) : undefined,
+        resortSplits: rec.resortSplits,
         season: rec.season,
         activity: rec.activity,
         gear: rec.gear,

@@ -9,6 +9,7 @@ import {
   formatResortName,
   makeFormatter,
   normalizeResortName,
+  resolveSessionResortShares,
 } from "@skinalyzer/core";
 import { MultiDayHeatmap, TimeBreakdownChart, TrailBreakdownPanel, type HeatmapTrackInput } from "@skinalyzer/ui";
 import { getSettings, loadDb, onDbChanged, saveSettings } from "../data/db";
@@ -59,7 +60,7 @@ export function ResortDetailScreen() {
     () =>
       sessions
         .filter((s) => {
-          const shares = s.trailAnalysis?.resortBreakdown;
+          const shares = resolveSessionResortShares(s);
           if (shares && shares.length >= 2) {
             return shares.some((b) => normalizeResortName(b.resort) === officialName);
           }
@@ -70,7 +71,7 @@ export function ResortDetailScreen() {
   );
 
   const shareFor = (s: SkiSessionRecord) => {
-    const shares = s.trailAnalysis?.resortBreakdown;
+    const shares = resolveSessionResortShares(s);
     if (!shares || shares.length < 2) return null;
     const hit = shares.find((b) => normalizeResortName(b.resort) === officialName);
     if (!hit) return null;

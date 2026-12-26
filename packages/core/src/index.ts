@@ -18,5 +18,6 @@ export {
   buildOverpassTrailQuery,
   parseOverpassTrailMap,
   matchSessionToTrailMap,
+  detectOsmPrimaryResort,
   aggregateTrailAnalyses,
 } from "./trails/match";

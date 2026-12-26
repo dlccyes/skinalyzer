@@ -28,6 +28,7 @@ import {
   formatSnowCondition,
   formatWeatherList,
   makeFormatter,
+  resolveSessionResortShares,
   type UnitSystem,
 } from "@skinalyzer/core";
 
@@ -65,7 +66,7 @@ function buildColumns(
         `${formatDate(r.startTime, r.tzOffsetMinutes ?? 0, dateFormat)} ${formatClockHM(r.startTime, r.tzOffsetMinutes ?? 0)}`,
       (rows) => `Total · ${rows.length} track${rows.length === 1 ? "" : "s"}`,
     ),
-    col("resort", (r) => formatResortSplit(r.resort, r.trailAnalysis?.resortBreakdown, resortAliases) || "—"),
+    col("resort", (r) => formatResortSplit(r.resort, resolveSessionResortShares(r), resortAliases) || "—"),
     col("season", (r) => r.season || "—"),
     col("activity", (r) => <span style={{ textTransform: "capitalize" }}>{r.activity}</span>),
     col("gear", (r) => r.gear || "—"),

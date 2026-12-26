@@ -1,4 +1,4 @@
-import { computeAvgPitchDeg, normalizeResortName } from "@skinalyzer/core";
+import { computeAvgPitchDeg, normalizeResortName, resolveSessionResortShares } from "@skinalyzer/core";
 import type { FilterRule, SkiSessionRecord } from "./model";
 
 export const BLACK_TIME = "black/DB time";
@@ -110,15 +110,19 @@ export function makeFilterFn(
     if (raw == null) return false;
     if (field === "resort" && op === "equals") {
       const target = normalizeResortName(String(value)).toLowerCase();
-      if (normalizeResortName(String(raw)).toLowerCase() === target) return true;
-      return Boolean(
-        rec.trailAnalysis?.resortBreakdown?.some((b) => normalizeResortName(b.resort).toLowerCase() === target),
-      );
+      const shares = resolveSessionResortShares(rec);
+      if (shares) {
+        return shares.some((b) => normalizeResortName(b.resort).toLowerCase() === target);
+      }
+      return normalizeResortName(String(raw)).toLowerCase() === target;
     }
     if (field === "resort" && op === "contains") {
       const needle = String(value).toLowerCase();
-      if (String(raw).toLowerCase().includes(needle)) return true;
-      return Boolean(rec.trailAnalysis?.resortBreakdown?.some((b) => b.resort.toLowerCase().includes(needle)));
+      const shares = resolveSessionResortShares(rec);
+      if (shares) {
+        return shares.some((b) => b.resort.toLowerCase().includes(needle));
+      }
+      return String(raw).toLowerCase().includes(needle);
     }
     if ((field === "weather" || field === "snow") && Array.isArray(raw)) {
       const target = String(value).toLowerCase();

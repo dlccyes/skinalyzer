@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { formatDate, formatResortName, makeFormatter, normalizeResortName } from "@skinalyzer/core";
+import { formatDate, formatResortName, formatResortSplit, makeFormatter, normalizeResortName, resolveSessionResortShares } from "@skinalyzer/core";
 import { MultiDayHeatmap, type HeatmapTrackInput } from "@skinalyzer/ui";
 import { getSettings, loadDb } from "../data/db";
 import { ensureDemoSeeded } from "../data/demo";
@@ -38,11 +38,22 @@ export function HeatmapScreen() {
     return () => { cancelled = true; };
   }, [initialResort]);
 
-  const resorts = useMemo(
-    () =>
-      [...new Set(sessions.map((s) => (s.resort ? normalizeResortName(s.resort) : "")).filter(Boolean))].sort(),
-    [sessions],
-  );
+  const resorts = useMemo(() => {
+    const set = new Set<string>();
+    for (const s of sessions) {
+      const shares = resolveSessionResortShares(s);
+      if (shares && shares.length >= 2) {
+        for (const b of shares) {
+          const norm = normalizeResortName(b.resort);
+          if (norm) set.add(norm);
+        }
+      } else if (s.resort) {
+        const norm = normalizeResortName(s.resort);
+        if (norm) set.add(norm);
+      }
+    }
+    return [...set].sort();
+  }, [sessions]);
   const seasons = useMemo(
     () => [...new Set(sessions.map((s) => s.season).filter((v): v is string => !!v))].sort().reverse(),
     [sessions],
@@ -51,7 +62,14 @@ export function HeatmapScreen() {
   const visibleSessions = useMemo(
     () =>
       sessions.filter((s) => {
-        if (resortFilter && (!s.resort || normalizeResortName(s.resort) !== resortFilter)) return false;
+        if (resortFilter) {
+          const shares = resolveSessionResortShares(s);
+          if (shares && shares.length >= 2) {
+            if (!shares.some((b) => normalizeResortName(b.resort) === resortFilter)) return false;
+          } else if (!s.resort || normalizeResortName(s.resort) !== resortFilter) {
+            return false;
+          }
+        }
         if (seasonFilter && s.season !== seasonFilter) return false;
         return true;
       }),
@@ -171,7 +189,10 @@ export function HeatmapScreen() {
                     <div className="heatmap-day-info">
                       <span className="heatmap-day-title">
                         {formatDate(s.startTime, s.tzOffsetMinutes ?? 0, settings?.dateFormat ?? "ymd")}
-                        {s.resort ? ` · ${s.resort}` : ""}
+                        {(() => {
+                          const label = formatResortSplit(s.resort, resolveSessionResortShares(s), settings?.resortAliases);
+                          return label ? ` · ${label}` : "";
+                        })()}
                       </span>
                       <span className="heatmap-day-meta">
                         {s.runCount} runs · {fmt.vertical(s.totalVerticalDrop)} · {fmt.distance(s.skiDistance)}

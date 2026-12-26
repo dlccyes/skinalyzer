@@ -990,7 +990,7 @@ function makeSyntheticSkiDay(): string {
     "Bird 67% / Alta 33%",
   );
 
-  // Single resort + out-of-bounds sidecountry must NOT split into 2 resorts.
+  // Single resort + active out-of-bounds skiing resolves OOB to "Backcountry".
   const oobFixes: Fix[] = [];
   let t2 = Date.parse("2026-02-28T10:00:00-08:00");
   for (let i = 0; i < 150; i++) {
@@ -999,11 +999,28 @@ function makeSyntheticSkiDay(): string {
   }
   for (let i = 0; i < 100; i++) {
     t2 += 2000;
-    oobFixes.push({ time: t2, lat: 40.520, lon: -111.700, alt: 2800 - i * 2 }); // OOB
+    oobFixes.push({ time: t2, lat: 40.520 - i * 0.0001, lon: -111.700, alt: 2700 - i * 2 }); // active OOB run
   }
   const oobTa = matchSessionToTrailMap(analyzeTrack({ meta: { source: "gpx" }, fixes: oobFixes }), osmMap);
-  assert.equal(oobTa.resortBreakdown, undefined, "Single resort + OOB should stay single-resort");
-  console.log("OSM resort boundary split & OOB preservation test: PASS");
+  assert.equal(oobTa.resortBreakdown?.length, 2, "Active OOB skiing should split into resort + Backcountry");
+  assert.equal(oobTa.resortBreakdown![0].resort, "Snowbird");
+  assert.equal(oobTa.resortBreakdown![1].resort, "Backcountry");
+  assert.equal(formatResortSplit("Snowbird", oobTa.resortBreakdown), "Snowbird 60% / Backcountry 40%");
+
+  // Stationary parking-lot / village idle outside polygon must NOT trigger Backcountry.
+  const lodgeFixes: Fix[] = [];
+  let t3 = Date.parse("2026-02-28T10:00:00-08:00");
+  for (let i = 0; i < 150; i++) {
+    t3 += 2000;
+    lodgeFixes.push({ time: t3, lat: 40.575, lon: -111.655, alt: 3000 - i * 2 });
+  }
+  for (let i = 0; i < 100; i++) {
+    t3 += 2000;
+    lodgeFixes.push({ time: t3, lat: 40.555, lon: -111.655, alt: 2700 }); // stationary idle outside boundary
+  }
+  const lodgeTa = matchSessionToTrailMap(analyzeTrack({ meta: { source: "gpx" }, fixes: lodgeFixes }), osmMap);
+  assert.equal(lodgeTa.resortBreakdown, undefined, "Stationary idle outside polygon must stay single-resort");
+  console.log("OSM resort boundary split & Backcountry OOB test: PASS");
 }
 
 // 2. Sample GPX test if bundled sample exists

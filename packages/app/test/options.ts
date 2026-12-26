@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { formatSnowList, formatWeatherList } from "@skinalyzer/core";
+import { formatResortSplit, formatSnowList, formatWeatherList, resolveSessionResortShares } from "@skinalyzer/core";
 import { initPlatform, type Platform } from "../src/platform";
 import { groupBreakdown, UNKNOWN_KEY } from "../src/data/breakdown";
 import { applyFilters, personalBests, withRecords } from "../src/data/filter";
@@ -322,5 +322,37 @@ console.log("Session avgPitchDeg derivation and filtering: PASS");
   );
   assert.equal(applyFilters([splitDay], [{ field: "resort", op: "equals", value: "Alta" }]).length, 1);
   assert.equal(applyFilters([splitDay], [{ field: "resort", op: "equals", value: "Snowbird" }]).length, 1);
-  console.log("Multi-resort split breakdown (full day count + split vert) & filter test: PASS");
+
+  // Manual multi-resort override (e.g. Kirkwood 60% / Backcountry 40%) overrides auto trailAnalysis.resortBreakdown
+  const manualOverride = {
+    ...splitDay,
+    resort: "Kirkwood",
+    resortSplits: [
+      { resort: "Kirkwood", fraction: 0.6 },
+      { resort: "out of bounds", fraction: 0.4 },
+    ],
+  };
+  const manualShares = resolveSessionResortShares(manualOverride);
+  assert.ok(manualShares && manualShares.length === 2);
+  assert.equal(manualShares[0].resort, "Kirkwood");
+  assert.equal(manualShares[1].resort, "Backcountry");
+  assert.equal(formatResortSplit(manualOverride.resort, manualShares), "Kirkwood 60% / Backcountry 40%");
+  const manualVert = groupBreakdown([manualOverride], "vertical", "resort");
+  assert.deepEqual(
+    manualVert.map((e) => [e.label, Math.round(e.value)]),
+    [["Kirkwood", 2400], ["Backcountry", 1600]],
+  );
+  assert.equal(applyFilters([manualOverride], [{ field: "resort", op: "equals", value: "Backcountry" }]).length, 1);
+  assert.equal(applyFilters([manualOverride], [{ field: "resort", op: "equals", value: "Alta" }]).length, 0);
+
+  // Explicit single-resort manual override (`resortSplits: []`) suppresses auto OSM multi-resort split
+  const manualSingle = { ...splitDay, resort: "Snowbird", resortSplits: [] };
+  assert.equal(resolveSessionResortShares(manualSingle), null);
+  assert.equal(formatResortSplit(manualSingle.resort, resolveSessionResortShares(manualSingle)), "Snowbird");
+  assert.deepEqual(
+    groupBreakdown([manualSingle], "vertical", "resort").map((e) => [e.label, e.value]),
+    [["Snowbird", 4000]],
+  );
+  assert.equal(applyFilters([manualSingle], [{ field: "resort", op: "equals", value: "Alta" }]).length, 0);
+  console.log("Multi-resort split breakdown, manual override, single-resort override & Backcountry test: PASS");
 }

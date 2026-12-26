@@ -13,6 +13,7 @@ import {
   makeFormatter,
   normalizeResortName,
   parseGPX,
+  resolveSessionResortShares,
   TRAIL_ANALYSIS_VERSION,
   type MatchedTrailSegment,
   type SkiSession,
@@ -169,7 +170,14 @@ export function TrailDetailScreen() {
     for (const s of sessions) {
       if (s.manual || !s.trailAnalysis) continue;
       const officialResort = s.resort ? normalizeResortName(s.resort) : "";
-      if (lockedResort && officialResort !== lockedResort) continue;
+      const shares = resolveSessionResortShares(s);
+      if (lockedResort) {
+        const matchesResort =
+          shares && shares.length >= 2
+            ? shares.some((b) => normalizeResortName(b.resort) === lockedResort)
+            : officialResort === lockedResort;
+        if (!matchesResort) continue;
+      }
 
       for (const runMatch of Object.values(s.trailAnalysis.runs)) {
         const seg = runMatch.trails.find((t) => t.name.toLowerCase() === targetLower);
