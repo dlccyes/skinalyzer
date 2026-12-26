@@ -2158,9 +2158,13 @@ body:has(.picker-panel[open]) { overflow: hidden; }
   border-color: var(--clr-accent);
 }
 .rating-slider {
-  width: 100%;
+  display: block;
+  width: 56%;
+  max-width: 190px;
+  height: 18px;
   accent-color: var(--clr-accent);
-  margin: 0;
+  margin: 2px auto 0;
+  touch-action: pan-y;
   cursor: pointer;
 }
 .rating-edit-actions {
@@ -2259,6 +2263,10 @@ thead .ratings-col-sticky {
   .rating-num-input {
     font-size: 16px;
     width: 58px;
+  }
+  .rating-slider {
+    width: 52%;
+    max-width: 170px;
   }
   .ratings-resort-cell {
     max-width: 135px;
