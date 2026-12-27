@@ -684,6 +684,7 @@ function computeResortBreakdown(
   let totalValidTime = 0;
   let oobTime = 0;
   let oobActiveTime = 0;
+  let oobVerticalM = 0;
 
   for (let i = 0; i < n; i++) {
     const r = findResortAt(fixes[i].lat, fixes[i].lon, areas);
@@ -698,6 +699,8 @@ function computeResortBreakdown(
           oobTime += dt;
           if (fixPhase[i] === "run" || fixPhase[i] === "hike") {
             oobActiveTime += dt;
+            const dz = Math.abs(derived.smoothAlt[i] - derived.smoothAlt[i - 1]);
+            if (dz > 0 && dz < 50) oobVerticalM += dz;
           }
         }
       }
@@ -714,10 +717,15 @@ function computeResortBreakdown(
     }
   }
 
-  // Out-of-bounds fixes resolve to "Backcountry" when at least 1 resort was visited
-  // AND there is meaningful active skiing/hiking outside boundaries (>= 120s active, >= 2% total time).
+  // Out-of-bounds fixes resolve to "Backcountry" only when at least 1 resort was visited
+  // AND there is substantial active skiing/hiking outside OSM boundaries (>= 15% of session,
+  // >= 3 min active skiing/hiking, and >= 150 m of vertical drop/gain). Tighter guards avoid
+  // false Backcountry splits from sloppy OSM resort polygon edges, village ski-outs, or base runs.
   const includeBackcountry =
-    qualifying.size >= 1 && oobActiveTime >= 120 && oobTime / totalValidTime >= 0.02;
+    qualifying.size >= 1 &&
+    oobActiveTime >= 180 &&
+    oobTime / totalValidTime >= 0.15 &&
+    oobVerticalM >= 150;
   if (includeBackcountry) {
     qualifying.add("Backcountry");
   }

@@ -146,14 +146,29 @@ export function normalizeResortName(raw: string): string {
   const s = raw.trim();
   if (!s) return "";
   const lower = s.toLowerCase();
-  if (lower === "palisades" || lower === "palisades tahoe" || lower === "squaw valley" || lower === "alpine meadows") {
+  if (
+    lower === "palisades" ||
+    lower === "palisades tahoe" ||
+    lower === "palisades tahoe olympic valley" ||
+    lower === "palisades tahoe alpine meadows" ||
+    lower === "palisades tahoe - olympic valley" ||
+    lower === "palisades tahoe - alpine meadows" ||
+    lower === "squaw valley" ||
+    lower === "alpine meadows"
+  ) {
     return "Palisades Tahoe";
   }
-  if (lower === "northstar" || lower === "northstar california" || lower === "northstar california resort") {
+  if (
+    lower === "northstar" ||
+    lower === "northstar california" ||
+    lower === "northstar california resort" ||
+    lower === "northstar at tahoe" ||
+    lower === "northstar at tahoe resort"
+  ) {
     return "Northstar California";
   }
-  if (lower === "heavenly" || lower === "heavenly mountain resort") return "Heavenly";
-  if (lower === "kirkwood" || lower === "kirkwood mountain resort") return "Kirkwood";
+  if (lower === "heavenly" || lower === "heavenly mountain resort" || lower === "heavenly ski resort") return "Heavenly";
+  if (lower === "kirkwood" || lower === "kirkwood mountain" || lower === "kirkwood mountain resort") return "Kirkwood";
   if (
     lower === "park city" ||
     lower === "park city mountain" ||
@@ -194,9 +209,22 @@ export function normalizeResortName(raw: string): string {
   if (lower === "fernie" || lower === "fernie alpine" || lower === "fernie alpine resort") {
     return "Fernie Alpine Resort";
   }
-  if (lower === "kicking horse" || lower === "kicking horse mountain resort") return "Kicking Horse";
-  if (lower === "mammoth" || lower === "mammoth mountain") return "Mammoth Mountain";
-  if (lower === "boreal" || lower === "boreal mountain") return "Boreal Mountain";
+  if (
+    lower === "kicking horse" ||
+    lower === "kicking horse resort" ||
+    lower === "kicking horse mountain resort"
+  ) {
+    return "Kicking Horse";
+  }
+  if (lower === "coronet peak" || lower === "coronet peak ski area" || lower === "coronet peak ski field") {
+    return "Coronet Peak";
+  }
+  if (lower === "mammoth" || lower === "mammoth mountain" || lower === "mammoth mountain ski area") {
+    return "Mammoth Mountain";
+  }
+  if (lower === "boreal" || lower === "boreal mountain" || lower === "boreal mountain resort") {
+    return "Boreal Mountain";
+  }
   if (lower === "cairngorm" || lower === "cairngorm mountain") return "Cairngorm Mountain";
   if (lower === "naeba-kagura" || lower === "naeba / kagura" || lower === "naeba") return "Naeba / Kagura";
   if (lower === "niseko" || lower === "niseko united") return "Niseko United";

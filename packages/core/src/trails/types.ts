@@ -85,7 +85,7 @@ export interface DifficultyBreakdownItem {
   verticalDropM: number;
 }
 
-export const TRAIL_ANALYSIS_VERSION = 6;
+export const TRAIL_ANALYSIS_VERSION = 7;
 
 export interface ResortShare {
   /** Normalized official resort name (e.g. "Snowbird", "Alta"). */

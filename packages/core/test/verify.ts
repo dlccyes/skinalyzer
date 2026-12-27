@@ -1051,6 +1051,31 @@ function makeSyntheticSkiDay(): string {
   }
   const lodgeTa = matchSessionToTrailMap(analyzeTrack({ meta: { source: "gpx" }, fixes: lodgeFixes }), osmMap);
   assert.equal(lodgeTa.resortBreakdown, undefined, "Stationary idle outside polygon must stay single-resort");
+
+  // Brief polygon-edge excursion (~5% of day) or shallow base run (<150m vert) must NOT trigger Backcountry.
+  const edgeFixes: Fix[] = [];
+  let t4 = Date.parse("2026-02-28T10:00:00-08:00");
+  for (let i = 0; i < 400; i++) {
+    t4 += 2000;
+    edgeFixes.push({ time: t4, lat: 40.575, lon: -111.655, alt: 3000 - (i % 100) * 2 });
+  }
+  for (let i = 0; i < 20; i++) {
+    t4 += 2000;
+    edgeFixes.push({ time: t4, lat: 40.520 - i * 0.0001, lon: -111.700, alt: 2700 - i * 2 }); // ~5%, 40s, 40m drop
+  }
+  const edgeTa = matchSessionToTrailMap(analyzeTrack({ meta: { source: "gpx" }, fixes: edgeFixes }), osmMap);
+  assert.equal(edgeTa.resortBreakdown, undefined, "Small polygon-edge excursion must stay single-resort");
+
+  // OSM resort polygon name variants normalize cleanly so user aliases apply consistently.
+  assert.equal(normalizeResortName("Northstar at Tahoe Resort"), "Northstar California");
+  assert.equal(
+    formatResortName("Northstar at Tahoe Resort", { "Northstar California": "Northstar" }),
+    "Northstar",
+  );
+  assert.equal(normalizeResortName("Palisades Tahoe Olympic Valley"), "Palisades Tahoe");
+  assert.equal(normalizeResortName("Palisades Tahoe Alpine Meadows"), "Palisades Tahoe");
+  assert.equal(normalizeResortName("Kicking Horse Resort"), "Kicking Horse");
+  assert.equal(normalizeResortName("Coronet Peak Ski Area"), "Coronet Peak");
   console.log("OSM resort boundary split & Backcountry OOB test: PASS");
 }
 
