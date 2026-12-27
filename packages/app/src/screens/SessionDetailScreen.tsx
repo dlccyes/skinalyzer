@@ -429,7 +429,7 @@ function TrackDetail({ id }: { id?: string }) {
         </div>
         <div className="detail-field-pair">
           <div className="detail-field">
-            <label className="detail-field-label">Gear</label>
+            <label className="detail-field-label">Skis</label>
             <OptionPicker field="gear"
               value={rec.gear ?? ""}
               options={gears}

@@ -574,7 +574,7 @@ export function SettingsScreen() {
             {recalcProgress ? `Recalculating… ${recalcProgress}` : "Recalculate all sessions"}
           </button>
           <p className="settings-note">
-            Re-runs ski analysis on all stored GPX tracks using current thresholds while keeping your resorts, gear, boots, weather, snow, and notes.
+            Re-runs ski analysis on all stored GPX tracks using current thresholds while keeping your resorts, skis, boots, weather, snow, and notes.
           </p>
         </section>
 

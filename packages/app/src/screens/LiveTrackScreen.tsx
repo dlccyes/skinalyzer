@@ -619,7 +619,7 @@ export function LiveTrackScreen() {
                   />
                 </div>
                 <div className="detail-field">
-                  <label className="detail-field-label">Gear</label>
+                  <label className="detail-field-label">Skis</label>
                   <OptionPicker field="gear"
                     value={gear}
                     options={gears}

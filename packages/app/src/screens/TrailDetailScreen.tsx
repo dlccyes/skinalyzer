@@ -722,7 +722,7 @@ export function TrailDetailScreen() {
                         type="search"
                         className="trail-search-input"
                         autoFocus
-                        placeholder="Search date, route, activity, gear…"
+                        placeholder="Search date, route, activity, skis, boots…"
                         aria-label="Search run instances"
                         value={searchQuery}
                         onChange={(e) => setSearchQuery(e.target.value)}
@@ -790,7 +790,7 @@ export function TrailDetailScreen() {
                       <th className="sortable" onClick={() => toggleSort("activity")}>
                         Activity{sortInd("activity")}
                       </th>
-                      {hasGear && <th>Gear</th>}
+                      {hasGear && <th>Skis</th>}
                       {hasBoots && <th>Boots</th>}
                       {hasConditions && <th>Conditions</th>}
                       <th aria-label="Open day" />

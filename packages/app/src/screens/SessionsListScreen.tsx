@@ -473,7 +473,7 @@ export function SessionsListScreen() {
                 [
                   ["season", "Season"],
                   ["activity", "Activity"],
-                  ["gear", "Gear"],
+                  ["gear", "Skis"],
                   ["boots", "Boots"],
                   ["weather", "Weather"],
                   ["snow", "Snow"],

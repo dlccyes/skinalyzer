@@ -47,8 +47,9 @@ type Edit = { action: "add" } | { action: "rename" | "remove"; id: string };
 export function OptionPicker(props: Props) {
   const { field, options, aliases } = props;
   const title = FIELD_LABELS[field];
+  const fieldLabel = title.toLowerCase();
   const tag = field === "weather" || field === "snow";
-  const noun = tag ? `${field} tag` : field;
+  const noun = tag ? `${fieldLabel} tag` : fieldLabel;
   const multiple = Array.isArray(props.value);
   const values = Array.isArray(props.value) ? props.value : props.value ? [props.value] : [];
   const [open, setOpen] = useState(false);
@@ -217,10 +218,10 @@ export function OptionPicker(props: Props) {
         </button>
       ))}
       <button type="button" ref={trigger} className="picker-trigger" aria-haspopup="dialog"
-        aria-label={props.manageOnly ? `Manage ${field}` : `${title}, ${selected.map((id) => display(id).label).join(", ") || "none selected"}`}
+        aria-label={props.manageOnly ? `Manage ${fieldLabel}` : `${title}, ${selected.map((id) => display(id).label).join(", ") || "none selected"}`}
         aria-expanded={open} onClick={() => { setQuery(""); setManaging(!!props.manageOnly); setError(""); setEdit(null); setOpen(true); }}>
-        {props.manageOnly ? <>{title}<span className="picker-total">{items.length}</span></> : multiple ? <><Icon name="plus" />{selected.length ? "Add" : `Add ${field}`}</>
-          : selected.length ? content(selected[0]) : <span className="picker-placeholder">Select {field}</span>}
+        {props.manageOnly ? <>{title}<span className="picker-total">{items.length}</span></> : multiple ? <><Icon name="plus" />{selected.length ? "Add" : `Add ${fieldLabel}`}</>
+          : selected.length ? content(selected[0]) : <span className="picker-placeholder">Select {fieldLabel}</span>}
         <Icon name="down" />
       </button>
       {open && (
@@ -257,8 +258,8 @@ export function OptionPicker(props: Props) {
               </form>
             ) : (
               <>
-                {items.length > 6 && <input className="picker-search" type="search" placeholder={`Search ${field}`}
-                  aria-label={`Search ${field}`} value={query} onChange={(e) => setQuery(e.target.value)} />}
+                {items.length > 6 && <input className="picker-search" type="search" placeholder={`Search ${fieldLabel}`}
+                  aria-label={`Search ${fieldLabel}`} value={query} onChange={(e) => setQuery(e.target.value)} />}
                 {error && <p role="alert">{error}</p>}
                 <div className="picker-list" onKeyDown={(event) => {
                   if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
@@ -269,7 +270,7 @@ export function OptionPicker(props: Props) {
                 }}>
                   {!managing && !multiple && field !== "activity" && !query &&
                     <button type="button" aria-pressed={!selected.length} onClick={() => void choose("")}>
-                      No {field}{!selected.length && <Icon name="check" />}
+                      No {fieldLabel}{!selected.length && <Icon name="check" />}
                     </button>}
                   {visible.map((id, index) => managing ? (
                     <div className="picker-row" key={id}>

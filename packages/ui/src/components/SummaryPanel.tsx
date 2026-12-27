@@ -90,7 +90,7 @@ export function SummaryPanel({ session, trailAnalysis, record, resortSlot, fmt, 
             <dt>Resort</dt><dd>{resortSlot ?? (meta.resort || "—")}</dd>
             <dt>Season</dt><dd>{meta.season || "—"}</dd>
             <dt>Activity</dt><dd>{meta.activity ? formatActivityLabel(meta.activity) : "—"}</dd>
-            <dt>Gear</dt><dd>{meta.gear || "—"}</dd>
+            <dt>Skis</dt><dd>{meta.gear || "—"}</dd>
             <dt>Boots</dt><dd>{meta.boots || "—"}</dd>
             <dt>Weather</dt><dd>{formatWeatherList(meta.weather) || "—"}</dd>
             <dt>Snow</dt><dd>{formatSnowCondition(meta.snow) || "—"}</dd>

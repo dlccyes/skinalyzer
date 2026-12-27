@@ -28,7 +28,7 @@ const DIM_SHORT: Record<BreakdownDimension, string> = {
   resort: "resort",
   activity: "activity",
   season: "season",
-  gear: "gear",
+  gear: "skis",
   boots: "boots",
   weather: "weather",
   snow: "snow",

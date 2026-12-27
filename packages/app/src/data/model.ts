@@ -151,7 +151,7 @@ export const FIELD_LABELS: Record<FieldId, string> = {
   resort: "Resort",
   season: "Season",
   activity: "Activity",
-  gear: "Gear",
+  gear: "Skis",
   boots: "Boots",
   weather: "Weather",
   snow: "Snow",

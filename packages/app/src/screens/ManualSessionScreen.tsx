@@ -226,7 +226,7 @@ export function ManualSessionScreen() {
           />
         </div>
         <div className="form-field">
-          <label>Gear</label>
+          <label>Skis</label>
           <OptionPicker field="gear"
             value={gear}
             options={gears}
