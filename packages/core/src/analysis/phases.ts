@@ -785,22 +785,66 @@ export function detectPhases(
   // Also detect qualifying uphill hikes/skin-ups BEFORE a leading downhill run
   // (e.g. dawn-patrol inbound skinning or a backcountry tour's opening climb).
   // Require the first active segment to be a run (so a slow chairlift lead-in
-  // before Lift #1 is never misclassified as a hike), require strict climb pitch,
-  // and bridge brief (<3 min) standing breathers so a continuous skin-up stays 1 hike.
+  // before Lift #1 is never misclassified as a hike), split across GPS dropouts
+  // (>3 min) OR sustained stationary stops (>=5 min, e.g. snow pits / lessons
+  // during a backcountry tour), and require at least one steep (>= minHikePitch)
+  // leading climb before admitting any gentler uphill approach leg (>= 2.5 deg).
   let leadingRangeStart: number | null = null;
   if (activeSegs.length > 0 && activeSegs[0].kind === "run" && activeSegs[0].s > 0) {
     const firstActive = activeSegs[0].s;
-    const leadClimbs = [];
-    let bStart = 0;
+    const minLeadStopSplitSec = 360;
+    const leadStationarySpeedMs = 0.25;
+    const minApproachPitchDeg = 2.5;
+
+    // Identify sustained stationary pauses (>= 10 min standing still < 0.25 m/s,
+    // < 10 m alt change) inside [0, firstActive] so long mid-tour stops (e.g.
+    // snow pits / avalanche course lessons) don't dilute climb rate below 0.04 m/s.
+    const leadBlocks: [number, number][] = [];
+    let segStart = 0;
+    const flushSubBlocks = (from: number, to: number) => {
+      if (to <= from) return;
+      let curStart = from;
+      let k = from;
+      while (k <= to) {
+        if (d.speed[k] < leadStationarySpeedMs) {
+          let sEnd = k;
+          let minA = d.smoothAlt[k];
+          let maxA = d.smoothAlt[k];
+          while (sEnd + 1 <= to && d.speed[sEnd + 1] < leadStationarySpeedMs) {
+            sEnd++;
+            const a = d.smoothAlt[sEnd];
+            if (a < minA) minA = a;
+            if (a > maxA) maxA = a;
+          }
+          if (d.t[sEnd] - d.t[k] >= minLeadStopSplitSec && maxA - minA < 10) {
+            if (k > curStart) leadBlocks.push([curStart, k]);
+            curStart = sEnd;
+            k = sEnd + 1;
+            continue;
+          }
+          k = sEnd + 1;
+        } else {
+          k++;
+        }
+      }
+      if (curStart < to) leadBlocks.push([curStart, to]);
+    };
+
     for (let k = 1; k <= firstActive + 1; k++) {
       if (k <= firstActive && d.dt[k] <= 180) continue;
-      const bEnd = k - 1;
-      const climb = findClimb(bStart, bEnd);
-      if (climb && climb.pitch >= minHikePitch) {
-        leadClimbs.push({ ...climb, blockStart: bStart, blockEnd: bEnd });
-      }
-      bStart = k;
+      flushSubBlocks(segStart, k - 1);
+      segStart = k;
     }
+
+    const rawLeadClimbs = [];
+    for (const [bStart, bEnd] of leadBlocks) {
+      const climb = findClimb(bStart, bEnd);
+      if (climb && climb.pitch >= minApproachPitchDeg) {
+        rawLeadClimbs.push({ ...climb, blockStart: bStart, blockEnd: bEnd });
+      }
+    }
+    const hasSteepLeadClimb = rawLeadClimbs.some((c) => c.pitch >= minHikePitch);
+    const leadClimbs = hasSteepLeadClimb ? rawLeadClimbs : [];
     if (leadClimbs.length > 0) {
       let cursor = -1;
       for (const leg of leadClimbs) {

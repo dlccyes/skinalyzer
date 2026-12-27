@@ -1093,6 +1093,49 @@ function makeSyntheticSkiDay(): string {
   console.log("Leading skin-up before Run #1 test: PASS");
 }
 
+// 1t. Leading backcountry tour with long stationary mid-climb stop (e.g. snow pit / lesson)
+{
+  const fixes: Fix[] = [];
+  let t = Date.parse("2025-12-27T09:30:00-08:00");
+  let lat = 39.345;
+  const lon = -120.355;
+  // Leg 1: 15 min approach climb (+75 m over 750 m, ~5.7 deg)
+  for (let i = 0; i < 180; i++) {
+    t += 5000;
+    lat += 0.0000375;
+    fixes.push({ time: t, lat, lon, alt: 2250 + (75 * (i + 1)) / 180 });
+  }
+  // 40 min stationary snow-pit / lesson stop
+  for (let i = 0; i < 160; i++) {
+    t += 15000;
+    fixes.push({ time: t, lat, lon, alt: 2325 });
+  }
+  // Leg 2: 30 min steep skin-up (+250 m over 1300 m, ~11 deg)
+  for (let i = 0; i < 360; i++) {
+    t += 5000;
+    lat += 0.0000325;
+    fixes.push({ time: t, lat, lon, alt: 2325 + (250 * (i + 1)) / 360 });
+  }
+  // 15 min transition at top
+  for (let i = 0; i < 60; i++) {
+    t += 15000;
+    fixes.push({ time: t, lat, lon, alt: 2575 });
+  }
+  // 4 min downhill descent (-275 m)
+  for (let i = 0; i < 120; i++) {
+    t += 2000;
+    lat -= 0.0001;
+    fixes.push({ time: t, lat, lon, alt: 2575 - (275 * (i + 1)) / 120 });
+  }
+  const s = analyzeTrack({ meta: { source: "gpx" }, fixes });
+  assert.equal(s.hikes.length, 2, `Expected 2 leading hikes split by snow-pit stop, got ${s.hikes.length}`);
+  assert.equal(s.runs.length, 1, `Expected 1 run, got ${s.runs.length}`);
+  assert.ok(s.stats.hikeVerticalGain >= 310, `Expected >= 310 m total hike gain, got ${s.stats.hikeVerticalGain}`);
+  const sumPhases = s.stats.timeSkiing + s.stats.timeOnLift + s.stats.timeHiking + s.stats.timeIdle;
+  assert.ok(Math.abs(sumPhases - s.stats.totalDuration) < 1e-6, "Phase durations must sum to totalDuration");
+  console.log("Leading backcountry tour with mid-climb stationary stop test: PASS");
+}
+
 // 2. Sample GPX test if bundled sample exists
 const samplePath = resolve(import.meta.dirname ?? ".", "../../../apps/web/public/sample-day.gpx");
 if (existsSync(samplePath)) {
