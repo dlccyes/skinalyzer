@@ -1054,6 +1054,45 @@ function makeSyntheticSkiDay(): string {
   console.log("OSM resort boundary split & Backcountry OOB test: PASS");
 }
 
+// 1s. Leading skin-up / hike before the first run or lift (e.g. dawn-patrol inbound skinning)
+{
+  const fixes: Fix[] = [];
+  let t = Date.parse("2026-03-01T06:40:00-08:00");
+  let lat = 38.966;
+  const lon = -119.89;
+  // 2 min idle in parking lot (should be trimmed out of range)
+  for (let i = 0; i < 60; i++) {
+    t += 2000;
+    fixes.push({ time: t, lat, lon, alt: 2185 });
+  }
+  // 30 min uphill skin-up (+250 m gain, ~0.7 m/s, ~11 deg pitch)
+  for (let i = 0; i < 900; i++) {
+    t += 2000;
+    lat += 0.0000125; // ~1.39 m per 2s -> 0.70 m/s
+    fixes.push({ time: t, lat, lon, alt: 2185 + (250 * (i + 1)) / 900 });
+  }
+  // 5 min transition stop at the top
+  for (let i = 0; i < 150; i++) {
+    t += 2000;
+    fixes.push({ time: t, lat, lon, alt: 2435 });
+  }
+  // 3 min downhill ski run (-250 m drop)
+  for (let i = 0; i < 90; i++) {
+    t += 2000;
+    lat -= 0.000125; // ~13.9 m per 2s -> ~7 m/s
+    fixes.push({ time: t, lat, lon, alt: 2435 - (250 * (i + 1)) / 90 });
+  }
+  const s = analyzeTrack({ meta: { source: "gpx" }, fixes });
+  assert.equal(s.hikes.length, 1, `Expected 1 leading hike, got ${s.hikes.length}`);
+  assert.equal(s.runs.length, 1, `Expected 1 run, got ${s.runs.length}`);
+  assert.ok(s.hikes[0].verticalGain >= 240 && s.hikes[0].verticalGain <= 260, `Expected ~250 m hike gain, got ${s.hikes[0].verticalGain}`);
+  assert.equal(s.range[0], s.hikes[0].startIdx, "Session range should start at the leading hike");
+  const sumPhases =
+    s.stats.timeSkiing + s.stats.timeOnLift + s.stats.timeHiking + s.stats.timeIdle;
+  assert.ok(Math.abs(sumPhases - s.stats.totalDuration) < 1e-6, "Phase durations must sum to totalDuration");
+  console.log("Leading skin-up before Run #1 test: PASS");
+}
+
 // 2. Sample GPX test if bundled sample exists
 const samplePath = resolve(import.meta.dirname ?? ".", "../../../apps/web/public/sample-day.gpx");
 if (existsSync(samplePath)) {

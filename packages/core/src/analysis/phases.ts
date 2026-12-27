@@ -782,6 +782,48 @@ export function detectPhases(
     if (cursor < eIdx) pushFlatTraversesOrStops(cursor, eIdx);
   };
 
+  // Also detect qualifying uphill hikes/skin-ups BEFORE a leading downhill run
+  // (e.g. dawn-patrol inbound skinning or a backcountry tour's opening climb).
+  // Require the first active segment to be a run (so a slow chairlift lead-in
+  // before Lift #1 is never misclassified as a hike), require strict climb pitch,
+  // and bridge brief (<3 min) standing breathers so a continuous skin-up stays 1 hike.
+  let leadingRangeStart: number | null = null;
+  if (activeSegs.length > 0 && activeSegs[0].kind === "run" && activeSegs[0].s > 0) {
+    const firstActive = activeSegs[0].s;
+    const leadClimbs = [];
+    let bStart = 0;
+    for (let k = 1; k <= firstActive + 1; k++) {
+      if (k <= firstActive && d.dt[k] <= 180) continue;
+      const bEnd = k - 1;
+      const climb = findClimb(bStart, bEnd);
+      if (climb && climb.pitch >= minHikePitch) {
+        leadClimbs.push({ ...climb, blockStart: bStart, blockEnd: bEnd });
+      }
+      bStart = k;
+    }
+    if (leadClimbs.length > 0) {
+      let cursor = -1;
+      for (const leg of leadClimbs) {
+        const end =
+          leg.blockEnd === firstActive && d.t[firstActive] - d.t[leg.end] < cfg.minStopDurationSec
+            ? firstActive
+            : leg.end;
+        const hS = traverseEdge(leg.start, leg.blockStart);
+        const hE = traverseEdge(end, leg.blockEnd);
+        if (leadingRangeStart === null) {
+          leadingRangeStart = hS;
+        } else if (cursor >= 0 && cursor < hS) {
+          stops.push(makeStop(cursor, hS));
+        }
+        pushHike(hS, hE, Math.max(0, d.smoothAlt[end] - d.smoothAlt[leg.start]));
+        cursor = hE;
+      }
+      if (cursor >= 0 && cursor < firstActive) {
+        stops.push(makeStop(cursor, firstActive));
+      }
+    }
+  }
+
   for (let i = 1; i < activeSegs.length; i++) {
     const prev = activeSegs[i - 1];
     const cur = activeSegs[i];
@@ -819,8 +861,8 @@ export function detectPhases(
     for (let k = r.startIdx; k <= r.endIdx; k++) fixPhase[k] = "run";
   }
 
-  // Determine active session range (first run/lift start to last run/lift end)
-  const rangeStart = activeSegs.length > 0 ? activeSegs[0].s : 0;
+  // Determine active session range (first leading hike or run/lift start to last run/lift end)
+  const rangeStart = leadingRangeStart ?? (activeSegs.length > 0 ? activeSegs[0].s : 0);
   const rangeEnd = activeSegs.length > 0 ? activeSegs[activeSegs.length - 1].e : n - 1;
 
   const phases: Phase[] = [...runs, ...lifts, ...hikes, ...stops].sort((a, b) => a.startIdx - b.startIdx);
