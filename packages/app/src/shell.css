@@ -2319,6 +2319,36 @@ thead .ratings-col-sticky {
   color: var(--clr-accent);
   font-variant-numeric: tabular-nums;
 }
+.resort-split-pill-link {
+  font-family: inherit;
+  cursor: pointer;
+  transition: border-color 0.15s, background-color 0.15s;
+}
+.resort-split-pill-link:hover {
+  border-color: var(--clr-accent);
+  background: rgba(56, 189, 248, 0.1);
+}
+.resort-split-pill-arrow {
+  font-size: 11px;
+  color: var(--clr-muted);
+}
+.resort-inline-links {
+  display: inline;
+}
+.resort-inline-link {
+  display: inline;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--clr-accent);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: left;
+}
+.resort-inline-link:hover {
+  text-decoration: underline;
+}
 .resort-split-editor {
   display: flex;
   flex-direction: column;

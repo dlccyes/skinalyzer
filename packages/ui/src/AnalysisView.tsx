@@ -15,6 +15,7 @@ export interface AnalysisViewProps {
   onUnitsChange?: (u: UnitSystem) => void;
   dateFormat?: "dmy" | "ymd";
   record?: ReactNode;
+  resortSlot?: ReactNode;
   summarySlot?: ReactNode;
   mapBase?: MapBase;
   onMapBaseChange?: (base: MapBase) => void;
@@ -34,6 +35,7 @@ export function AnalysisView({
   onUnitsChange,
   dateFormat = "ymd",
   record,
+  resortSlot,
   summarySlot,
   mapBase,
   onMapBaseChange,
@@ -101,6 +103,7 @@ export function AnalysisView({
         fmt={fmt}
         dateFormat={dateFormat}
         record={record}
+        resortSlot={resortSlot}
       >
         {summarySlot}
       </SummaryPanel>

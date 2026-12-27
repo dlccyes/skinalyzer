@@ -1,6 +1,6 @@
 import { usePageScroll } from "../usePageScroll";
 import { useEffect, useMemo, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useLocation, useNavigate, useParams } from "react-router-dom";
 import {
   aggregateTrailAnalyses,
   computeAvgPitchDeg,
@@ -24,6 +24,10 @@ import type { ResortRating } from "../data/resortRatings";
 export function ResortDetailScreen() {
   const { name } = useParams<{ name: string }>();
   const navigate = useNavigate();
+  const location = useLocation();
+  const navState = (location.state as { from?: string; fromLabel?: string } | null) ?? null;
+  const backTo = navState?.from ?? "/resorts";
+  const backLabel = navState?.fromLabel ?? "Resorts";
   const officialName = useMemo(
     () => normalizeResortName(decodeURIComponent(name ?? "")),
     [name],
@@ -299,8 +303,8 @@ export function ResortDetailScreen() {
   return (
     <div className="screen">
       <header className="app-header">
-        <button type="button" className="btn btn-sm btn-ghost" onClick={() => navigate("/resorts")}>
-          ← Resorts
+        <button type="button" className="btn btn-sm btn-ghost" onClick={() => navigate(backTo)}>
+          ← {backLabel}
         </button>
         <span className="app-title">{displayName}</span>
         <div className="header-actions">

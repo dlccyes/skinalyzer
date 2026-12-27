@@ -18,12 +18,13 @@ interface Props {
   session: SkiSession | SkiSessionRecord;
   trailAnalysis?: SessionTrailAnalysis | null;
   record?: ReactNode;
+  resortSlot?: ReactNode;
   fmt: UnitFormatter;
   dateFormat?: "dmy" | "ymd";
   children?: ReactNode;
 }
 
-export function SummaryPanel({ session, trailAnalysis, record, fmt, dateFormat = "ymd", children }: Props) {
+export function SummaryPanel({ session, trailAnalysis, record, resortSlot, fmt, dateFormat = "ymd", children }: Props) {
   const meta = "meta" in session ? session.meta : session;
   const stats = "stats" in session ? session.stats : session;
   const resolvedTrailAnalysis = trailAnalysis ?? ("trailAnalysis" in session ? session.trailAnalysis : null);
@@ -86,7 +87,7 @@ export function SummaryPanel({ session, trailAnalysis, record, fmt, dateFormat =
                 </>
               )}
             </dd>
-            <dt>Resort</dt><dd>{meta.resort || "—"}</dd>
+            <dt>Resort</dt><dd>{resortSlot ?? (meta.resort || "—")}</dd>
             <dt>Season</dt><dd>{meta.season || "—"}</dd>
             <dt>Activity</dt><dd>{meta.activity ? formatActivityLabel(meta.activity) : "—"}</dd>
             <dt>Gear</dt><dd>{meta.gear || "—"}</dd>

@@ -19,6 +19,7 @@ interface Props {
   autoCalculating?: boolean;
   onSave: (resort: string, resortSplits: ResortSplitEntry[]) => Promise<void>;
   onAutoCalculate?: () => Promise<void>;
+  onOpenResort?: (officialResort: string) => void;
 }
 
 interface DraftRow {
@@ -55,6 +56,7 @@ export function ResortSplitEditor({
   autoCalculating = false,
   onSave,
   onAutoCalculate,
+  onOpenResort,
 }: Props) {
   const effectiveShares = useMemo(
     () =>
@@ -186,6 +188,16 @@ export function ResortSplitEditor({
           )}
         </div>
         <div className="resort-split-actions">
+          {!editing && !isMulti && resort && onOpenResort && (
+            <button
+              type="button"
+              className="btn btn-xs btn-ghost"
+              title={`Open ${formatResortName(resort, aliases)} resort page`}
+              onClick={() => onOpenResort(normalizeResortName(resort))}
+            >
+              View ↗
+            </button>
+          )}
           {!editing && (
             <button
               type="button"
@@ -290,12 +302,26 @@ export function ResortSplitEditor({
         <div className="resort-split-pills">
           {(() => {
             const pcts = toRoundedPcts(effectiveShares);
-            return effectiveShares.map((s, i) => (
-              <span key={s.resort} className="resort-split-pill">
-                <span>{formatResortName(s.resort, aliases)}</span>
-                <b>{pcts[i]}%</b>
-              </span>
-            ));
+            return effectiveShares.map((s, i) =>
+              onOpenResort ? (
+                <button
+                  key={s.resort}
+                  type="button"
+                  className="resort-split-pill resort-split-pill-link"
+                  title={`Open ${formatResortName(s.resort, aliases)} resort page`}
+                  onClick={() => onOpenResort(normalizeResortName(s.resort))}
+                >
+                  <span>{formatResortName(s.resort, aliases)}</span>
+                  <b>{pcts[i]}%</b>
+                  <span className="resort-split-pill-arrow" aria-hidden="true">↗</span>
+                </button>
+              ) : (
+                <span key={s.resort} className="resort-split-pill">
+                  <span>{formatResortName(s.resort, aliases)}</span>
+                  <b>{pcts[i]}%</b>
+                </span>
+              ),
+            );
           })()}
         </div>
       ) : (

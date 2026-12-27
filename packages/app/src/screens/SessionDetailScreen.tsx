@@ -15,6 +15,7 @@ import type {
 import {
   detectOsmPrimaryResort,
   formatDate,
+  formatResortName,
   formatResortSplit,
   matchSessionToTrailMap,
   normalizeResortName,
@@ -377,6 +378,14 @@ function TrackDetail({ id }: { id?: string }) {
     );
   }
 
+  const openResort = (name: string) => {
+    const official = normalizeResortName(name);
+    if (!official || !rec) return;
+    navigate(`/resorts/${encodeURIComponent(official)}`, {
+      state: { from: `/session/${rec.id}`, fromLabel: "Track" },
+    });
+  };
+
   const recordLabels = rec?.record ? <RecordLabels record={rec.record} /> : "None";
   const summarySlot = rec ? (
     <>
@@ -392,6 +401,7 @@ function TrackDetail({ id }: { id?: string }) {
           autoCalculating={resortAutoBusy}
           onSave={handleResortSave}
           onAutoCalculate={handleResortAutoCalculate}
+          onOpenResort={openResort}
         />
         {resortAutoError && <div className="resort-split-error">{resortAutoError}</div>}
         <div className="detail-field-pair">
@@ -477,13 +487,58 @@ function TrackDetail({ id }: { id?: string }) {
   ) : null;
 
   const activeTrailAnalysis = trailAnalysis ?? rec?.trailAnalysis;
+  const effectiveShares = rec
+    ? resolveSessionResortShares({ ...rec, trailAnalysis: activeTrailAnalysis })
+    : null;
   const displayResort = rec
-    ? formatResortSplit(
-        rec.resort,
-        resolveSessionResortShares({ ...rec, trailAnalysis: activeTrailAnalysis }),
-        fullSettings?.resortAliases,
-      )
+    ? formatResortSplit(rec.resort, effectiveShares, fullSettings?.resortAliases)
     : "";
+  const resortSlot = (() => {
+    if (!rec) return null;
+    if (effectiveShares && effectiveShares.length >= 2) {
+      const sorted = [...effectiveShares].sort((a, b) => b.fraction - a.fraction);
+      const total = sorted.reduce((s, r) => s + Math.max(0, r.fraction), 0);
+      const exact = sorted.map((r) => (total > 0 ? (Math.max(0, r.fraction) / total) * 100 : 0));
+      const floors = exact.map((x) => Math.floor(x));
+      const rem = 100 - floors.reduce((s, x) => s + x, 0);
+      const order = exact.map((x, i) => ({ i, frac: x - floors[i] })).sort((a, b) => b.frac - a.frac);
+      for (let k = 0; k < rem && k < order.length; k++) floors[order[k].i] += 1;
+      return (
+        <span className="resort-inline-links">
+          {sorted.map((s, i) => {
+            const official = normalizeResortName(s.resort);
+            const label = formatResortName(s.resort, fullSettings?.resortAliases);
+            return (
+              <span key={official}>
+                {i > 0 && <span className="muted"> / </span>}
+                <button
+                  type="button"
+                  className="resort-inline-link"
+                  title={`Open ${label} resort page`}
+                  onClick={() => openResort(official)}
+                >
+                  {label} {floors[i]}%
+                </button>
+              </span>
+            );
+          })}
+        </span>
+      );
+    }
+    const single = rec.resort ? normalizeResortName(rec.resort) : "";
+    if (!single) return "—";
+    const label = formatResortName(single, fullSettings?.resortAliases);
+    return (
+      <button
+        type="button"
+        className="resort-inline-link"
+        title={`Open ${label} resort page`}
+        onClick={() => openResort(single)}
+      >
+        {label}
+      </button>
+    );
+  })();
   const displaySession = useMemo(
     () => (session ? { ...session, meta: { ...session.meta, resort: displayResort || session.meta.resort } } : null),
     [session, displayResort],
@@ -519,6 +574,7 @@ function TrackDetail({ id }: { id?: string }) {
               fmt={makeFormatter(units)}
               dateFormat={dateFormat}
               record={recordLabels}
+              resortSlot={resortSlot}
             >
               {summarySlot}
             </SummaryPanel>
@@ -533,6 +589,7 @@ function TrackDetail({ id }: { id?: string }) {
                 dateFormat={dateFormat}
                 onUnitsChange={handleUnitsChange}
                 record={recordLabels}
+                resortSlot={resortSlot}
                 summarySlot={summarySlot}
                 mapBase={mapBase}
                 onMapBaseChange={handleMapBaseChange}
