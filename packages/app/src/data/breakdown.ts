@@ -4,6 +4,7 @@ import {
   formatWeatherList,
   formatSnowList,
   normalizeResortName,
+  resolveResortLocation,
   resolveSessionResortShares,
   RESORT_OTHER_COLOR,
   RESORT_PALETTE,
@@ -30,6 +31,7 @@ function metricValue(rec: SkiSessionRecord, metric: ResortMetric): number {
   switch (metric) {
     case "vertical": return rec.totalVerticalDrop;
     case "days": return 1;
+    case "resorts": return 1;
     case "distance": return rec.skiDistance;
     case "time": return rec.totalDuration;
     case "skiing": return rec.timeSkiing;
@@ -38,9 +40,39 @@ function metricValue(rec: SkiSessionRecord, metric: ResortMetric): number {
   }
 }
 
-function dimensionKey(rec: SkiSessionRecord, dimension: Exclude<BreakdownDimension, "weather" | "snow">): string {
+function shareMetricValue(
+  rec: SkiSessionRecord,
+  b: NonNullable<ReturnType<typeof resolveSessionResortShares>>[number],
+  totals: { vert: number; dist: number; dur: number; ski: number; lift: number },
+  metric: ResortMetric,
+): number {
+  if (metric === "days" || metric === "resorts") return 1;
+  if (metric === "vertical") {
+    return totals.vert > 0 ? rec.totalVerticalDrop * (b.verticalDropM / totals.vert) : rec.totalVerticalDrop * b.fraction;
+  }
+  if (metric === "distance") {
+    return totals.dist > 0 ? rec.skiDistance * (b.skiDistanceM / totals.dist) : rec.skiDistance * b.fraction;
+  }
+  if (metric === "time") {
+    return totals.dur > 0 ? rec.totalDuration * (b.durationSec / totals.dur) : rec.totalDuration * b.fraction;
+  }
+  if (metric === "skiing") {
+    return totals.ski > 0 ? rec.timeSkiing * (b.skiTimeSec / totals.ski) : rec.timeSkiing * b.fraction;
+  }
+  if (metric === "lift") {
+    return totals.lift > 0 ? rec.timeOnLift * (b.liftTimeSec / totals.lift) : rec.timeOnLift * b.fraction;
+  }
+  return rec.timeIdle * b.fraction;
+}
+
+function dimensionKey(
+  rec: SkiSessionRecord,
+  dimension: Exclude<BreakdownDimension, "weather" | "snow">,
+  resortLocations?: Record<string, string>,
+): string {
   switch (dimension) {
     case "resort": return rec.resort ? normalizeResortName(rec.resort) : "";
+    case "location": return rec.resort ? resolveResortLocation(rec.resort, resortLocations) : "";
     case "activity": return rec.activity?.trim() || "";
     case "season": return rec.season?.trim() || "";
     case "gear": return rec.gear?.trim() || "";
@@ -65,44 +97,64 @@ export function groupBreakdown(
   metric: ResortMetric,
   dimension: BreakdownDimension,
   resortAliases?: Record<string, string>,
+  resortLocations?: Record<string, string>,
 ): BreakdownEntry[] {
   const totals = new Map<string, number>();
-  for (const rec of sessions) {
-    const shares = resolveSessionResortShares(rec);
-    if (dimension === "resort" && shares && shares.length >= 2) {
-      const totalVert = shares.reduce((s, b) => s + b.verticalDropM, 0);
-      const totalDist = shares.reduce((s, b) => s + b.skiDistanceM, 0);
-      const totalDur = shares.reduce((s, b) => s + b.durationSec, 0);
-      const totalSki = shares.reduce((s, b) => s + b.skiTimeSec, 0);
-      const totalLift = shares.reduce((s, b) => s + b.liftTimeSec, 0);
-      for (const b of shares) {
-        const key = normalizeResortName(b.resort);
-        let val = 0;
-        if (metric === "days") val = 1;
-        else if (metric === "vertical") {
-          val = totalVert > 0 ? rec.totalVerticalDrop * (b.verticalDropM / totalVert) : rec.totalVerticalDrop * b.fraction;
-        } else if (metric === "distance") {
-          val = totalDist > 0 ? rec.skiDistance * (b.skiDistanceM / totalDist) : rec.skiDistance * b.fraction;
-        } else if (metric === "time") {
-          val = totalDur > 0 ? rec.totalDuration * (b.durationSec / totalDur) : rec.totalDuration * b.fraction;
-        } else if (metric === "skiing") {
-          val = totalSki > 0 ? rec.timeSkiing * (b.skiTimeSec / totalSki) : rec.timeSkiing * b.fraction;
-        } else if (metric === "lift") {
-          val = totalLift > 0 ? rec.timeOnLift * (b.liftTimeSec / totalLift) : rec.timeOnLift * b.fraction;
-        } else {
-          val = rec.timeIdle * b.fraction;
-        }
-        totals.set(key, (totals.get(key) ?? 0) + val);
-      }
-      continue;
-    }
 
-    const keys = dimension === "weather" || dimension === "snow"
-      ? new Set(rec[dimension]?.filter((tag) => tag.trim()))
-      : new Set([dimensionKey(rec, dimension)]);
-    if (!keys.size) keys.add("");
-    for (const key of keys) {
-      totals.set(key, (totals.get(key) ?? 0) + metricValue(rec, metric));
+  if (dimension === "location" && metric === "resorts") {
+    const distinctResorts = new Set<string>();
+    for (const rec of sessions) {
+      const shares = resolveSessionResortShares(rec);
+      if (shares && shares.length >= 2) {
+        for (const b of shares) {
+          const official = normalizeResortName(b.resort);
+          if (official) distinctResorts.add(official);
+        }
+      } else if (rec.resort) {
+        const official = normalizeResortName(rec.resort);
+        if (official) distinctResorts.add(official);
+      }
+    }
+    for (const official of distinctResorts) {
+      const loc = resolveResortLocation(official, resortLocations);
+      totals.set(loc, (totals.get(loc) ?? 0) + 1);
+    }
+  } else {
+    for (const rec of sessions) {
+      const shares = resolveSessionResortShares(rec);
+      if ((dimension === "resort" || dimension === "location") && shares && shares.length >= 2) {
+        if (dimension === "location" && metric === "days") {
+          const locs = new Set(shares.map((b) => resolveResortLocation(b.resort, resortLocations)));
+          for (const loc of locs) {
+            totals.set(loc, (totals.get(loc) ?? 0) + 1);
+          }
+          continue;
+        }
+        const shareTotals = {
+          vert: shares.reduce((s, b) => s + b.verticalDropM, 0),
+          dist: shares.reduce((s, b) => s + b.skiDistanceM, 0),
+          dur: shares.reduce((s, b) => s + b.durationSec, 0),
+          ski: shares.reduce((s, b) => s + b.skiTimeSec, 0),
+          lift: shares.reduce((s, b) => s + b.liftTimeSec, 0),
+        };
+        for (const b of shares) {
+          const key =
+            dimension === "location"
+              ? resolveResortLocation(b.resort, resortLocations)
+              : normalizeResortName(b.resort);
+          const val = shareMetricValue(rec, b, shareTotals, metric);
+          totals.set(key, (totals.get(key) ?? 0) + val);
+        }
+        continue;
+      }
+
+      const keys = dimension === "weather" || dimension === "snow"
+        ? new Set(rec[dimension]?.filter((tag) => tag.trim()))
+        : new Set([dimensionKey(rec, dimension, resortLocations)]);
+      if (!keys.size) keys.add("");
+      for (const key of keys) {
+        totals.set(key, (totals.get(key) ?? 0) + metricValue(rec, metric));
+      }
     }
   }
 
@@ -122,8 +174,9 @@ export function groupBreakdown(
     .filter((entry) => entry.value > 0)
     .sort((a, b) => b.value - a.value);
 
-  if (dimension !== "weather" && dimension !== "snow" && coloured.length > MAX_SLICES) {
-    const rest = coloured.splice(MAX_SLICES);
+  const maxSlices = dimension === "location" ? RESORT_PALETTE.length : MAX_SLICES;
+  if (dimension !== "weather" && dimension !== "snow" && coloured.length > maxSlices) {
+    const rest = coloured.splice(maxSlices);
     const value = rest.reduce((sum, entry) => sum + entry.value, 0);
     coloured.push({ key: "", label: "Other", value, color: RESORT_OTHER_COLOR });
   }

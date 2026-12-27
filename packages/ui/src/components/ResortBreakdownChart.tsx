@@ -1,8 +1,8 @@
 import { formatDurationHM, makeFormatter, type UnitSystem } from "@skinalyzer/core";
 import { DonutBreakdown, type DonutSegment } from "./DonutBreakdown";
 
-export type ResortMetric = "vertical" | "days" | "distance" | "time" | "skiing" | "lift" | "idle";
-export type BreakdownDimension = "resort" | "activity" | "season" | "gear" | "boots" | "weather" | "snow";
+export type ResortMetric = "vertical" | "days" | "resorts" | "distance" | "time" | "skiing" | "lift" | "idle";
+export type BreakdownDimension = "resort" | "location" | "activity" | "season" | "gear" | "boots" | "weather" | "snow";
 
 export interface BreakdownEntry {
   key: string;
@@ -17,6 +17,7 @@ export type ResortDataEntry = BreakdownEntry;
 const METRIC_SHORT: Record<ResortMetric, string> = {
   vertical: "vert",
   days: "days",
+  resorts: "resorts",
   distance: "dist",
   time: "time",
   skiing: "ski",
@@ -26,6 +27,7 @@ const METRIC_SHORT: Record<ResortMetric, string> = {
 
 const DIM_SHORT: Record<BreakdownDimension, string> = {
   resort: "resort",
+  location: "location",
   activity: "activity",
   season: "season",
   gear: "skis",
@@ -68,6 +70,7 @@ export function ResortBreakdownChart({
     }
     if (metric === "distance") return fmt.distance(n, 0);
     if (metric === "days") return `${Math.round(n)} d`;
+    if (metric === "resorts") return `${Math.round(n)} res`;
     return formatDurationHM(n);
   };
 

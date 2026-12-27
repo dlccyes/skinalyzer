@@ -7,8 +7,10 @@ import {
   formatDate,
   formatDurationHM,
   formatResortName,
+  lookupDefaultResortLocation,
   makeFormatter,
   normalizeResortName,
+  resolveResortLocation,
   resolveSessionResortShares,
 } from "@skinalyzer/core";
 import { MultiDayHeatmap, TimeBreakdownChart, TrailBreakdownPanel, type HeatmapTrackInput } from "@skinalyzer/ui";
@@ -39,6 +41,9 @@ export function ResortDetailScreen() {
   const [aliasDraft, setAliasDraft] = useState("");
   const [editingAlias, setEditingAlias] = useState(false);
   const [aliasSaving, setAliasSaving] = useState(false);
+  const [locationDraft, setLocationDraft] = useState("");
+  const [editingLocation, setEditingLocation] = useState(false);
+  const [locationSaving, setLocationSaving] = useState(false);
   const [trailMatchBusy, setTrailMatchBusy] = useState<{ done: number; total: number } | null>(null);
   const [heatmapSeason, setHeatmapSeason] = useState<string>("");
   const [heatmapTracks, setHeatmapTracks] = useState<HeatmapTrackInput[]>([]);
@@ -49,6 +54,7 @@ export function ResortDetailScreen() {
     setSessions([...doc.sessions]);
     setSettings({ ...cfg });
     setAliasDraft(cfg.resortAliases?.[officialName] ?? "");
+    setLocationDraft(resolveResortLocation(officialName, cfg.resortLocations));
   };
 
   useEffect(() => {
@@ -252,6 +258,9 @@ export function ResortDetailScreen() {
   const fmt = useMemo(() => makeFormatter(settings?.units ?? "imperial"), [settings?.units]);
   const dateFormat = settings?.dateFormat ?? "ymd";
   const currentAlias = settings?.resortAliases?.[officialName]?.trim() || "";
+  const defaultLocation = lookupDefaultResortLocation(officialName);
+  const customLocation = settings?.resortLocations?.[officialName]?.trim() || "";
+  const resolvedLocation = resolveResortLocation(officialName, settings?.resortLocations);
   const displayName = formatResortName(officialName, settings?.resortAliases);
 
   const handleSaveAlias = async () => {
@@ -265,11 +274,33 @@ export function ResortDetailScreen() {
       } else {
         nextAliases[officialName] = trimmed;
       }
-      await saveSettings({ resortAliases: nextAliases });
+      await saveSettings({ resortAliases: nextAliases }, { markDirty: true });
       setAliasDraft(nextAliases[officialName] ?? "");
       setEditingAlias(false);
     } finally {
       setAliasSaving(false);
+    }
+  };
+
+  const handleSaveLocation = async () => {
+    if (!settings) return;
+    setLocationSaving(true);
+    try {
+      const nextLocations = { ...(settings.resortLocations ?? {}) };
+      const trimmed = locationDraft.trim();
+      if (!trimmed || trimmed.toLowerCase() === defaultLocation.toLowerCase()) {
+        delete nextLocations[officialName];
+      } else {
+        nextLocations[officialName] = trimmed;
+      }
+      await saveSettings(
+        { resortLocations: Object.keys(nextLocations).length > 0 ? nextLocations : undefined },
+        { markDirty: true },
+      );
+      setLocationDraft(nextLocations[officialName] ?? defaultLocation);
+      setEditingLocation(false);
+    } finally {
+      setLocationSaving(false);
     }
   };
 
@@ -314,29 +345,96 @@ export function ResortDetailScreen() {
 
       <SectionJumper container={bodyRef} />
       <div className="tab-screen-body resort-detail-body" ref={bodyRef}>
-        {/* Official name & user alias card */}
+        {/* Official name, location & user alias card */}
         <div className="card resort-identity-card" data-jump="Overview">
           <div className="resort-identity-row">
             <div>
               <div className="resort-identity-name">{displayName}</div>
               <div className="resort-identity-sub">
                 Official name: <b>{officialName}</b>
+                {" · Location: "}
+                <b>{resolvedLocation || "Unknown"}</b>
                 {currentAlias ? ` · Alias: "${currentAlias}"` : " · No alias set"}
               </div>
             </div>
-            {!editingAlias && (
+            <div className="resort-identity-actions">
+              {!editingLocation && (
+                <button
+                  type="button"
+                  className="btn btn-xs btn-ghost"
+                  onClick={() => {
+                    setLocationDraft(resolvedLocation);
+                    setEditingLocation(true);
+                    setEditingAlias(false);
+                  }}
+                >
+                  {resolvedLocation ? "Edit location" : "+ Set location"}
+                </button>
+              )}
+              {!editingAlias && (
+                <button
+                  type="button"
+                  className="btn btn-xs btn-ghost"
+                  onClick={() => {
+                    setAliasDraft(currentAlias);
+                    setEditingAlias(true);
+                    setEditingLocation(false);
+                  }}
+                >
+                  {currentAlias ? "Edit alias" : "+ Set alias"}
+                </button>
+              )}
+            </div>
+          </div>
+          {editingLocation && (
+            <div className="resort-alias-form">
+              <input
+                type="text"
+                className="site-select"
+                value={locationDraft}
+                onChange={(e) => setLocationDraft(e.target.value)}
+                placeholder="US state or country (e.g. California, Utah, Japan)"
+                aria-label="Resort location (US state or country)"
+              />
               <button
                 type="button"
-                className="btn btn-xs btn-ghost"
-                onClick={() => {
-                  setAliasDraft(currentAlias);
-                  setEditingAlias(true);
-                }}
+                className="btn btn-sm"
+                disabled={locationSaving}
+                onClick={handleSaveLocation}
               >
-                {currentAlias ? "Edit alias" : "+ Set alias"}
+                {locationSaving ? "Saving…" : "Save"}
               </button>
-            )}
-          </div>
+              {customLocation && (
+                <button
+                  type="button"
+                  className="btn btn-sm btn-ghost"
+                  disabled={locationSaving}
+                  onClick={() => {
+                    setLocationDraft(defaultLocation);
+                    void (async () => {
+                      if (!settings) return;
+                      const nextLocations = { ...(settings.resortLocations ?? {}) };
+                      delete nextLocations[officialName];
+                      await saveSettings(
+                        { resortLocations: Object.keys(nextLocations).length > 0 ? nextLocations : undefined },
+                        { markDirty: true },
+                      );
+                      setEditingLocation(false);
+                    })();
+                  }}
+                >
+                  {defaultLocation ? "Reset" : "Clear"}
+                </button>
+              )}
+              <button
+                type="button"
+                className="btn btn-sm btn-ghost"
+                onClick={() => setEditingLocation(false)}
+              >
+                Cancel
+              </button>
+            </div>
+          )}
           {editingAlias && (
             <div className="resort-alias-form">
               <input

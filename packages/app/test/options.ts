@@ -1,5 +1,12 @@
 import assert from "node:assert/strict";
-import { formatResortSplit, formatSnowList, formatWeatherList, resolveSessionResortShares } from "@skinalyzer/core";
+import {
+  formatResortSplit,
+  formatSnowList,
+  formatWeatherList,
+  isUsStateLocation,
+  resolveResortLocation,
+  resolveSessionResortShares,
+} from "@skinalyzer/core";
 import { initPlatform, type Platform } from "../src/platform";
 import { groupBreakdown, UNKNOWN_KEY } from "../src/data/breakdown";
 import { applyFilters, personalBests, withRecords } from "../src/data/filter";
@@ -357,4 +364,45 @@ console.log("Session avgPitchDeg derivation and filtering: PASS");
   );
   assert.equal(applyFilters([manualSingle], [{ field: "resort", op: "equals", value: "Alta" }]).length, 0);
   console.log("Multi-resort split breakdown, manual override, single-resort override & Backcountry test: PASS");
+
+  // Resort location resolution (US state or country) and location breakdown aggregation
+  assert.equal(resolveResortLocation("Heavenly"), "California");
+  assert.equal(resolveResortLocation("Kirkwood Sidecountry"), "California");
+  assert.equal(resolveResortLocation("Alta"), "Utah");
+  assert.equal(resolveResortLocation("Whistler"), "Canada");
+  assert.equal(resolveResortLocation("Les 3 Vallees"), "France");
+  assert.equal(resolveResortLocation("Zermatt"), "Switzerland");
+  assert.equal(resolveResortLocation("Naeba / Kagura"), "Japan");
+  assert.equal(resolveResortLocation("Cairngorm Mountain"), "United Kingdom");
+  assert.equal(resolveResortLocation("Coronet Peak"), "New Zealand");
+  assert.equal(resolveResortLocation("Backcountry"), "");
+  assert.equal(resolveResortLocation("Backcountry", { Backcountry: "California" }), "California");
+  assert.equal(isUsStateLocation("California"), true);
+  assert.equal(isUsStateLocation("Utah"), true);
+  assert.equal(isUsStateLocation("Canada"), false);
+
+  const locSessions = [
+    splitDay, // Snowbird 82% / Alta 18% -> both Utah (1 day in Utah, 4000 vert, 2 distinct resorts)
+    { ...sessions[0], id: "ca1", resort: "Heavenly", totalVerticalDrop: 3500 },
+    { ...sessions[0], id: "ca2", resort: "Kirkwood", totalVerticalDrop: 2500 },
+    { ...sessions[0], id: "fr1", resort: "Les Trois Vallées", totalVerticalDrop: 5000 },
+    { ...sessions[0], id: "unk1", resort: "Mystery Hill", totalVerticalDrop: 1000 },
+  ];
+  assert.deepEqual(
+    groupBreakdown(locSessions, "days", "location").map((e) => [e.label, e.value]),
+    [["California", 2], ["France", 1], ["Utah", 1], ["Unknown", 1]],
+  );
+  assert.deepEqual(
+    groupBreakdown(locSessions, "vertical", "location").map((e) => [e.label, e.value]),
+    [["California", 6000], ["France", 5000], ["Utah", 4000], ["Unknown", 1000]],
+  );
+  assert.deepEqual(
+    groupBreakdown(locSessions, "resorts", "location").map((e) => [e.label, e.value]),
+    [["California", 2], ["Utah", 2], ["France", 1], ["Unknown", 1]],
+  );
+  assert.deepEqual(
+    groupBreakdown(locSessions, "days", "location", undefined, { "Mystery Hill": "Colorado" }).map((e) => [e.label, e.value]),
+    [["California", 2], ["Colorado", 1], ["France", 1], ["Utah", 1]],
+  );
+  console.log("Resort location resolution (US state/country) and location breakdown test: PASS");
 }

@@ -49,7 +49,7 @@ export function SessionsListScreen() {
   const [showFilters, setShowFilters] = useViewState("showFilters", false);
   const [showOverflowMenu, setShowOverflowMenu] = useState(false);
   const [resortMetric, setResortMetric] = useViewState<ResortMetric>("resortMetric", "vertical");
-  const [breakdownDim, setBreakdownDim] = useViewState<BreakdownDimension | "time_split">("breakdownDim", "season");
+  const [breakdownDim, setBreakdownDim] = useViewState<Exclude<BreakdownDimension, "location"> | "time_split">("breakdownDim", "season");
   const [dragActive, setDragActive] = useState(false);
   const [dropBusy, setDropBusy] = useState(false);
   const [sampleLoading, setSampleLoading] = useState(false);

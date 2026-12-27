@@ -101,6 +101,8 @@ export interface Settings {
   resorts: string[];
   /** Optional map of official resort name -> user-chosen display alias (e.g. "Palisades Tahoe" -> "Palisades"). */
   resortAliases?: Record<string, string>;
+  /** Optional map of official resort name -> user-chosen US state or country override (e.g. "Backcountry" -> "California"). */
+  resortLocations?: Record<string, string>;
   /** Optional map of official resort name -> user resort ratings (personal + weighted category scores). */
   resortRatings?: Record<string, ResortRating>;
   /** User-manageable activity options (defaults: ski, snowboard, backcountry). */

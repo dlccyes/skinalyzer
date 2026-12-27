@@ -280,4 +280,24 @@ console.log("Reordered keys cause no backup writes or false updates on first pul
   await saveSettings({ resortRatings: rLocal.settings.resortRatings }, { markDirty: true });
   assert.deepEqual(JSON.parse(stored).settings.resortRatings, rLocal.settings.resortRatings);
   console.log("Resort ratings saveSettings persistence and concurrent per-resort merge: PASS");
+
+  // Concurrent edits to different resorts' location overrides merge cleanly.
+  const lBase = { settings: { resortLocations: { Backcountry: "California" } }, sessions: [] };
+  const lLocal = {
+    settings: { resortLocations: { Backcountry: "California", "Mystery Hill": "Colorado" } },
+    sessions: [],
+  };
+  const lRemote = {
+    settings: { resortLocations: { Backcountry: "Utah", "Local Bowl": "Canada" } },
+    sessions: [],
+  };
+  const lMerged = mergeEdits(lBase, lLocal, lRemote);
+  assert.deepEqual(lMerged.settings.resortLocations, {
+    Backcountry: "Utah",
+    "Local Bowl": "Canada",
+    "Mystery Hill": "Colorado",
+  });
+  await saveSettings({ resortLocations: lLocal.settings.resortLocations }, { markDirty: true });
+  assert.deepEqual(JSON.parse(stored).settings.resortLocations, lLocal.settings.resortLocations);
+  console.log("Resort locations saveSettings persistence and concurrent per-resort merge: PASS");
 }

@@ -143,6 +143,25 @@ function canonicalizeDbResorts(doc: DbDocument): boolean {
     }
   }
 
+  if (doc.settings.resortLocations) {
+    const nextLocations: Record<string, string> = {};
+    let locChanged = false;
+    for (const [k, v] of Object.entries(doc.settings.resortLocations)) {
+      const normKey = normalizeResortName(k);
+      const trimmedVal = v.trim();
+      if (!normKey || !trimmedVal) {
+        locChanged = true;
+        continue;
+      }
+      if (normKey !== k || trimmedVal !== v) locChanged = true;
+      nextLocations[normKey] = trimmedVal;
+    }
+    if (locChanged) {
+      doc.settings.resortLocations = Object.keys(nextLocations).length > 0 ? nextLocations : undefined;
+      changed = true;
+    }
+  }
+
   if (doc.settings.resortRatings) {
     const nextRatings: NonNullable<Settings["resortRatings"]> = {};
     let ratingChanged = false;
@@ -501,7 +520,7 @@ export async function saveSettings(patch: Partial<Settings>, opts?: { markDirty?
   // passes us an entire screen snapshot.
   const next = { ...doc.settings };
   for (const key of [
-    "columns", "filters", "sort", "units", "dateFormat", "resortAliases", "resortRatings", "mapBase", "showPistes",
+    "columns", "filters", "sort", "units", "dateFormat", "resortAliases", "resortLocations", "resortRatings", "mapBase", "showPistes",
     "minRunVertM", "minLiftVertM", "runBridgeGapSec", "liftBridgeGapSec", "stopSpeedMs", "minStopDurationSec",
   ] as const) {
     if (key in patch) Object.assign(next, { [key]: patch[key] });

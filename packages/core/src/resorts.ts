@@ -5,83 +5,140 @@ interface KnownResort {
   lat: number;
   lon: number;
   radiusKm?: number;
+  /** US state name for US resorts (e.g. "California", "Utah") or country name elsewhere (e.g. "Canada", "Japan"). */
+  location: string;
+}
+
+/** Canonical US state names used for location granularity ("US state or country"). */
+export const US_STATE_LOCATIONS: ReadonlySet<string> = new Set([
+  "Alabama", "Alaska", "Arizona", "Arkansas", "California", "Colorado", "Connecticut",
+  "Delaware", "Florida", "Georgia", "Hawaii", "Idaho", "Illinois", "Indiana", "Iowa",
+  "Kansas", "Kentucky", "Louisiana", "Maine", "Maryland", "Massachusetts", "Michigan",
+  "Minnesota", "Mississippi", "Missouri", "Montana", "Nebraska", "Nevada",
+  "New Hampshire", "New Jersey", "New Mexico", "New York", "North Carolina",
+  "North Dakota", "Ohio", "Oklahoma", "Oregon", "Pennsylvania", "Rhode Island",
+  "South Carolina", "South Dakota", "Tennessee", "Texas", "Utah", "Vermont",
+  "Virginia", "Washington", "West Virginia", "Wisconsin", "Wyoming",
+]);
+
+export function isUsStateLocation(location?: string | null): boolean {
+  return Boolean(location && US_STATE_LOCATIONS.has(location.trim()));
 }
 
 /**
  * Built-in catalog of popular ski resorts for auto-tagging GPX files that do
- * not carry a resort name (such as Ski Tracks exports).
+ * not carry a resort name (such as Ski Tracks exports) and resolving location
+ * at US-state / country granularity.
  */
 const KNOWN_RESORTS: KnownResort[] = [
-  // Lake Tahoe / California
-  { name: "Palisades Tahoe", lat: 39.1968, lon: -120.2357, radiusKm: 10 },
-  { name: "Northstar California", lat: 39.2746, lon: -120.1211, radiusKm: 10 },
-  { name: "Heavenly", lat: 38.9353, lon: -119.9400, radiusKm: 12 },
-  { name: "Kirkwood", lat: 38.6848, lon: -120.0652, radiusKm: 10 },
-  { name: "Sierra-at-Tahoe", lat: 38.8003, lon: -120.0809, radiusKm: 8 },
-  { name: "Sugar Bowl", lat: 39.3042, lon: -120.3358, radiusKm: 8 },
-  { name: "Mammoth Mountain", lat: 37.6308, lon: -119.0326, radiusKm: 14 },
-  { name: "Mt. Rose", lat: 39.3282, lon: -119.8856, radiusKm: 8 },
-  { name: "Boreal Mountain", lat: 39.3328, lon: -120.3470, radiusKm: 4 },
-  { name: "Castle Peak Trailhead", lat: 39.3408, lon: -120.3446, radiusKm: 5 },
+  // Lake Tahoe / California & Nevada
+  { name: "Palisades Tahoe", lat: 39.1968, lon: -120.2357, radiusKm: 10, location: "California" },
+  { name: "Northstar California", lat: 39.2746, lon: -120.1211, radiusKm: 10, location: "California" },
+  { name: "Heavenly", lat: 38.9353, lon: -119.9400, radiusKm: 12, location: "California" },
+  { name: "Kirkwood", lat: 38.6848, lon: -120.0652, radiusKm: 10, location: "California" },
+  { name: "Sierra-at-Tahoe", lat: 38.8003, lon: -120.0809, radiusKm: 8, location: "California" },
+  { name: "Sugar Bowl", lat: 39.3042, lon: -120.3358, radiusKm: 8, location: "California" },
+  { name: "Mammoth Mountain", lat: 37.6308, lon: -119.0326, radiusKm: 14, location: "California" },
+  { name: "Mt. Rose", lat: 39.3282, lon: -119.8856, radiusKm: 8, location: "Nevada" },
+  { name: "Boreal Mountain", lat: 39.3328, lon: -120.3470, radiusKm: 4, location: "California" },
+  { name: "Castle Peak Trailhead", lat: 39.3408, lon: -120.3446, radiusKm: 5, location: "California" },
+  { name: "Homewood Mountain Resort", lat: 39.0858, lon: -120.1605, radiusKm: 5, location: "California" },
+  { name: "Diamond Peak", lat: 39.2544, lon: -119.9218, radiusKm: 5, location: "Nevada" },
+  { name: "Bear Mountain", lat: 34.2275, lon: -116.8602, radiusKm: 6, location: "California" },
+  { name: "Snow Summit", lat: 34.2361, lon: -116.8891, radiusKm: 6, location: "California" },
+  { name: "June Mountain", lat: 37.7685, lon: -119.0906, radiusKm: 6, location: "California" },
 
-  // Utah / Rockies / PNW
-  { name: "Park City", lat: 40.6514, lon: -111.5080, radiusKm: 8 },
-  { name: "Park City", lat: 40.6854, lon: -111.5562, radiusKm: 6 }, // Canyons Village
-  { name: "Deer Valley", lat: 40.6374, lon: -111.4783, radiusKm: 4 },
-  { name: "Snowbird", lat: 40.5830, lon: -111.6508, radiusKm: 4.5 },
-  { name: "Alta", lat: 40.5884, lon: -111.6386, radiusKm: 4.5 },
-  { name: "Solitude", lat: 40.6199, lon: -111.5919, radiusKm: 3.5 },
-  { name: "Brighton", lat: 40.5980, lon: -111.5832, radiusKm: 3.5 },
-  { name: "Vail", lat: 39.6403, lon: -106.3742, radiusKm: 12 },
-  { name: "Beaver Creek", lat: 39.6042, lon: -106.5165, radiusKm: 9 },
-  { name: "Breckenridge", lat: 39.4817, lon: -106.0384, radiusKm: 10 },
-  { name: "Keystone", lat: 39.6042, lon: -105.9542, radiusKm: 10 },
-  { name: "Arapahoe Basin", lat: 39.6426, lon: -105.8719, radiusKm: 6 },
-  { name: "Copper Mountain", lat: 39.5022, lon: -106.1497, radiusKm: 9 },
-  { name: "Winter Park", lat: 39.8868, lon: -105.7625, radiusKm: 10 },
-  { name: "Steamboat", lat: 40.4572, lon: -106.8045, radiusKm: 12 },
-  { name: "Aspen Snowmass", lat: 39.2084, lon: -106.9490, radiusKm: 15 },
-  { name: "Jackson Hole", lat: 43.5828, lon: -110.8220, radiusKm: 12 },
-  { name: "Big Sky", lat: 45.2847, lon: -111.4010, radiusKm: 14 },
-  { name: "Crystal Mountain", lat: 46.9355, lon: -121.4748, radiusKm: 10 },
-  { name: "Stevens Pass", lat: 47.7448, lon: -121.0890, radiusKm: 8 },
-  { name: "Mt. Bachelor", lat: 43.9792, lon: -121.6886, radiusKm: 10 },
+  // Utah / Rockies / PNW / US East & Alaska
+  { name: "Park City", lat: 40.6514, lon: -111.5080, radiusKm: 8, location: "Utah" },
+  { name: "Park City", lat: 40.6854, lon: -111.5562, radiusKm: 6, location: "Utah" }, // Canyons Village
+  { name: "Deer Valley", lat: 40.6374, lon: -111.4783, radiusKm: 4, location: "Utah" },
+  { name: "Snowbird", lat: 40.5830, lon: -111.6508, radiusKm: 4.5, location: "Utah" },
+  { name: "Alta", lat: 40.5884, lon: -111.6386, radiusKm: 4.5, location: "Utah" },
+  { name: "Solitude", lat: 40.6199, lon: -111.5919, radiusKm: 3.5, location: "Utah" },
+  { name: "Brighton", lat: 40.5980, lon: -111.5832, radiusKm: 3.5, location: "Utah" },
+  { name: "Snowbasin", lat: 41.2160, lon: -111.8569, radiusKm: 8, location: "Utah" },
+  { name: "Powder Mountain", lat: 41.3790, lon: -111.7807, radiusKm: 8, location: "Utah" },
+  { name: "Vail", lat: 39.6403, lon: -106.3742, radiusKm: 12, location: "Colorado" },
+  { name: "Beaver Creek", lat: 39.6042, lon: -106.5165, radiusKm: 9, location: "Colorado" },
+  { name: "Breckenridge", lat: 39.4817, lon: -106.0384, radiusKm: 10, location: "Colorado" },
+  { name: "Keystone", lat: 39.6042, lon: -105.9542, radiusKm: 10, location: "Colorado" },
+  { name: "Arapahoe Basin", lat: 39.6426, lon: -105.8719, radiusKm: 6, location: "Colorado" },
+  { name: "Copper Mountain", lat: 39.5022, lon: -106.1497, radiusKm: 9, location: "Colorado" },
+  { name: "Winter Park", lat: 39.8868, lon: -105.7625, radiusKm: 10, location: "Colorado" },
+  { name: "Steamboat", lat: 40.4572, lon: -106.8045, radiusKm: 12, location: "Colorado" },
+  { name: "Aspen Snowmass", lat: 39.2084, lon: -106.9490, radiusKm: 15, location: "Colorado" },
+  { name: "Telluride", lat: 37.9363, lon: -107.8466, radiusKm: 10, location: "Colorado" },
+  { name: "Crested Butte", lat: 38.8991, lon: -106.9658, radiusKm: 9, location: "Colorado" },
+  { name: "Jackson Hole", lat: 43.5828, lon: -110.8220, radiusKm: 12, location: "Wyoming" },
+  { name: "Grand Targhee", lat: 43.7886, lon: -110.9581, radiusKm: 8, location: "Wyoming" },
+  { name: "Big Sky", lat: 45.2847, lon: -111.4010, radiusKm: 14, location: "Montana" },
+  { name: "Whitefish Mountain", lat: 48.4833, lon: -114.3547, radiusKm: 10, location: "Montana" },
+  { name: "Sun Valley", lat: 43.6971, lon: -114.3517, radiusKm: 10, location: "Idaho" },
+  { name: "Schweitzer", lat: 48.3679, lon: -116.6227, radiusKm: 8, location: "Idaho" },
+  { name: "Taos Ski Valley", lat: 36.5960, lon: -105.4545, radiusKm: 8, location: "New Mexico" },
+  { name: "Crystal Mountain", lat: 46.9355, lon: -121.4748, radiusKm: 10, location: "Washington" },
+  { name: "Stevens Pass", lat: 47.7448, lon: -121.0890, radiusKm: 8, location: "Washington" },
+  { name: "Mt. Baker", lat: 48.8570, lon: -121.6647, radiusKm: 8, location: "Washington" },
+  { name: "Mt. Bachelor", lat: 43.9792, lon: -121.6886, radiusKm: 10, location: "Oregon" },
+  { name: "Mt. Hood Meadows", lat: 45.3318, lon: -121.6652, radiusKm: 8, location: "Oregon" },
+  { name: "Alyeska Resort", lat: 60.9705, lon: -149.0982, radiusKm: 8, location: "Alaska" },
+  { name: "Stowe", lat: 44.5303, lon: -72.7814, radiusKm: 8, location: "Vermont" },
+  { name: "Killington", lat: 43.6045, lon: -72.8201, radiusKm: 10, location: "Vermont" },
+  { name: "Jay Peak", lat: 44.9379, lon: -72.5045, radiusKm: 7, location: "Vermont" },
+  { name: "Sugarbush", lat: 44.1359, lon: -72.8943, radiusKm: 8, location: "Vermont" },
+  { name: "Sugarloaf", lat: 45.0314, lon: -70.3131, radiusKm: 8, location: "Maine" },
+  { name: "Sunday River", lat: 44.4734, lon: -70.8569, radiusKm: 8, location: "Maine" },
+  { name: "Loon Mountain", lat: 44.0365, lon: -71.6214, radiusKm: 6, location: "New Hampshire" },
+  { name: "Whiteface Mountain", lat: 44.3659, lon: -73.9026, radiusKm: 7, location: "New York" },
 
   // Canada
-  { name: "Whistler Blackcomb", lat: 50.1163, lon: -122.9574, radiusKm: 16 },
-  { name: "Kicking Horse", lat: 51.2975, lon: -117.0480, radiusKm: 12 },
-  { name: "Fernie Alpine Resort", lat: 49.4628, lon: -115.0872, radiusKm: 12 },
-  { name: "Revelstoke", lat: 50.9584, lon: -118.1631, radiusKm: 12 },
-  { name: "Lake Louise", lat: 51.4419, lon: -116.1622, radiusKm: 12 },
-  { name: "Banff Sunshine", lat: 51.0790, lon: -115.7820, radiusKm: 10 },
-  { name: "Sun Peaks", lat: 50.8842, lon: -119.8861, radiusKm: 10 },
-  { name: "Big White", lat: 49.7258, lon: -118.9289, radiusKm: 10 },
+  { name: "Whistler Blackcomb", lat: 50.1163, lon: -122.9574, radiusKm: 16, location: "Canada" },
+  { name: "Kicking Horse", lat: 51.2975, lon: -117.0480, radiusKm: 12, location: "Canada" },
+  { name: "Fernie Alpine Resort", lat: 49.4628, lon: -115.0872, radiusKm: 12, location: "Canada" },
+  { name: "Revelstoke", lat: 50.9584, lon: -118.1631, radiusKm: 12, location: "Canada" },
+  { name: "Lake Louise", lat: 51.4419, lon: -116.1622, radiusKm: 12, location: "Canada" },
+  { name: "Banff Sunshine", lat: 51.0790, lon: -115.7820, radiusKm: 10, location: "Canada" },
+  { name: "Sun Peaks", lat: 50.8842, lon: -119.8861, radiusKm: 10, location: "Canada" },
+  { name: "Big White", lat: 49.7258, lon: -118.9289, radiusKm: 10, location: "Canada" },
+  { name: "Mont Tremblant", lat: 46.2121, lon: -74.5858, radiusKm: 10, location: "Canada" },
+  { name: "Red Mountain", lat: 49.1044, lon: -117.8190, radiusKm: 8, location: "Canada" },
+  { name: "Panorama", lat: 50.4602, lon: -116.2381, radiusKm: 10, location: "Canada" },
 
-  // Europe (Alps)
-  { name: "Les Trois Vallées", lat: 45.3600, lon: 6.5700, radiusKm: 22 },
-  { name: "Chamonix", lat: 45.9237, lon: 6.8694, radiusKm: 15 },
-  { name: "Val d'Isère - Tignes", lat: 45.4480, lon: 6.9790, radiusKm: 15 },
-  { name: "Zermatt", lat: 46.0207, lon: 7.7491, radiusKm: 14 },
-  { name: "Verbier", lat: 46.0961, lon: 7.2286, radiusKm: 12 },
-  { name: "St. Anton", lat: 47.1296, lon: 10.2682, radiusKm: 14 },
-  { name: "Dolomiti Superski", lat: 46.5405, lon: 11.8550, radiusKm: 25 },
-  { name: "Cairngorm Mountain", lat: 57.1336, lon: -3.6683, radiusKm: 8 },
+  // Europe
+  { name: "Les Trois Vallées", lat: 45.3600, lon: 6.5700, radiusKm: 22, location: "France" },
+  { name: "Chamonix", lat: 45.9237, lon: 6.8694, radiusKm: 15, location: "France" },
+  { name: "Val d'Isère - Tignes", lat: 45.4480, lon: 6.9790, radiusKm: 15, location: "France" },
+  { name: "Zermatt", lat: 46.0207, lon: 7.7491, radiusKm: 14, location: "Switzerland" },
+  { name: "Verbier", lat: 46.0961, lon: 7.2286, radiusKm: 12, location: "Switzerland" },
+  { name: "St. Moritz", lat: 46.4908, lon: 9.8355, radiusKm: 14, location: "Switzerland" },
+  { name: "St. Anton", lat: 47.1296, lon: 10.2682, radiusKm: 14, location: "Austria" },
+  { name: "Kitzbühel", lat: 47.4464, lon: 12.3921, radiusKm: 14, location: "Austria" },
+  { name: "Ischgl", lat: 47.0133, lon: 10.2914, radiusKm: 12, location: "Austria" },
+  { name: "Dolomiti Superski", lat: 46.5405, lon: 11.8550, radiusKm: 25, location: "Italy" },
+  { name: "Cairngorm Mountain", lat: 57.1336, lon: -3.6683, radiusKm: 8, location: "United Kingdom" },
+  { name: "Grandvalira", lat: 42.5422, lon: 1.7336, radiusKm: 14, location: "Andorra" },
 
-  // Japan
-  { name: "Niseko United", lat: 42.8626, lon: 140.6995, radiusKm: 14 },
-  { name: "Hakuba Valley", lat: 36.6982, lon: 137.8323, radiusKm: 18 },
-  { name: "Rusutsu", lat: 42.7524, lon: 140.9038, radiusKm: 10 },
-  { name: "Furano", lat: 43.3324, lon: 142.3578, radiusKm: 12 },
-  { name: "Naeba / Kagura", lat: 36.8240, lon: 138.7790, radiusKm: 14 },
+  // Japan & Asia
+  { name: "Niseko United", lat: 42.8626, lon: 140.6995, radiusKm: 14, location: "Japan" },
+  { name: "Hakuba Valley", lat: 36.6982, lon: 137.8323, radiusKm: 18, location: "Japan" },
+  { name: "Rusutsu", lat: 42.7524, lon: 140.9038, radiusKm: 10, location: "Japan" },
+  { name: "Furano", lat: 43.3324, lon: 142.3578, radiusKm: 12, location: "Japan" },
+  { name: "Naeba / Kagura", lat: 36.8240, lon: 138.7790, radiusKm: 14, location: "Japan" },
+  { name: "Nozawa Onsen", lat: 36.9219, lon: 138.4454, radiusKm: 10, location: "Japan" },
+  { name: "Shiga Kogen", lat: 36.7422, lon: 138.5133, radiusKm: 14, location: "Japan" },
+  { name: "Myoko Kogen", lat: 36.8837, lon: 138.1812, radiusKm: 12, location: "Japan" },
 
-  // New Zealand / Australia
-  { name: "Coronet Peak", lat: -44.9269, lon: 168.7362, radiusKm: 8 },
-  { name: "The Remarkables", lat: -45.0537, lon: 168.8134, radiusKm: 8 },
-  { name: "Cardrona", lat: -44.8736, lon: 168.9488, radiusKm: 10 },
-  { name: "Treble Cone", lat: -44.6345, lon: 168.8965, radiusKm: 10 },
-  { name: "Mt Hutt", lat: -43.4718, lon: 171.5364, radiusKm: 10 },
-  { name: "Perisher", lat: -36.4050, lon: 148.4114, radiusKm: 12 },
-  { name: "Thredbo", lat: -36.5045, lon: 148.3037, radiusKm: 10 },
+  // New Zealand / Australia / South America
+  { name: "Coronet Peak", lat: -44.9269, lon: 168.7362, radiusKm: 8, location: "New Zealand" },
+  { name: "The Remarkables", lat: -45.0537, lon: 168.8134, radiusKm: 8, location: "New Zealand" },
+  { name: "Cardrona", lat: -44.8736, lon: 168.9488, radiusKm: 10, location: "New Zealand" },
+  { name: "Treble Cone", lat: -44.6345, lon: 168.8965, radiusKm: 10, location: "New Zealand" },
+  { name: "Mt Hutt", lat: -43.4718, lon: 171.5364, radiusKm: 10, location: "New Zealand" },
+  { name: "Perisher", lat: -36.4050, lon: 148.4114, radiusKm: 12, location: "Australia" },
+  { name: "Thredbo", lat: -36.5045, lon: 148.3037, radiusKm: 10, location: "Australia" },
+  { name: "Valle Nevado", lat: -33.3547, lon: -70.2498, radiusKm: 10, location: "Chile" },
+  { name: "Portillo", lat: -32.8364, lon: -70.1296, radiusKm: 8, location: "Chile" },
+  { name: "Cerro Catedral", lat: -41.1645, lon: -71.4408, radiusKm: 10, location: "Argentina" },
 ];
 
 /** Canonicalize resort name variants into consistent official resort names. */
@@ -310,6 +367,47 @@ export function lookupResortCoords(resort?: string | null): { lat: number; lon: 
   const official = normalizeResortName(resort).toLowerCase();
   const hit = KNOWN_RESORTS.find((r) => r.name.toLowerCase() === official);
   return hit ? { lat: hit.lat, lon: hit.lon } : null;
+}
+
+function escapeRegExp(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/** Look up the built-in location (US state or country) for a known resort name or sidecountry variant. */
+export function lookupDefaultResortLocation(resort?: string | null): string {
+  if (!resort) return "";
+  const official = normalizeResortName(resort).toLowerCase();
+  if (!official) return "";
+  const exact = KNOWN_RESORTS.find((r) => r.name.toLowerCase() === official);
+  if (exact) return exact.location;
+
+  // Match sidecountry/backcountry sub-names like "Kirkwood Sidecountry" -> "Kirkwood" ("California").
+  let best: KnownResort | null = null;
+  for (const r of KNOWN_RESORTS) {
+    const lower = r.name.toLowerCase();
+    if (lower.length < 4 || official.length <= lower.length) continue;
+    const re = new RegExp(`(?:^|[\\s/\\-])${escapeRegExp(lower)}(?:$|[\\s/\\-])`);
+    if (re.test(official) && (!best || lower.length > best.name.length)) {
+      best = r;
+    }
+  }
+  return best?.location ?? "";
+}
+
+/**
+ * Resolve a resort's display location (US state or country):
+ * user override (if configured) -> built-in catalog lookup -> "".
+ */
+export function resolveResortLocation(
+  resort?: string | null,
+  overrides?: Record<string, string>,
+): string {
+  if (!resort) return "";
+  const official = normalizeResortName(resort);
+  if (!official) return "";
+  const override = overrides?.[official]?.trim() || overrides?.[resort.trim()]?.trim();
+  if (override) return override;
+  return lookupDefaultResortLocation(official);
 }
 
 /** Match resort from name first, then fall back to nearest known resort coordinate. */
