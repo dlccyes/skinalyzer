@@ -14,10 +14,12 @@ import {
   type WeatherTag,
 } from "@skinalyzer/core";
 import {
+  addBootsOption,
   addGearOption,
   addResortOption,
   addSession,
   getResolvedActivities,
+  getResolvedBoots,
   getResolvedGears,
   getResolvedSnowOptions,
   getResolvedWeatherOptions,
@@ -48,6 +50,7 @@ export function ManualSessionScreen() {
   const [resortAliases, setResortAliases] = useState<Record<string, string>>({});
   const [activities, setActivities] = useState<string[]>([]);
   const [gears, setGears] = useState<string[]>([]);
+  const [bootsOptions, setBootsOptions] = useState<string[]>([]);
   const [weatherOptions, setWeatherOptions] = useState<string[]>([]);
   const [snowOptions, setSnowOptions] = useState<string[]>([]);
   const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
@@ -55,6 +58,7 @@ export function ManualSessionScreen() {
   const [resortSplits, setResortSplits] = useState<ResortSplitEntry[] | undefined>(undefined);
   const [activity, setActivity] = useState<ActivityType>("ski");
   const [gear, setGear] = useState("");
+  const [boots, setBoots] = useState("");
   const [weather, setWeather] = useState<WeatherTag[]>([]);
   const [snow, setSnow] = useState<SnowCondition[]>([]);
   const [runs, setRuns] = useState("10");
@@ -76,6 +80,7 @@ export function ManualSessionScreen() {
       setActivities(available);
       if (!available.includes("ski")) setActivity(available[0]);
       setGears(getResolvedGears(cfg, allSessions));
+      setBootsOptions(getResolvedBoots(cfg, allSessions));
       setWeatherOptions(getResolvedWeatherOptions(cfg));
       setSnowOptions(getResolvedSnowOptions(cfg));
       if (id) {
@@ -86,6 +91,7 @@ export function ManualSessionScreen() {
         setResortSplits(rec.resortSplits);
         setActivity(rec.activity);
         setGear(rec.gear ?? "");
+        setBoots(rec.boots ?? "");
         setWeather(rec.weather ?? []);
         setSnow(rec.snow ?? []);
         setRuns(String(rec.runCount));
@@ -103,6 +109,7 @@ export function ManualSessionScreen() {
       setResorts(cfg.resorts);
       setActivities(getResolvedActivities(cfg, listSessions()));
       setGears(getResolvedGears(cfg, listSessions()));
+      setBootsOptions(getResolvedBoots(cfg, listSessions()));
       setWeatherOptions(getResolvedWeatherOptions(cfg));
       setSnowOptions(getResolvedSnowOptions(cfg));
     });
@@ -130,6 +137,8 @@ export function ManualSessionScreen() {
     for (const s of normalizedSplits ?? []) await addResortOption(s.resort);
     const trimmedGear = gear.trim();
     if (trimmedGear) await addGearOption(trimmedGear);
+    const trimmedBoots = boots.trim();
+    if (trimmedBoots) await addBootsOption(trimmedBoots);
 
     const base: SkiSessionRecord = {
       id: id ?? generateId(),
@@ -145,6 +154,7 @@ export function ManualSessionScreen() {
       season: deriveSeason(startTime),
       activity,
       gear: trimmedGear || undefined,
+      boots: trimmedBoots || undefined,
       weather: weather.length ? weather : undefined,
       snow: snow.length ? snow : undefined,
       weatherMeta: weather.length || snow.length ? { source: "manual" } : undefined,
@@ -222,6 +232,15 @@ export function ManualSessionScreen() {
             options={gears}
             onOptionsChange={setGears}
             onChange={setGear}
+          />
+        </div>
+        <div className="form-field">
+          <label>Boots</label>
+          <OptionPicker field="boots"
+            value={boots}
+            options={bootsOptions}
+            onOptionsChange={setBootsOptions}
+            onChange={setBoots}
           />
         </div>
         <ConditionsEditor

@@ -43,6 +43,7 @@ export async function recalcAll(
         season: rec.season,
         activity: rec.activity,
         gear: rec.gear,
+        boots: rec.boots,
         weather: rec.weather,
         snow: rec.snow,
         weatherMeta: rec.weatherMeta,

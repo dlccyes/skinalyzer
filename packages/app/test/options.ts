@@ -15,7 +15,7 @@ import {
 let stored = JSON.stringify({
   schemaVersion: 4,
   settings: {
-    resorts: ["A", "B"], gears: ["Skis", "Board"], activities: ["ski", "snowboard"],
+    resorts: ["A", "B"], gears: ["Skis", "Board"], boots: ["Alpine", "Touring"], activities: ["ski", "snowboard"],
     weatherOptions: ["fog", "cold"], snowOptions: ["spring", "icy"],
     filters: [{ field: "weather", op: "equals", value: "foggy" }],
   },
@@ -36,7 +36,7 @@ const { sessions, settings } = doc;
 assert.deepEqual(settings.weatherOptions, ["foggy", "cold"]);
 assert.deepEqual(settings.snowOptions, ["slush", "icy"]);
 for (const [field, key] of [
-  ["resort", "resorts"], ["gear", "gears"], ["activity", "activities"],
+  ["resort", "resorts"], ["gear", "gears"], ["boots", "boots"], ["activity", "activities"],
   ["snow", "snowOptions"], ["weather", "weatherOptions"],
 ] as const) {
   const items = settings[key]!;
@@ -46,6 +46,8 @@ for (const [field, key] of [
 }
 await optionActions.gear.add("Boots");
 assert.deepEqual(settings.gears, ["Board", "Skis", "Boots"]);
+await optionActions.boots.add("Rossignol Alltrack Pro 90 GW");
+assert.deepEqual(settings.boots, ["Touring", "Alpine", "Rossignol Alltrack Pro 90 GW"]);
 assert.match(removalImpact("activity", "ski", settings.activities!), /2 saved ski days to Snowboard/);
 assert.match(removalImpact("weather", "foggy", settings.weatherOptions!), /2 saved ski days/);
 

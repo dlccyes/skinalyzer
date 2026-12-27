@@ -19,6 +19,7 @@ import {
 } from "@skinalyzer/ui";
 import {
   getResolvedActivities,
+  getResolvedBoots,
   getResolvedGears,
   getSettings,
   listSessions,
@@ -45,8 +46,10 @@ export function LiveTrackScreen() {
 
   const [activity, setActivity] = useState<ActivityType>("ski");
   const [gear, setGear] = useState("");
+  const [boots, setBoots] = useState("");
   const [activities, setActivities] = useState<string[]>([]);
   const [gears, setGears] = useState<string[]>([]);
+  const [bootsOptions, setBootsOptions] = useState<string[]>([]);
   const [status, setStatus] = useState<LiveTrackerStatus | null>(null);
   const [fixes, setFixes] = useState<Fix[]>([]);
   const [gpsAccuracy, setGpsAccuracy] = useState<number | null>(null);
@@ -74,10 +77,12 @@ export function LiveTrackScreen() {
   const lastNotifPushRef = useRef(0);
   const activityRef = useRef<ActivityType>(activity);
   const gearRef = useRef(gear);
+  const bootsRef = useRef(boots);
   const settingsRef = useRef<Settings | null>(null);
 
   useEffect(() => { activityRef.current = activity; }, [activity]);
   useEffect(() => { gearRef.current = gear; }, [gear]);
+  useEffect(() => { bootsRef.current = boots; }, [boots]);
   useEffect(() => { settingsRef.current = settings; }, [settings]);
 
   const fmt = useMemo(() => makeFormatter(units), [units]);
@@ -98,6 +103,7 @@ export function LiveTrackScreen() {
         const parsed = buildLiveParsedTrack(nextFixes, {
           activity: activityRef.current,
           gear: gearRef.current,
+          boots: bootsRef.current,
         });
         const analysed = analyzeTrack(
           parsed,
@@ -156,9 +162,12 @@ export function LiveTrackScreen() {
       setActivities(available);
       if (!available.includes("ski")) setActivity(available[0]);
       setGears(getResolvedGears(cfg, allSessions));
+      setBootsOptions(getResolvedBoots(cfg, allSessions));
 
       const recent = allSessions.find((s) => s.gear);
       if (recent?.gear) setGear(recent.gear);
+      const recentBoots = allSessions.find((s) => s.boots);
+      if (recentBoots?.boots) setBoots(recentBoots.boots);
 
       if (tracker?.getBatteryOptimizationStatus) {
         try {
@@ -331,7 +340,7 @@ export function LiveTrackScreen() {
         setShowFinishModal(false);
         return;
       }
-      const res = await finalizeAndImportLiveTrack(allFixes, { activity, gear });
+      const res = await finalizeAndImportLiveTrack(allFixes, { activity, gear, boots });
       await tracker.clearSession();
       fixesRef.current = [];
       setFixes([]);
@@ -616,6 +625,15 @@ export function LiveTrackScreen() {
                     options={gears}
                     onOptionsChange={setGears}
                     onChange={setGear}
+                  />
+                </div>
+                <div className="detail-field">
+                  <label className="detail-field-label">Boots</label>
+                  <OptionPicker field="boots"
+                    value={boots}
+                    options={bootsOptions}
+                    onOptionsChange={setBootsOptions}
+                    onChange={setBoots}
                   />
                 </div>
               </div>

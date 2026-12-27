@@ -13,7 +13,7 @@ type Props = {
   value?: never;
 } | {
   manageOnly?: false;
-  field: "activity" | "gear" | "resort";
+  field: "activity" | "gear" | "boots" | "resort";
   value: string;
   onChange: (value: string) => void;
 } | {
@@ -136,7 +136,7 @@ export function OptionPicker(props: Props) {
 
   async function change(next: string[], optionEdited = false) {
     if (props.manageOnly) return;
-    if (props.field === "activity" || props.field === "gear" || props.field === "resort") {
+    if (props.field === "activity" || props.field === "gear" || props.field === "boots" || props.field === "resort") {
       await props.onChange(next[0] ?? "");
     } else if (props.field === "weather" || props.field === "snow") {
       await props.onChange(next, optionEdited);

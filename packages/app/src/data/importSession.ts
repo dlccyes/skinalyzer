@@ -1,5 +1,6 @@
 import { buildSessionRecord, parseGPXTracks, serializeTrackGPX } from "@skinalyzer/core";
 import {
+  addBootsOption,
   addGearOption,
   addResortOption,
   addSession,
@@ -68,6 +69,7 @@ export async function importRawTrackFiles(
 
           if (rec.resort) await addResortOption(rec.resort);
           if (rec.gear) await addGearOption(rec.gear);
+          if (rec.boots) await addBootsOption(rec.boots);
 
           const existing = findSessionByStartTime(rec.startTime);
           if (existing) {

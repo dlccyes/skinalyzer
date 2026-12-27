@@ -5,6 +5,7 @@ export const optionActions = {
   resort: { add: db.addResortOption, rename: db.renameResortOption, remove: db.removeResortOption },
   activity: { add: db.addActivityOption, rename: db.renameActivityOption, remove: db.removeActivityOption },
   gear: { add: db.addGearOption, rename: db.renameGearOption, remove: db.removeGearOption },
+  boots: { add: db.addBootsOption, rename: db.renameBootsOption, remove: db.removeBootsOption },
   weather: { add: db.addWeatherOption, rename: db.renameWeatherOption, remove: db.removeWeatherOption },
   snow: { add: db.addSnowOption, rename: db.renameSnowOption, remove: db.removeSnowOption },
 };
@@ -43,7 +44,7 @@ export function removalImpact(field: OptionField, id: string, options: string[])
 }
 
 const optionKeys = {
-  resort: "resorts", gear: "gears", activity: "activities", weather: "weatherOptions", snow: "snowOptions",
+  resort: "resorts", gear: "gears", boots: "boots", activity: "activities", weather: "weatherOptions", snow: "snowOptions",
 } as const;
 
 export async function moveOption(field: OptionField, items: string[], index: number, offset: number) {

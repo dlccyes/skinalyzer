@@ -36,6 +36,7 @@ export interface SkiMeta {
   creator?: string;
   activity?: ActivityType;
   gear?: string;
+  boots?: string;
   season?: string;
   weather?: WeatherTag[];
   snow?: SnowCondition[];

@@ -44,6 +44,7 @@ function dimensionKey(rec: SkiSessionRecord, dimension: Exclude<BreakdownDimensi
     case "activity": return rec.activity?.trim() || "";
     case "season": return rec.season?.trim() || "";
     case "gear": return rec.gear?.trim() || "";
+    case "boots": return rec.boots?.trim() || "";
   }
 }
 

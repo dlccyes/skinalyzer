@@ -29,6 +29,7 @@ interface Props {
   seasons: string[];
   activities?: string[];
   gears: string[];
+  boots: string[];
   weatherOptions?: string[];
   snowOptions?: string[];
   creators: string[];
@@ -94,6 +95,7 @@ interface ValueInputProps {
   seasons: string[];
   activities: string[];
   gears: string[];
+  boots: string[];
   weatherOptions: string[];
   snowOptions: string[];
   creators: string[];
@@ -109,6 +111,7 @@ function ValueInput({
   seasons,
   activities,
   gears,
+  boots,
   weatherOptions,
   snowOptions,
   creators,
@@ -125,8 +128,9 @@ function ValueInput({
             : rule.field === "weather" ? weatherOptions
               : rule.field === "snow" ? snowOptions
                 : rule.field === "gear" ? gears
-                  : rule.field === "creator" ? creators
-                    : [];
+                  : rule.field === "boots" ? boots
+                    : rule.field === "creator" ? creators
+                      : [];
     const currentVal =
       rule.field === "resort" && rule.value
         ? normalizeResortName(String(rule.value))
@@ -232,6 +236,7 @@ export function FilterBar({
   seasons,
   activities = DEFAULT_ACTIVITY_OPTIONS,
   gears,
+  boots,
   weatherOptions = DEFAULT_WEATHER_OPTION_IDS,
   snowOptions = DEFAULT_SNOW_OPTION_IDS,
   creators,
@@ -302,6 +307,7 @@ export function FilterBar({
                 seasons={seasons}
                 activities={activities}
                 gears={gears}
+                boots={boots}
                 weatherOptions={weatherOptions}
                 snowOptions={snowOptions}
                 creators={creators}

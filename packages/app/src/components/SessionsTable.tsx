@@ -70,6 +70,7 @@ function buildColumns(
     col("season", (r) => r.season || "—"),
     col("activity", (r) => <span style={{ textTransform: "capitalize" }}>{r.activity}</span>),
     col("gear", (r) => r.gear || "—"),
+    col("boots", (r) => r.boots || "—"),
     col("weather", (r) => formatWeatherList(r.weather) || "—"),
     col("snow", (r) => formatSnowCondition(r.snow) || "—"),
     col("creator", (r) => r.creator || (r.manual ? "Manual" : "—")),

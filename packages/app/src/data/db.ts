@@ -268,6 +268,13 @@ function reconcileUserOptions(doc: DbDocument): boolean {
     changed = true;
   }
 
+  // Boots: initialize from existing sessions when missing
+  if (!Array.isArray(doc.settings.boots)) {
+    const seed = doc.sessions.map((s) => s.boots ?? "").filter(Boolean);
+    doc.settings.boots = dedupeStrings(seed).sort((a, b) => a.localeCompare(b));
+    changed = true;
+  }
+
   // Weather options
   if (!Array.isArray(doc.settings.weatherOptions)) {
     const seed = [...DEFAULT_WEATHER_OPTION_IDS];
@@ -322,6 +329,16 @@ export function getResolvedGears(settings: Settings | null | undefined, sessions
   if (sessions) {
     for (const s of sessions) {
       if (s.gear?.trim()) set.add(s.gear.trim());
+    }
+  }
+  return [...set];
+}
+
+export function getResolvedBoots(settings: Settings | null | undefined, sessions?: SkiSessionRecord[]): string[] {
+  const set = new Set<string>(settings?.boots ?? []);
+  if (sessions) {
+    for (const s of sessions) {
+      if (s.boots?.trim()) set.add(s.boots.trim());
     }
   }
   return [...set];
@@ -636,6 +653,42 @@ export async function removeGearOption(name: string): Promise<string[]> {
   }
   await saveDb(doc, { markDirty: true });
   return doc.settings.gears;
+}
+
+export async function addBootsOption(name: string): Promise<string[]> {
+  const doc = await loadDb();
+  const trimmed = name.trim();
+  const cur = getResolvedBoots(doc.settings, doc.sessions);
+  if (trimmed && !cur.some((b) => b.toLowerCase() === trimmed.toLowerCase())) {
+    doc.settings.boots = [...cur, trimmed];
+    await saveDb(doc, { markDirty: true });
+  }
+  return doc.settings.boots ?? [];
+}
+
+export async function renameBootsOption(oldName: string, newName: string): Promise<string[]> {
+  const doc = await loadDb();
+  const trimmed = newName.trim();
+  const cur = getResolvedBoots(doc.settings, doc.sessions);
+  if (!trimmed || trimmed === oldName) return cur;
+  doc.settings.boots = dedupeStrings(cur.map((b) => (b === oldName ? trimmed : b)));
+  updateOptionFilters(doc, "boots", oldName, trimmed);
+  for (const s of doc.sessions) {
+    if (s.boots === oldName) s.boots = trimmed;
+  }
+  await saveDb(doc, { markDirty: true });
+  return doc.settings.boots;
+}
+
+export async function removeBootsOption(name: string): Promise<string[]> {
+  const doc = await loadDb();
+  doc.settings.boots = getResolvedBoots(doc.settings, doc.sessions).filter((b) => b !== name);
+  updateOptionFilters(doc, "boots", name);
+  for (const s of doc.sessions) {
+    if (s.boots === name) s.boots = undefined;
+  }
+  await saveDb(doc, { markDirty: true });
+  return doc.settings.boots;
 }
 
 export async function addWeatherOption(name: string): Promise<string[]> {

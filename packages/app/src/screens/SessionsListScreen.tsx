@@ -5,6 +5,7 @@ import { normalizeResortName } from "@skinalyzer/core";
 import {
   deleteSession,
   getResolvedActivities,
+  getResolvedBoots,
   getResolvedGears,
   getResolvedSnowOptions,
   getResolvedWeatherOptions,
@@ -205,6 +206,10 @@ export function SessionsListScreen() {
   );
   const gears = useMemo(
     () => getResolvedGears(settings, sessions),
+    [settings, sessions],
+  );
+  const boots = useMemo(
+    () => getResolvedBoots(settings, sessions),
     [settings, sessions],
   );
   const weatherOptions = useMemo(
@@ -442,6 +447,7 @@ export function SessionsListScreen() {
           seasons={seasons}
           activities={activities}
           gears={gears}
+          boots={boots}
           weatherOptions={weatherOptions}
           snowOptions={snowOptions}
           creators={creators}
@@ -468,6 +474,7 @@ export function SessionsListScreen() {
                   ["season", "Season"],
                   ["activity", "Activity"],
                   ["gear", "Gear"],
+                  ["boots", "Boots"],
                   ["weather", "Weather"],
                   ["snow", "Snow"],
                   ["time_split", "Time split"],

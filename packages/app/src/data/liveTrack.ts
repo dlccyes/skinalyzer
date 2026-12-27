@@ -13,6 +13,7 @@ import { updateSession } from "./db";
 export interface LiveTrackMetaInput {
   activity: ActivityType;
   gear?: string;
+  boots?: string;
   tzOffsetMinutes?: number;
 }
 
@@ -34,6 +35,7 @@ export function buildLiveParsedTrack(fixes: Fix[], opts: LiveTrackMetaInput): Pa
       creator: "Skinalyzer",
       activity: opts.activity,
       gear: opts.gear?.trim() || undefined,
+      boots: opts.boots?.trim() || undefined,
       season: deriveSeason(startMs, tzOffsetMinutes),
       tzOffsetMinutes,
       tzEstimated: false,
@@ -78,9 +80,11 @@ export async function finalizeAndImportLiveTrack(
   }
 
   const cleanGear = opts.gear?.trim() || undefined;
+  const cleanBoots = opts.boots?.trim() || undefined;
   await updateSession(sessionId, {
     activity: opts.activity,
     ...(cleanGear ? { gear: cleanGear } : {}),
+    ...(cleanBoots ? { boots: cleanBoots } : {}),
   });
 
   return { sessionId, fileName, gpxText };

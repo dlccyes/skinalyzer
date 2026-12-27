@@ -26,6 +26,7 @@ export interface SkiSessionRecord {
   season?: string;
   activity: ActivityType;
   gear?: string;
+  boots?: string;
   creator?: string;
   weather?: WeatherTag[];
   snow?: SnowCondition[];
@@ -80,6 +81,7 @@ export function buildSessionRecord(
     season?: string;
     activity?: ActivityType;
     gear?: string;
+    boots?: string;
     weather?: WeatherTag[];
     snow?: SnowCondition[];
     weatherMeta?: SessionWeatherMeta;
@@ -109,6 +111,7 @@ export function buildSessionRecord(
     season: opts.season ?? meta.season,
     activity: opts.activity ?? meta.activity ?? "ski",
     gear: opts.gear ?? meta.gear,
+    boots: opts.boots ?? meta.boots,
     creator: meta.creator,
     ...(opts.weather && opts.weather.length > 0 ? { weather: opts.weather } : {}),
     ...(opts.snow && opts.snow.length > 0 ? { snow: opts.snow } : {}),

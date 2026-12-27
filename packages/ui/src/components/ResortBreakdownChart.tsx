@@ -2,7 +2,7 @@ import { formatDurationHM, makeFormatter, type UnitSystem } from "@skinalyzer/co
 import { DonutBreakdown, type DonutSegment } from "./DonutBreakdown";
 
 export type ResortMetric = "vertical" | "days" | "distance" | "time" | "skiing" | "lift" | "idle";
-export type BreakdownDimension = "resort" | "activity" | "season" | "gear" | "weather" | "snow";
+export type BreakdownDimension = "resort" | "activity" | "season" | "gear" | "boots" | "weather" | "snow";
 
 export interface BreakdownEntry {
   key: string;
@@ -29,6 +29,7 @@ const DIM_SHORT: Record<BreakdownDimension, string> = {
   activity: "activity",
   season: "season",
   gear: "gear",
+  boots: "boots",
   weather: "weather",
   snow: "snow",
 };

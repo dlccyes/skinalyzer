@@ -359,6 +359,7 @@ export function TrailDetailScreen() {
   const hasRichSpeed = useMemo(() => enrichedInstances.some((i) => (i.maxSpeed ?? 0) > 0), [enrichedInstances]);
   const hasRichPitch = useMemo(() => enrichedInstances.some((i) => (i.maxPitchDeg ?? 0) > 0), [enrichedInstances]);
   const hasGear = useMemo(() => enrichedInstances.some((i) => !!i.rec.gear), [enrichedInstances]);
+  const hasBoots = useMemo(() => enrichedInstances.some((i) => !!i.rec.boots), [enrichedInstances]);
   const hasConditions = useMemo(
     () => enrichedInstances.some((i) => (i.rec.snow?.length ?? 0) > 0 || (i.rec.weather?.length ?? 0) > 0),
     [enrichedInstances],
@@ -440,6 +441,7 @@ export function TrailDetailScreen() {
         inst.rec.activity ?? "",
         formatActivityLabel(inst.rec.activity ?? ""),
         inst.rec.gear ?? "",
+        inst.rec.boots ?? "",
         formatSnowList(inst.rec.snow),
         formatWeatherList(inst.rec.weather),
         ...inst.route.map((r) => r.name),
@@ -789,6 +791,7 @@ export function TrailDetailScreen() {
                         Activity{sortInd("activity")}
                       </th>
                       {hasGear && <th>Gear</th>}
+                      {hasBoots && <th>Boots</th>}
                       {hasConditions && <th>Conditions</th>}
                       <th aria-label="Open day" />
                     </tr>
@@ -850,6 +853,7 @@ export function TrailDetailScreen() {
                           </td>
                           <td className="dim">{formatActivityLabel(inst.rec.activity ?? "") || "—"}</td>
                           {hasGear && <td className="dim">{inst.rec.gear || "—"}</td>}
+                          {hasBoots && <td className="dim">{inst.rec.boots || "—"}</td>}
                           {hasConditions && (
                             <td className="dim trail-inst-cond">{condParts.join(" · ") || "—"}</td>
                           )}

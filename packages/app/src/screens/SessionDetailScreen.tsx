@@ -28,6 +28,7 @@ import {
   addResortOption,
   deleteSession,
   getResolvedActivities,
+  getResolvedBoots,
   getResolvedGears,
   getResolvedSnowOptions,
   getResolvedWeatherOptions,
@@ -79,6 +80,7 @@ function TrackDetail({ id }: { id?: string }) {
   const [resorts, setResorts] = useState<string[]>([]);
   const [activities, setActivities] = useState<string[]>([]);
   const [gears, setGears] = useState<string[]>([]);
+  const [bootsOptions, setBootsOptions] = useState<string[]>([]);
   const [weatherOptions, setWeatherOptions] = useState<string[]>([]);
   const [snowOptions, setSnowOptions] = useState<string[]>([]);
   const [noteDraft, setNoteDraft] = useState("");
@@ -102,6 +104,7 @@ function TrackDetail({ id }: { id?: string }) {
       setResorts(cfg.resorts);
       setActivities(getResolvedActivities(cfg, listSessions()));
       setGears(getResolvedGears(cfg, listSessions()));
+      setBootsOptions(getResolvedBoots(cfg, listSessions()));
       setWeatherOptions(getResolvedWeatherOptions(cfg));
       setSnowOptions(getResolvedSnowOptions(cfg));
       if (record) {
@@ -117,6 +120,7 @@ function TrackDetail({ id }: { id?: string }) {
             resort: displayResort,
             activity: record.activity ?? s.meta.activity,
             gear: record.gear,
+            boots: record.boots,
             season: record.season ?? s.meta.season,
             weather: record.weather,
             snow: record.snow,
@@ -193,6 +197,7 @@ function TrackDetail({ id }: { id?: string }) {
         setResorts(cfg.resorts);
         setActivities(getResolvedActivities(cfg, listSessions()));
         setGears(getResolvedGears(cfg, listSessions()));
+        setBootsOptions(getResolvedBoots(cfg, listSessions()));
         setWeatherOptions(getResolvedWeatherOptions(cfg));
         setSnowOptions(getResolvedSnowOptions(cfg));
         setMapBase(cfg.mapBase ?? "topo");
@@ -219,6 +224,7 @@ function TrackDetail({ id }: { id?: string }) {
           resort: formattedResort,
           activity: record.activity ?? parsed.meta.activity,
           gear: record.gear ?? parsed.meta.gear,
+          boots: record.boots ?? parsed.meta.boots,
           season: record.season ?? parsed.meta.season,
           weather: record.weather,
           snow: record.snow,
@@ -316,6 +322,14 @@ function TrackDetail({ id }: { id?: string }) {
     setSession((s) => (s ? { ...s, meta: { ...s.meta, gear } } : s));
   };
 
+  const handleBootsChange = async (bootsVal: string) => {
+    if (!rec) return;
+    const boots = bootsVal.trim() || undefined;
+    await updateSession(rec.id, { boots });
+    setRec((r) => (r ? { ...r, boots } : r));
+    setSession((s) => (s ? { ...s, meta: { ...s.meta, boots } } : s));
+  };
+
   const handleWeatherChange = async (next: WeatherTag[], optionEdited = false) => {
     if (!rec) return;
     const weather = next.length > 0 ? next : undefined;
@@ -404,16 +418,16 @@ function TrackDetail({ id }: { id?: string }) {
           onOpenResort={openResort}
         />
         {resortAutoError && <div className="resort-split-error">{resortAutoError}</div>}
+        <div className="detail-field">
+          <label className="detail-field-label">Activity</label>
+          <OptionPicker field="activity"
+            value={rec.activity}
+            options={activities}
+            onOptionsChange={setActivities}
+            onChange={handleActivityChange}
+          />
+        </div>
         <div className="detail-field-pair">
-          <div className="detail-field">
-            <label className="detail-field-label">Activity</label>
-            <OptionPicker field="activity"
-              value={rec.activity}
-              options={activities}
-              onOptionsChange={setActivities}
-              onChange={handleActivityChange}
-            />
-          </div>
           <div className="detail-field">
             <label className="detail-field-label">Gear</label>
             <OptionPicker field="gear"
@@ -421,6 +435,15 @@ function TrackDetail({ id }: { id?: string }) {
               options={gears}
               onOptionsChange={setGears}
               onChange={handleGearChange}
+            />
+          </div>
+          <div className="detail-field">
+            <label className="detail-field-label">Boots</label>
+            <OptionPicker field="boots"
+              value={rec.boots ?? ""}
+              options={bootsOptions}
+              onOptionsChange={setBootsOptions}
+              onChange={handleBootsChange}
             />
           </div>
         </div>

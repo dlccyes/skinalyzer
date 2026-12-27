@@ -35,7 +35,7 @@ function mergeList(base: string[], local: string[], stored: string[]) {
 
 export function mergeEdits(base: Snapshot, local: Snapshot, stored: Snapshot) {
   const settings = mergeFields(base.settings, local.settings, stored.settings);
-  for (const key of ["snowOptions", "weatherOptions", "gears", "activities", "resorts"] as const) {
+  for (const key of ["snowOptions", "weatherOptions", "boots", "gears", "activities", "resorts"] as const) {
     const before = base.settings[key], here = local.settings[key], latest = stored.settings[key];
     if (before && here && latest) settings[key] = mergeList(before, here, latest);
   }

@@ -5,6 +5,7 @@ import { OptionPicker } from "../components/OptionPicker";
 import {
   clearAllData,
   getResolvedActivities,
+  getResolvedBoots,
   getResolvedGears,
   getResolvedSnowOptions,
   getResolvedWeatherOptions,
@@ -350,6 +351,7 @@ export function SettingsScreen() {
             ["resort", settings.resorts],
             ["activity", getResolvedActivities(settings, listSessions())],
             ["gear", getResolvedGears(settings, listSessions())],
+            ["boots", getResolvedBoots(settings, listSessions())],
             ["weather", getResolvedWeatherOptions(settings)],
             ["snow", getResolvedSnowOptions(settings)],
           ] as const).map(([field, options]) => (
@@ -572,7 +574,7 @@ export function SettingsScreen() {
             {recalcProgress ? `Recalculating… ${recalcProgress}` : "Recalculate all sessions"}
           </button>
           <p className="settings-note">
-            Re-runs ski analysis on all stored GPX tracks using current thresholds while keeping your resorts, gear, weather, snow, and notes.
+            Re-runs ski analysis on all stored GPX tracks using current thresholds while keeping your resorts, gear, boots, weather, snow, and notes.
           </p>
         </section>
 

@@ -7,7 +7,7 @@ export type { ResortRating, ResortRatingCategory, ResortRatingSummary } from "./
 export const DB_SCHEMA_VERSION = 4;
 
 export type FieldId =
-  | "startTime" | "resort" | "season" | "activity" | "gear" | "weather" | "snow" | "creator"
+  | "startTime" | "resort" | "season" | "activity" | "gear" | "boots" | "weather" | "snow" | "creator"
   | "totalVerticalDrop" | "totalVerticalGain" | "hikeVerticalGain"
   | "runCount" | "liftCount" | "hikeCount" | "stopCount"
   | "skiDistance" | "liftDistance" | "hikeDistance" | "totalDistance"
@@ -27,6 +27,7 @@ export const FIELD_TYPES: Record<FieldId, FilterFieldType> = {
   season: "enum",
   activity: "enum",
   gear: "enum",
+  boots: "enum",
   weather: "enum",
   snow: "enum",
   creator: "enum",
@@ -106,6 +107,8 @@ export interface Settings {
   activities?: string[];
   /** User-manageable gear options (single-select; seeded from sessions). */
   gears?: string[];
+  /** User-manageable boots options (single-select; seeded from sessions). */
+  boots?: string[];
   /** User-manageable weather tag options (built-in IDs and/or custom labels). */
   weatherOptions?: string[];
   /** User-manageable snow condition options (built-in IDs and/or custom labels). */
@@ -133,7 +136,7 @@ export interface DbDocument {
 }
 
 export const ALL_FIELDS: FieldId[] = [
-  "startTime", "resort", "season", "activity", "gear", "weather", "snow",
+  "startTime", "resort", "season", "activity", "gear", "boots", "weather", "snow",
   "runCount", "liftCount", "hikeCount", "totalVerticalDrop", "skiDistance",
   "maxSpeed", "avgSkiSpeed", "maxPitchDeg", "avgPitchDeg",
   "totalDuration", "timeSkiing", "blackDbTime", "doubleBlackTime", "timeOnLift", "timeHiking", "timeIdle",
@@ -149,6 +152,7 @@ export const FIELD_LABELS: Record<FieldId, string> = {
   season: "Season",
   activity: "Activity",
   gear: "Gear",
+  boots: "Boots",
   weather: "Weather",
   snow: "Snow",
   creator: "Recorder",
