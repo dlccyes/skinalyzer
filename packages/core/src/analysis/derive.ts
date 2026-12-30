@@ -7,6 +7,56 @@ const DIST_GAP_SEC = 60;
 const MAX_PLAUSIBLE_SPEED_MS = 55; // ~198 km/h
 const ALT_MEDIAN_HALF_SEC = 3; // ±3 s symmetric median removes 1-2 s GPS/baro spikes with zero drift
 const ALT_AVG_HALF_SEC = 1; // ±1 s light polish after median
+const VERT_SPEED_PHASE_HALF_SEC = 4; // ±4 s regression keeps run/lift/hike phase detection steady
+const VERT_SPEED_3D_HALF_SEC = 2; // ±2 s regression tracks brief steep bursts into flat runouts for 3D speed
+
+function computeVerticalSpeedSlope(
+  t: number[],
+  dt: number[],
+  smoothAlt: number[],
+  halfSec: number,
+): number[] {
+  const n = t.length;
+  const out = new Array<number>(n);
+  let lo = 0;
+  let hi = 0;
+  for (let i = 0; i < n; i++) {
+    while (lo < i && t[i] - t[lo] > halfSec) lo++;
+    if (hi < i) hi = i;
+    while (hi + 1 < n && t[hi + 1] - t[i] <= halfSec) hi++;
+
+    let a = i;
+    while (a > lo && dt[a] <= GAP_BREAK_SEC) a--;
+    let b = i;
+    while (b < hi && dt[b + 1] <= GAP_BREAK_SEC) b++;
+
+    // For sparse tracks (e.g. Slopes sampling slow lifts every 6-10 s), the window
+    // contains only 1 point; expand to immediate contiguous neighbor(s) so slope isn't zeroed.
+    if (b - a + 1 < 2) {
+      if (a > 0 && dt[a] <= GAP_BREAK_SEC) a--;
+      if (b + 1 < n && dt[b + 1] <= GAP_BREAK_SEC) b++;
+    }
+
+    const count = b - a + 1;
+    if (count < 2) {
+      out[i] = 0;
+      continue;
+    }
+    const tRef = t[a];
+    let sx = 0, sy = 0, sxx = 0, sxy = 0;
+    for (let j = a; j <= b; j++) {
+      const x = t[j] - tRef;
+      const y = smoothAlt[j];
+      sx += x;
+      sy += y;
+      sxx += x * x;
+      sxy += x * y;
+    }
+    const denom = count * sxx - sx * sx;
+    out[i] = Math.abs(denom) > 1e-9 ? (count * sxy - sx * sy) / denom : 0;
+  }
+  return out;
+}
 
 export interface DeriveOptions {
   /**
@@ -152,47 +202,11 @@ export function computeDerived(fixes: Fix[], opts?: DeriveOptions): Derived {
     }
   }
 
-  // Gap-aware linear regression slope of smoothAlt over ±4 s for verticalSpeed
-  const verticalSpeed = new Array<number>(n);
-  {
-    let lo = 0;
-    let hi = 0;
-    for (let i = 0; i < n; i++) {
-      while (lo < i && t[i] - t[lo] > 4) lo++;
-      if (hi < i) hi = i;
-      while (hi + 1 < n && t[hi + 1] - t[i] <= 4) hi++;
-
-      let a = i;
-      while (a > lo && dt[a] <= GAP_BREAK_SEC) a--;
-      let b = i;
-      while (b < hi && dt[b + 1] <= GAP_BREAK_SEC) b++;
-
-      // For sparse tracks (e.g. Slopes sampling slow lifts every 6-10 s), the ±4 s window
-      // contains only 1 point; expand to immediate contiguous neighbor(s) so slope isn't zeroed.
-      if (b - a + 1 < 2) {
-        if (a > 0 && dt[a] <= GAP_BREAK_SEC) a--;
-        if (b + 1 < n && dt[b + 1] <= GAP_BREAK_SEC) b++;
-      }
-
-      const count = b - a + 1;
-      if (count < 2) {
-        verticalSpeed[i] = 0;
-        continue;
-      }
-      const tRef = t[a];
-      let sx = 0, sy = 0, sxx = 0, sxy = 0;
-      for (let j = a; j <= b; j++) {
-        const x = t[j] - tRef;
-        const y = smoothAlt[j];
-        sx += x;
-        sy += y;
-        sxx += x * x;
-        sxy += x * y;
-      }
-      const denom = count * sxx - sx * sx;
-      verticalSpeed[i] = Math.abs(denom) > 1e-9 ? (count * sxy - sx * sy) / denom : 0;
-    }
-  }
+  // Gap-aware linear regression slopes of smoothAlt:
+  // - ±4 s for phase classification, pitch, and 3D distance (avoids noisy run/lift splits)
+  // - ±2 s for 3D slope speed reconstruction (preserves short steep bursts before flat runouts)
+  const verticalSpeed = computeVerticalSpeedSlope(t, dt, smoothAlt, VERT_SPEED_PHASE_HALF_SEC);
+  const speedVerticalSpeed = computeVerticalSpeedSlope(t, dt, smoothAlt, VERT_SPEED_3D_HALF_SEC);
 
   // Smoothed 3D slope speed (sqrt(v_horiz^2 + v_vert^2)) and 3D slope cumulative distance
   const speed = new Array<number>(n);
@@ -210,9 +224,10 @@ export function computeDerived(fixes: Fix[], opts?: DeriveOptions): Derived {
       hs = Math.sqrt(Math.max(0, rawSpd * rawSpd - vs * vs));
     } else {
       hs = rawSpd;
+      const vsSpd = speedVerticalSpeed[i];
       // Ignore corrupt verticalSpeed spikes (e.g. a +1000 m GPS altitude re-lock jump where
       // |vs| > 25 m/s or steeper than 60 deg) so they never inflate 3D speed or distance.
-      const vsPlausible = Math.abs(vs) <= 25 && Math.abs(vs) <= hs * 1.75 ? vs : 0;
+      const vsPlausible = Math.abs(vsSpd) <= 25 && Math.abs(vsSpd) <= hs * 1.75 ? vsSpd : 0;
       speed[i] = hs >= 0.5 ? Math.min(Math.hypot(hs, vsPlausible), MAX_PLAUSIBLE_SPEED_MS) : hs;
     }
 

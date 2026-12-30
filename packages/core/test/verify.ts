@@ -1161,6 +1161,47 @@ function makeSyntheticSkiDay(): string {
   console.log("Leading backcountry tour with mid-climb stationary stop test: PASS");
 }
 
+// 1u. ±2 s speed vertical-velocity regression captures short steep bursts before a flat runout
+//     while ±3 s median despiking still rejects isolated GPS altitude spikes.
+{
+  const buildBurst = (altSpike: number) => {
+    const fixes: Fix[] = [];
+    let t = Date.parse("2026-12-29T16:19:00-07:00");
+    let lat = 40.63;
+    const lon = -111.49;
+    let alt = 2500;
+    const push = (hs: number, dz: number, spike = 0) => {
+      t += 1000;
+      lat += hs / 111_200;
+      alt += dz;
+      fixes.push({ time: t, lat, lon, alt: alt + spike, speed: hs });
+    };
+    // 20 s moderate descent (-3 m/s @ 14 m/s horiz)
+    for (let i = 0; i < 20; i++) push(14, -3);
+    // 5 s short steep burst (-8 m/s @ 22 m/s horiz -> true 3D speed = hypot(22, 8) = 23.41 m/s)
+    for (let i = 0; i < 5; i++) push(22, -8, i === 2 ? altSpike : 0);
+    // 15 s flat runout (0 m/s vertical @ 12 m/s -> 4 m/s horiz)
+    for (let i = 0; i < 15; i++) push(Math.max(4, 12 - i * 0.5), 0);
+    return analyzeTrack({ meta: { source: "gpx", creator: "Skinalyzer" }, fixes });
+  };
+
+  const true3D = Math.hypot(22, 8); // 23.409 m/s
+  const clean = buildBurst(0);
+  assert.equal(clean.runs.length, 1, `Expected 1 run, got ${clean.runs.length}`);
+  assert.ok(
+    clean.stats.maxSpeed >= 23.1 && clean.stats.maxSpeed <= true3D + 0.05,
+    `Expected clean ±2 s 3D peak speed near ${true3D.toFixed(2)} m/s, got ${clean.stats.maxSpeed.toFixed(2)} m/s`,
+  );
+
+  const spiked = buildBurst(-40);
+  assert.equal(spiked.runs.length, 1, `Expected 1 run with spike, got ${spiked.runs.length}`);
+  assert.ok(
+    spiked.stats.maxSpeed >= 23.0 && spiked.stats.maxSpeed <= true3D + 0.6,
+    `Expected -40 m single-fix spike to stay bounded near ${true3D.toFixed(2)} m/s, got ${spiked.stats.maxSpeed.toFixed(2)} m/s`,
+  );
+  console.log("±2 s 3D speed burst responsiveness & spike rejection test: PASS");
+}
+
 // 2. Sample GPX test if bundled sample exists
 const samplePath = resolve(import.meta.dirname ?? ".", "../../../apps/web/public/sample-day.gpx");
 if (existsSync(samplePath)) {
