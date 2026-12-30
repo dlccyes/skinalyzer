@@ -30,7 +30,7 @@ export const RESORT_RATING_CATEGORIES: readonly ResortRatingCategoryMeta[] = [
   { key: "steeps", label: "Steeps", shortLabel: "Steeps", weight: 0.20 },
   { key: "trees", label: "Trees", shortLabel: "Trees", weight: 0.05 },
   { key: "terrainVariety", label: "Terrain Variety", shortLabel: "Variety", weight: 0.10 },
-  { key: "snowQuality", label: "Snow Quality", shortLabel: "Snow", weight: 0.08 },
+  { key: "snowQuality", label: "Snow", shortLabel: "Snow", weight: 0.08 },
   { key: "effectiveSize", label: "Effective Size", shortLabel: "Size", weight: 0.08 },
   { key: "navigation", label: "Navigation", shortLabel: "Nav", weight: 0.05 },
   { key: "lifts", label: "Lifts", shortLabel: "Lifts", weight: 0.03 },
